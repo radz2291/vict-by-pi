@@ -1,0 +1,46 @@
+app:
+  name: Pi Chat
+  description: AI assistant conversation powered by Pi SDK
+grammar: pi-chat
+
+fusion:
+  pool:
+    - id: user-msg
+      type: chat-input
+      does: User message entry point
+      kind: text
+
+    - id: assistant
+      type: agent
+      does: AI assistant powered by Pi SDK
+      properties:
+        model: anthropic/claude-sonnet-4
+        thinkingLevel: medium
+        tools: coding
+
+    - id: history
+      type: chat-store
+      does: Conversation history
+      properties:
+        persist: session
+
+    - id: auto-compact
+      type: session-control
+      does: Auto-compact long conversations
+      properties:
+        command: compact
+        threshold: 80
+
+  flows:
+    - name: Chat
+      does: Send and receive messages
+      connections:
+        - from: user-msg
+          to: assistant
+          carries: user-message
+        - from: assistant
+          to: history
+          carries: assistant-response
+        - from: history
+          to: auto-compact
+          carries: check-length
