@@ -9,10 +9,10 @@
 // Supports both AppGrammar (from grammar YAML) and custom
 // GrammarDefinition instances (e.g., CliGrammar).
 
-import { GraphEngine } from '@ara/engine';
-import type { RuntimeEvent, BlueprintDefinition, GrammarDefinition } from '@ara/engine';
-import { parseGrammar, parseBlueprint, AppGrammar, HandlerRegistry } from '@ara/grammar';
-import type { GrammarData, GrammarEvent } from '@ara/grammar';
+import { GraphEngine } from '@vict/engine';
+import type { RuntimeEvent, BlueprintDefinition, GrammarDefinition, GrammarBootData, BootableGrammar } from '@vict/engine';
+import { parseGrammar, parseBlueprint, AppGrammar, HandlerRegistry } from '@vict/app-flow';
+import type { GrammarData, GrammarEvent } from '@vict/app-flow';
 import { parseAppYaml } from './app-parser.js';
 import { CombinedGrammar } from './combined-grammar.js';
 import type { MultiBootConfig, MultiAppInstance } from './types.js';
@@ -126,21 +126,9 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       };
     }
 
-    // Pre-load pieces for validation during engine.load()
-    // For AppGrammar, this populates the piece map so validateEdge can look up types
-    if (grammar instanceof AppGrammar) {
-      for (const piece of (loadBlueprintData?.pieces ?? [])) {
-        grammar.pieces.set(piece.id, piece);
-      }
-      for (const flow of (loadBlueprintData?.flows ?? [])) {
-        grammar.flows.set(flow.name, flow);
-      }
-    }
-
-    // For custom grammars that have a loadPieces method (e.g., CliGrammar)
-    if ('loadPieces' in grammar && typeof (grammar as any).loadPieces === 'function') {
-      // Will be called after engine is created (needs getOutgoing)
-      // For now, just store the pieces for later
+    // Pre-load: populate grammar state for validation during engine.load()
+    if ('preBoot' in grammar) {
+      (grammar as BootableGrammar).preBoot!(loadBlueprintData!);
     }
 
     // Collect engine data
@@ -184,37 +172,21 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     throw new Error(`Merged blueprint load failed:\n${loadResult.errors.map((e: any) => `  - ${e.message}`).join('\n')}`);
   }
 
-  // 7. Post-load: initialize each grammar with engine references
+  // 7. Post-load: initialize each grammar via boot protocol
   for (const [grammarId, grammar] of grammarDefs) {
-    // AppGrammar: loadBlueprint for data layer, effects, edge lookup
-    if (grammar instanceof AppGrammar) {
+    if ('boot' in grammar && typeof (grammar as BootableGrammar).boot === 'function') {
       const preParsed = config.parsedBlueprints?.[grammarId];
-      let loadData: { pieces: any[]; flows: any[]; effects: any[] };
+      let bootData: GrammarBootData;
 
       if (preParsed) {
-        loadData = {
-          pieces: preParsed.pieces ?? [],
-          flows: preParsed.flows ?? [],
-          effects: preParsed.effects ?? [],
-        };
+        bootData = { pieces: preParsed.pieces, flows: preParsed.flows, effects: preParsed.effects };
       } else {
         const blueprintYaml = config.blueprintYamls![grammarId];
         const parsed = parseBlueprint(blueprintYaml);
-        loadData = { pieces: parsed.pieces, flows: parsed.flows, effects: parsed.effects };
+        bootData = { pieces: parsed.pieces, flows: parsed.flows, effects: parsed.effects };
       }
 
-      grammar.loadBlueprint(loadData, (nodeId: string) => engine.getOutgoing(nodeId));
-    }
-
-    // Custom grammars with loadPieces (e.g., CliGrammar)
-    if ('loadPieces' in grammar && typeof (grammar as any).loadPieces === 'function') {
-      const preParsed = config.parsedBlueprints?.[grammarId];
-      if (preParsed?.pieces) {
-        (grammar as any).loadPieces(
-          preParsed.pieces,
-          (nodeId: string) => engine.getOutgoing(nodeId)
-        );
-      }
+      (grammar as BootableGrammar).boot!(bootData, (nodeId: string) => engine.getOutgoing(nodeId));
     }
   }
 

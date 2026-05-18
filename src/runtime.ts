@@ -6,10 +6,10 @@
 // Reads YAML, wires parser → grammar → engine, returns a running app.
 // No defaults. You provide the grammar and the blueprint.
 
-import { GraphEngine } from '@ara/engine';
-import type { RuntimeEvent } from '@ara/engine';
-import { AppGrammar, HandlerRegistry, DataLayer, parseGrammar, parseBlueprint } from '@ara/grammar';
-import type { GrammarData, GrammarEvent } from '@ara/grammar';
+import { GraphEngine } from '@vict/engine';
+import type { RuntimeEvent } from '@vict/engine';
+import { AppGrammar, HandlerRegistry, DataLayer, parseGrammar, parseBlueprint } from '@vict/app-flow';
+import type { GrammarData, GrammarEvent } from '@vict/app-flow';
 import type { BootConfig, AppInstance } from './types.js';
 
 // ── boot() ──────────────────────────────────────────────────

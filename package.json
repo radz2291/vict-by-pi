@@ -1,7 +1,7 @@
 {
-  "name": "@ara/app",
+  "name": "@vict/runtime",
   "version": "0.1.0",
-  "description": "Shared runtime — boots any Ara app from YAML",
+  "description": "Shared runtime — boots any Vict app from YAML",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -14,8 +14,8 @@
     "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest"
   },
   "dependencies": {
-    "@ara/engine": "file:../engine",
-    "@ara/grammar": "file:../grammar",
+    "@vict/engine": "file:../engine",
+    "@vict/app-flow": "file:../grammar",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {

@@ -13,7 +13,7 @@ import type {
   ErrorResult,
   ValidationResult,
   ValidationError,
-} from '@ara/engine';
+} from '@vict/engine';
 import type { CrossConnection } from './app-parser.js';
 
 export class CombinedGrammar implements GrammarDefinition {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CombinedGrammar } from '../src/combined-grammar.js';
-import type { GrammarDefinition, EngineNode, ValidationResult } from '@ara/engine';
+import type { GrammarDefinition, EngineNode, ValidationResult } from '@vict/engine';
 
 // ── Mock Grammar ────────────────────────────────────────────
 

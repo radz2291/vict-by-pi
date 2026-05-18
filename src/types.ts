@@ -2,7 +2,7 @@
 // TYPES — The runtime's vocabulary
 // ============================================================
 
-import type { GraphEngine, RuntimeEvent } from '@ara/engine';
+import type { GraphEngine, RuntimeEvent, RunnableApp } from '@vict/engine';
 import type {
   AppGrammar,
   DataLayer,
@@ -13,7 +13,7 @@ import type {
   ExternalHandler,
   HandlerContext,
   EffectResult,
-} from '@ara/grammar';
+} from '@vict/app-flow';
 
 // ── Boot Configuration ──────────────────────────────────────
 
@@ -81,7 +81,7 @@ export interface MultiBootConfig {
   parsedBlueprints?: Record<string, import('./multi-runtime.js').ParsedBlueprintData>;
 
   /** Grammar ID → custom GrammarDefinition instance (for grammars with their own processors) */
-  grammarInstances?: Record<string, import('@ara/engine').GrammarDefinition>;
+  grammarInstances?: Record<string, import('@vict/engine').GrammarDefinition>;
 
   /** Function handlers, keyed by handler name */
   handlers?: Record<string, FunctionHandler>;
@@ -95,21 +95,9 @@ export interface MultiBootConfig {
 
 // ── Multi-Grammar App Instance ──────────────────────────────
 
-export interface MultiAppInstance {
-  /** The single merged engine */
-  engine: GraphEngine;
-
+export interface MultiAppInstance extends RunnableApp {
   /** The combined grammar dispatcher */
-  grammar: import('@ara/engine').GrammarDefinition;
-
-  /** Inject into the merged engine */
-  inject(pieceId: string, payload: any): Promise<void>;
-
-  /** Read from a specific grammar's data layer */
-  read(grammarId: string, storeId: string): any[];
-
-  /** Listen to engine events */
-  onEvent(listener: (event: RuntimeEvent) => void): () => void;
+  grammar: import('@vict/engine').GrammarDefinition;
 
   /** Listen to grammar events from a specific grammar */
   onGrammarEvent(grammarId: string, listener: (event: GrammarEvent) => void): () => void;
@@ -123,4 +111,4 @@ export type {
   ExternalHandler,
   HandlerContext,
   EffectResult,
-} from '@ara/grammar';
+} from '@vict/app-flow';
