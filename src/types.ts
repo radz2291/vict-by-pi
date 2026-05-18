@@ -1,0 +1,132 @@
+// ============================================================
+// TYPES — The shared vocabulary of the engine
+// ============================================================
+//
+// No opinions. No interpretation. Just shapes.
+// The engine stores these. The grammar gives them meaning.
+
+// ── Node ────────────────────────────────────────────────────
+//
+// The fundamental unit. It exists. It can be found.
+// It holds properties the engine doesn't interpret.
+
+export interface EngineNode {
+  id: string;
+  type: string;                         // defined by grammar, meaningless to engine
+  properties: Record<string, any>;      // key/value pairs, defined by grammar
+  children: string[];                   // child node IDs (composition)
+  parent: string | null;                // parent node ID, null if root-level
+}
+
+// ── Edge ────────────────────────────────────────────────────
+//
+// A connection between two nodes. Something travels through it.
+
+export interface EngineEdge {
+  id: string;
+  from: string;                         // source node ID
+  to: string;                           // target node ID
+  properties: Record<string, any>;      // key/value pairs, defined by grammar
+  scope: string | null;                 // defined by grammar (e.g. flow name)
+}
+
+// ── Grammar ─────────────────────────────────────────────────
+//
+// The contract Layer 2 implements to plug into the engine.
+
+export interface GrammarDefinition {
+  id: string;
+  types: string[];
+
+  /** Validate a proposed edge before it's created */
+  validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult;
+
+  /** Validate the full graph after loading */
+  validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult;
+
+  /** Process a node when data arrives. Returns result + where to deliver next */
+  processNode(node: EngineNode, payload: any): Promise<ProcessResult>;
+
+  /** Handle an error during processing */
+  processError(node: EngineNode, error: any): Promise<ErrorResult>;
+}
+
+// ── Processing Results ──────────────────────────────────────
+
+export interface ProcessResult {
+  result: any;
+  targets: Target[];
+}
+
+export interface Target {
+  edgeId: string;
+  payload: any;
+}
+
+export interface ErrorResult {
+  action: 'stop' | 'retry' | 'skip';
+  targets?: Target[];
+}
+
+// ── Validation ──────────────────────────────────────────────
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationError[];
+}
+
+export interface ValidationError {
+  message: string;
+  nodeId?: string;
+  edgeId?: string;
+}
+
+// ── Blueprint ───────────────────────────────────────────────
+//
+// The declaration format the Loading System reads.
+
+export interface BlueprintDefinition {
+  grammar: string;
+  nodes: NodeDefinition[];
+  edges: EdgeDefinition[];
+}
+
+export interface NodeDefinition {
+  id: string;
+  type: string;
+  properties?: Record<string, any>;
+  children?: string[];
+}
+
+export interface EdgeDefinition {
+  id?: string;
+  from: string;
+  to: string;
+  properties?: Record<string, any>;
+  scope?: string;
+}
+
+// ── Runtime Events ──────────────────────────────────────────
+
+export type RuntimeEventType =
+  | 'node-processed'
+  | 'node-error'
+  | 'flow-done';
+
+export interface RuntimeEvent {
+  type: RuntimeEventType;
+  nodeId: string;
+  payload?: any;
+  error?: any;
+}
+
+export type RuntimeEventListener = (event: RuntimeEvent) => void;
+
+// ── Loading Result ──────────────────────────────────────────
+
+export interface LoadResult {
+  success: boolean;
+  errors: ValidationError[];
+  nodeCount: number;
+  edgeCount: number;
+}

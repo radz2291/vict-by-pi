@@ -1,0 +1,19 @@
+// Public API — everything consumers need from the engine
+
+export { GraphEngine } from './engine.js';
+export type {
+  EngineNode,
+  EngineEdge,
+  GrammarDefinition,
+  ProcessResult,
+  Target,
+  ErrorResult,
+  ValidationResult,
+  ValidationError,
+  BlueprintDefinition,
+  NodeDefinition,
+  EdgeDefinition,
+  RuntimeEvent,
+  RuntimeEventListener,
+  LoadResult,
+} from './types.js';
