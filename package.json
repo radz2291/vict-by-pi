@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@ara/engine": "file:../engine",
-    "@ara/grammar": "file:../grammar"
+    "@ara/grammar": "file:../grammar",
+    "js-yaml": "^4.1.0"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
