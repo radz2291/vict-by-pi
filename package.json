@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "@vict/app-flow": "file:../grammar",
+    "@vict/app-flow": "file:../app-flow",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {
