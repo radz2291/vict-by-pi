@@ -1,0 +1,211 @@
+// ============================================================
+// APP GRAMMAR — The Layer 2 implementation (v2 — YAML-driven)
+// ============================================================
+//
+// Implements GrammarDefinition from Layer 1.
+// Types, connection rules, and effect phases come from
+// parsed grammar.yaml data — no hardcoded constants.
+
+import type {
+  GrammarDefinition,
+  EngineNode,
+  EngineEdge,
+  ProcessResult,
+  ErrorResult,
+  ValidationResult,
+} from '@ara/engine';
+import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent } from './types.js';
+import { validateEdge, validateGraph } from './validators.js';
+import { DataLayer } from './data-layer.js';
+import { HandlerRegistry } from './handler-registry.js';
+import { EffectRunner } from './effects.js';
+import { processInput } from './processors/input.js';
+import { processFunction } from './processors/function.js';
+import { processOutput } from './processors/output.js';
+import { processData } from './processors/data.js';
+import { processExternal } from './processors/external.js';
+
+export { DataLayer } from './data-layer.js';
+export { HandlerRegistry } from './handler-registry.js';
+export { EffectRunner } from './effects.js';
+
+// ── Grammar Data (from parser) ──────────────────────────────
+
+export interface GrammarData {
+  id: string;
+  types: string[];
+  validConnections: [string, string][];
+  effectPhases: Map<string, string>;
+}
+
+// ── App Grammar ─────────────────────────────────────────────
+
+export class AppGrammar implements GrammarDefinition {
+  // Grammar identity — from parsed grammar.yaml
+  readonly id: string;
+  readonly types: string[];
+  readonly validConnections: [string, string][];
+  readonly effectPhases: Map<string, string>;
+
+  // Grammar state — populated by loadBlueprint()
+  pieces = new Map<string, AppPiece>();
+  flows = new Map<string, AppFlow>();
+  effects = new Map<string, AppEffect[]>();
+
+  // Sub-systems
+  dataLayer: DataLayer;
+  handlerRegistry: HandlerRegistry;
+  effectRunner: EffectRunner;
+
+  // Edge system reference (set during load)
+  private getOutgoingFn: (nodeId: string) => EngineEdge[] = () => [];
+
+  // Event listeners
+  private eventListeners: ((event: GrammarEvent) => void)[] = [];
+
+  // Execution state
+  executionFlow: string | null = null;
+
+  constructor(
+    grammarData?: GrammarData,
+    handlerRegistry?: HandlerRegistry,
+    dataLayer?: DataLayer
+  ) {
+    this.id = grammarData?.id ?? 'ara-app';
+    this.types = grammarData?.types ?? ['input', 'function', 'data', 'output', 'external'];
+    this.validConnections = grammarData?.validConnections ?? [
+      ['input', 'function'],
+      ['function', 'function'],
+      ['function', 'output'],
+      ['function', 'data'],
+      ['data', 'function'],
+      ['function', 'external'],
+      ['external', 'function'],
+    ];
+    this.effectPhases = grammarData?.effectPhases ?? new Map();
+
+    this.handlerRegistry = handlerRegistry ?? new HandlerRegistry();
+    this.dataLayer = dataLayer ?? new DataLayer();
+    this.effectRunner = new EffectRunner([], this.handlerRegistry, this.dataLayer);
+  }
+
+  // ── Blueprint Loading ─────────────────────────────────────
+
+  /** Load a blueprint into the grammar. Must be called before running. */
+  loadBlueprint(blueprint: {
+    pieces: AppPiece[];
+    flows: AppFlow[];
+    effects: AppEffect[];
+  }, getOutgoing: (nodeId: string) => EngineEdge[]): void {
+    // Clear previous state
+    this.pieces.clear();
+    this.flows.clear();
+    this.effects.clear();
+
+    // Load pieces
+    for (const piece of blueprint.pieces) {
+      this.pieces.set(piece.id, piece);
+    }
+
+    // Load flows
+    for (const flow of blueprint.flows) {
+      this.flows.set(flow.name, flow);
+    }
+
+    // Load effects
+    this.effectRunner = new EffectRunner(
+      blueprint.effects,
+      this.handlerRegistry,
+      this.dataLayer
+    );
+
+    // Initialize data layer
+    this.dataLayer.init(blueprint.pieces);
+
+    // Store edge lookup
+    this.getOutgoingFn = getOutgoing;
+  }
+
+  // ── GrammarDefinition Implementation ──────────────────────
+
+  validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
+    return validateEdge(edge, nodes, (id) => this.pieces.get(id), this.validConnections);
+  }
+
+  validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult {
+    return validateGraph(
+      nodes, edges,
+      (id) => this.pieces.get(id),
+      this.validConnections,
+      this.types
+    );
+  }
+
+  async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
+    const piece = this.pieces.get(node.id);
+    if (!piece) {
+      return { result: payload, targets: [] };
+    }
+
+    const ctx: ProcessorContext = {
+      pieces: this.pieces,
+      flows: this.flows,
+      effects: new Map(),
+      dataLayer: this.dataLayer,
+      handlerRegistry: this.handlerRegistry,
+      effectRunner: this.effectRunner,
+      getOutgoing: this.getOutgoingFn,
+      emitEvent: (event) => this.emitEvent(event),
+      executionFlow: this.executionFlow,
+    };
+
+    switch (piece.type) {
+      case 'input':    return processInput(node, payload, ctx);
+      case 'function': return processFunction(node, payload, ctx);
+      case 'output':   return processOutput(node, payload, ctx);
+      case 'data':     return processData(node, payload, ctx);
+      case 'external': return processExternal(node, payload, ctx);
+      default:
+        return { result: payload, targets: [] };
+    }
+  }
+
+  async processError(node: EngineNode, error: any): Promise<ErrorResult> {
+    await this.effectRunner.runErrorEffect(node.id, error);
+    return { action: 'stop' };
+  }
+
+  // ── Events ────────────────────────────────────────────────
+
+  onEvent(listener: (event: GrammarEvent) => void): () => void {
+    this.eventListeners.push(listener);
+    return () => {
+      this.eventListeners = this.eventListeners.filter(l => l !== listener);
+    };
+  }
+
+  private emitEvent(event: GrammarEvent): void {
+    for (const listener of this.eventListeners) {
+      listener(event);
+    }
+  }
+
+  // ── Flow Scoping ──────────────────────────────────────────
+
+  /** Set the active execution flow (for scoping) */
+  setExecutionFlow(flowName: string | null): void {
+    this.executionFlow = flowName;
+  }
+
+  /** Auto-detect which flow a piece belongs to */
+  detectFlowForPiece(pieceId: string): string | null {
+    for (const [flowName, flow] of this.flows) {
+      for (const conn of flow.connections) {
+        if (conn.from === pieceId || conn.to === pieceId) {
+          return flowName;
+        }
+      }
+    }
+    return null;
+  }
+}

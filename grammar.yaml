@@ -1,0 +1,95 @@
+grammar:
+  name: ara-app
+
+  types:
+    - name: input
+      description: Entry point for user actions. Triggers flows when fired.
+      connectsTo: [function]
+      properties:
+        - name: kind
+          description: Input variant
+          values: [tap, text, toggle, submit, swipe, select, file, voice]
+        - name: field
+          description: The payload key this input provides
+        - name: goesTo
+          description: Screen ID for pure navigation. __back__ for back.
+      processor: input
+
+    - name: function
+      description: Transforms payloads. The workhorse.
+      connectsTo: [function, output, data, external]
+      properties:
+        - name: handler
+          description: Handler function name
+        - name: server
+          description: Server-only handler function name
+        - name: contains
+          description: IDs of inner functions to execute sequentially
+          type: composition
+        - name: params
+          description: Parameters injected into payload
+          type: map
+        - name: logic
+          description: Plain English branching description
+      processor: function
+
+    - name: output
+      description: Renders data through components.
+      connectsTo: []
+      properties:
+        - name: format
+          description: Generic component format
+          values: [list, grid, single, chart, badge, notification]
+        - name: component
+          description: Custom component name
+        - name: source
+          description: Data piece ID to auto-display
+        - name: display
+          description: Space-separated field names to render
+      processor: output
+
+    - name: data
+      description: Reactive store. Holds state.
+      connectsTo: [function]
+      properties:
+        - name: structure
+          description: Expected data shape (informational)
+        - name: persist
+          description: Persistence mode
+          values: [local]
+      processor: data
+
+    - name: external
+      description: Gateway to outside systems.
+      connectsTo: [function]
+      properties:
+        - name: handler
+          description: External handler name
+        - name: protocol
+          description: Communication protocol (informational)
+        - name: endpoint
+          description: Service endpoint (informational)
+        - name: config
+          description: Configuration with {{data}} references
+          type: map
+      processor: external
+
+  effects:
+    - name: auth
+      phase: pre
+      description: Authorization check
+    - name: validation
+      phase: pre
+      description: Input validation
+    - name: loading
+      phase: wrap
+      description: Loading state during execution
+    - name: caching
+      phase: wrap
+      description: Caches results with TTL
+    - name: error
+      phase: post
+      description: Error handling
+    - name: logging
+      phase: post
+      description: Execution logging
