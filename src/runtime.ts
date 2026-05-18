@@ -8,8 +8,7 @@
 
 import { GraphEngine } from '@ara/engine';
 import type { RuntimeEvent } from '@ara/engine';
-import { parseGrammar, parseBlueprint } from '@ara/parser';
-import { AppGrammar, HandlerRegistry, DataLayer } from '@ara/grammar';
+import { AppGrammar, HandlerRegistry, DataLayer, parseGrammar, parseBlueprint } from '@ara/grammar';
 import type { GrammarData, GrammarEvent } from '@ara/grammar';
 import type { BootConfig, AppInstance } from './types.js';
 

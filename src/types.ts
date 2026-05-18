@@ -3,7 +3,17 @@
 // ============================================================
 
 import type { GraphEngine, RuntimeEvent } from '@ara/engine';
-import type { AppGrammar, DataLayer, HandlerRegistry, GrammarEvent } from '@ara/grammar';
+import type {
+  AppGrammar,
+  DataLayer,
+  HandlerRegistry,
+  GrammarEvent,
+  FunctionHandler,
+  EffectHandler,
+  ExternalHandler,
+  HandlerContext,
+  EffectResult,
+} from '@ara/grammar';
 
 // ── Boot Configuration ──────────────────────────────────────
 
@@ -55,23 +65,12 @@ export interface AppInstance {
   setFlow(flowName: string): void;
 }
 
-// ── Handler Types ───────────────────────────────────────────
+// ── Handler Types (re-exported from grammar — single source of truth) ──
 
-export type FunctionHandler = (input: any, context: HandlerContext) => Promise<any>;
-
-export type EffectHandler = (input: any) => Promise<EffectResult>;
-
-export interface ExternalHandler {
-  request?: (operation: string, payload: any) => Promise<any>;
-  subscribe?: (channel: string, callback: (data: any) => void) => void;
-  unsubscribe?: (channel: string) => void;
-}
-
-export interface HandlerContext {
-  dataLayer: DataLayer;
-}
-
-export interface EffectResult {
-  pass: boolean;
-  error?: string;
-}
+export type {
+  FunctionHandler,
+  EffectHandler,
+  ExternalHandler,
+  HandlerContext,
+  EffectResult,
+} from '@ara/grammar';
