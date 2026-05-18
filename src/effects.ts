@@ -18,12 +18,14 @@ export class EffectRunner {
   private effects = new Map<string, AppEffect[]>();
   private handlerRegistry: HandlerRegistry;
   private dataLayer: DataLayer;
+  private effectPhases: Map<string, string>;
   private cache = new Map<string, CacheEntry>();
 
   constructor(
     effects: AppEffect[],
     handlerRegistry: HandlerRegistry,
-    dataLayer: DataLayer
+    dataLayer: DataLayer,
+    effectPhases: Map<string, string> = new Map()
   ) {
     // Group effects by target piece
     for (const effect of effects) {
@@ -35,6 +37,7 @@ export class EffectRunner {
 
     this.handlerRegistry = handlerRegistry;
     this.dataLayer = dataLayer;
+    this.effectPhases = effectPhases;
   }
 
   /** Get effects for a piece */
@@ -42,10 +45,10 @@ export class EffectRunner {
     return this.effects.get(pieceId) ?? [];
   }
 
-  /** Run pre-effects (validation, auth). Returns null if all pass. */
+  /** Run pre-effects. Uses effectPhases to determine which types are pre-phase. */
   async runPreEffects(pieceId: string, payload: any): Promise<EffectResult | null> {
     const effects = this.getEffects(pieceId);
-    const preEffects = effects.filter(e => e.type === 'validation' || e.type === 'auth');
+    const preEffects = effects.filter(e => this.effectPhases.get(e.type) === 'pre');
 
     for (const effect of preEffects) {
       const handler = this.handlerRegistry.getEffectHandler(effect.handler);

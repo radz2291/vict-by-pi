@@ -3,7 +3,7 @@ import { GraphEngine } from '@ara/engine';
 import { AppGrammar } from '../src/grammar.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
 import { DataLayer } from '../src/data-layer.js';
-import type { AppPiece, AppFlow, AppEffect } from '../src/types.js';
+import type { AppPiece, AppFlow, AppEffect, GrammarData } from '../src/grammar.js';
 
 // ── Helper: convert plain blueprint data to AppPiece format ──
 //
@@ -39,7 +39,31 @@ function buildEngine(blueprint: {
   }
 
   const dataLayer = new DataLayer();
-  const grammar = new AppGrammar(undefined, registry, dataLayer);
+
+  // Provide standard effect phases so validation/auth run as pre-effects
+  const defaultPhases: GrammarData = {
+    id: 'test-grammar',
+    types: ['input', 'function', 'output', 'data', 'external'],
+    validConnections: [
+      ['input', 'function'],
+      ['function', 'function'],
+      ['function', 'output'],
+      ['function', 'data'],
+      ['data', 'function'],
+      ['function', 'external'],
+      ['external', 'function'],
+    ],
+    effectPhases: new Map([
+      ['auth', 'pre'],
+      ['validation', 'pre'],
+      ['loading', 'wrap'],
+      ['caching', 'wrap'],
+      ['error', 'post'],
+      ['logging', 'post'],
+    ]),
+  };
+
+  const grammar = new AppGrammar(defaultPhases, registry, dataLayer);
 
   // Pre-load pieces into grammar so validation works during engine.load()
   for (const piece of pieces) {

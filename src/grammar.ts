@@ -86,7 +86,7 @@ export class AppGrammar implements GrammarDefinition {
 
     this.handlerRegistry = handlerRegistry ?? new HandlerRegistry();
     this.dataLayer = dataLayer ?? new DataLayer();
-    this.effectRunner = new EffectRunner([], this.handlerRegistry, this.dataLayer);
+    this.effectRunner = new EffectRunner([], this.handlerRegistry, this.dataLayer, this.effectPhases);
   }
 
   // ── Blueprint Loading ─────────────────────────────────────
@@ -116,7 +116,8 @@ export class AppGrammar implements GrammarDefinition {
     this.effectRunner = new EffectRunner(
       blueprint.effects,
       this.handlerRegistry,
-      this.dataLayer
+      this.dataLayer,
+      this.effectPhases
     );
 
     // Initialize data layer

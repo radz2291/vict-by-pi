@@ -1,5 +1,6 @@
 // Public API
 
+// ── Grammar ──
 export { AppGrammar } from './grammar.js';
 export type { GrammarData } from './grammar.js';
 export { DataLayer, MemoryDataStore } from './data-layer.js';
@@ -8,6 +9,17 @@ export { EffectRunner } from './effects.js';
 export { isConnectionValid, validateEdge, validateGraph } from './validators.js';
 export { resolvePieceParams, resolveValue } from './params.js';
 
+// ── Parser (grammar owns its YAML format) ──
+export { parseGrammar, parseBlueprint, parseModule, mergeModules } from './parser.js';
+export {
+  validatePieceStructure,
+  validateDuplicateIds,
+  validateConnectionReferences,
+  validateComposition,
+  validateStructure,
+} from './blueprint-validators.js';
+
+// ── Types ──
 export type {
   AppPiece,
   AppFlow,
@@ -27,5 +39,13 @@ export type {
   DataLayer as DataLayerInterface,
   HandlerRegistry as HandlerRegistryInterface,
   EffectRunner as EffectRunnerInterface,
+  ParsedGrammar,
+  GrammarTypeDefinition,
+  GrammarPropertyDefinition,
+  GrammarEffectDefinition,
+  ParsedBlueprint,
+  ParsedModule,
+  ParserValidationError,
+  ParserValidationResult,
 } from './types.js';
 export { parseWriteIntent } from './types.js';

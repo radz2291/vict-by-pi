@@ -1,17 +1,24 @@
 // ============================================================
-// TYPES — The grammar's vocabulary (v2 — YAML-driven)
+// TYPES — The grammar's vocabulary
 // ============================================================
 //
-// Grammar types driven by grammar.yaml data.
-// AppPiece uses a generic properties map — no typed fields.
+// Contains both grammar types (processors, handlers, data layer)
+// and parser types (parsed YAML structures). The grammar owns
+// its YAML format — parsing is part of the grammar.
+
+import type {
+  BlueprintDefinition,
+  NodeDefinition,
+  EdgeDefinition,
+} from '@ara/engine';
 
 // ── Piece ───────────────────────────────────────────────────
 
 export interface AppPiece {
   id: string;
-  type: string;               // set by grammar.yaml
+  type: string;
   does: string;
-  properties: Record<string, any>;  // all type-specific fields
+  properties: Record<string, any>;
   contains?: string[];
   bin?: string;
 }
@@ -171,4 +178,88 @@ export interface EffectRunner {
   runErrorEffect(pieceId: string, error: any): Promise<void>;
   hasLoadingEffect(pieceId: string): boolean;
   hasCachingEffect(pieceId: string): boolean;
+}
+
+// ── Parsed Grammar (from YAML) ──────────────────────────────
+
+export interface ParsedGrammar {
+  id: string;
+  types: GrammarTypeDefinition[];
+  effectTypes: GrammarEffectDefinition[];
+  validConnections: [string, string][];
+}
+
+export interface GrammarTypeDefinition {
+  name: string;
+  description: string;
+  connectsTo: string[];
+  properties: GrammarPropertyDefinition[];
+  processor: string;
+}
+
+export interface GrammarPropertyDefinition {
+  name: string;
+  description?: string;
+  values?: string[];
+  type?: string;            // 'composition' | 'map' | undefined (scalar)
+}
+
+export interface GrammarEffectDefinition {
+  name: string;
+  phase: 'pre' | 'wrap' | 'post';
+  description?: string;
+}
+
+// ── Parsed Blueprint (from YAML) ────────────────────────────
+
+export interface ParsedBlueprint {
+  /** Engine-loadable data — feeds directly into engine.load() */
+  engine: BlueprintDefinition;
+
+  /** App metadata */
+  app: { name: string; description: string };
+
+  /** Which grammar this blueprint uses */
+  grammarId: string;
+
+  /** Full piece definitions with all properties */
+  pieces: AppPiece[];
+
+  /** Flow definitions with connections and config */
+  flows: AppFlow[];
+
+  /** Effect configurations */
+  effects: AppEffect[];
+
+  /** Paths to module files (if declared) */
+  modulePaths: string[];
+}
+
+// ── Parsed Module (from YAML) ───────────────────────────────
+
+export interface ParsedModule {
+  /** Engine-loadable nodes and edges */
+  engine: {
+    nodes: NodeDefinition[];
+    edges: EdgeDefinition[];
+  };
+
+  /** Full piece definitions */
+  pieces: AppPiece[];
+
+  /** Flow definitions */
+  flows: AppFlow[];
+}
+
+// ── Blueprint Validation ────────────────────────────────────
+
+export interface ParserValidationError {
+  message: string;
+  pieceId?: string;
+  flowName?: string;
+}
+
+export interface ParserValidationResult {
+  valid: boolean;
+  errors: ParserValidationError[];
 }

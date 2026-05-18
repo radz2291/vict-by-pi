@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { GraphEngine } from '@ara/engine';
-import { parseGrammar, parseBlueprint } from '@ara/parser';
+import { parseGrammar, parseBlueprint } from '../src/parser.js';
 import { AppGrammar } from '../src/grammar.js';
 import type { GrammarData } from '../src/grammar.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
