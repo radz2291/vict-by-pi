@@ -13,7 +13,9 @@ import type {
   ProcessResult,
   ErrorResult,
   ValidationResult,
-} from '@ara/engine';
+  GrammarBootData,
+  BootableGrammar,
+} from '@vict/engine';
 import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent } from './types.js';
 import { validateEdge, validateGraph } from './validators.js';
 import { DataLayer } from './data-layer.js';
@@ -40,7 +42,7 @@ export interface GrammarData {
 
 // ── App Grammar ─────────────────────────────────────────────
 
-export class AppGrammar implements GrammarDefinition {
+export class AppGrammar implements BootableGrammar {
   // Grammar identity — from parsed grammar.yaml
   readonly id: string;
   readonly types: string[];
@@ -125,6 +127,30 @@ export class AppGrammar implements GrammarDefinition {
 
     // Store edge lookup
     this.getOutgoingFn = getOutgoing;
+  }
+
+  // ── BootableGrammar Lifecycle ─────────────────────────────
+
+  /** Pre-load: populate pieces/flows for validation during engine.load() */
+  preBoot(data: GrammarBootData): void {
+    for (const piece of (data.pieces ?? [])) {
+      this.pieces.set(piece.id, piece);
+    }
+    for (const flow of (data.flows ?? [])) {
+      this.flows.set(flow.name, flow);
+    }
+  }
+
+  /** Post-load: full initialization with engine edge access */
+  boot(data: GrammarBootData, getOutgoing: (nodeId: string) => EngineEdge[]): void {
+    this.loadBlueprint(
+      {
+        pieces: data.pieces ?? [],
+        flows: data.flows ?? [],
+        effects: data.effects ?? [],
+      },
+      getOutgoing
+    );
   }
 
   // ── GrammarDefinition Implementation ──────────────────────

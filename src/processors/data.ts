@@ -2,7 +2,7 @@
 // DATA PROCESSOR — Write intents and reactive stores
 // ============================================================
 
-import type { EngineNode, ProcessResult } from '@ara/engine';
+import type { EngineNode, ProcessResult } from '@vict/engine';
 import type { ProcessorContext, WriteIntent } from '../types.js';
 import { parseWriteIntent } from '../types.js';
 

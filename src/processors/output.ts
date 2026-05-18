@@ -2,7 +2,7 @@
 // OUTPUT PROCESSOR — The leaf node, displays data
 // ============================================================
 
-import type { EngineNode, ProcessResult } from '@ara/engine';
+import type { EngineNode, ProcessResult } from '@vict/engine';
 import type { ProcessorContext } from '../types.js';
 
 export async function processOutput(

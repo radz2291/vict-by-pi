@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GraphEngine } from '@ara/engine';
+import { GraphEngine } from '@vict/engine';
 import { AppGrammar } from '../src/grammar.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
 import { DataLayer } from '../src/data-layer.js';

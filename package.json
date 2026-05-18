@@ -1,7 +1,7 @@
 {
-  "name": "@ara/grammar",
+  "name": "@vict/app-flow",
   "version": "0.1.0",
-  "description": "The app grammar — Layer 2 of the Ara framework",
+  "description": "App-flow grammar — Layer 2 of the Vict framework",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -14,7 +14,7 @@
     "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest"
   },
   "dependencies": {
-    "@ara/engine": "file:../engine",
+    "@vict/engine": "file:../engine",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@
 //   Different grammar.yaml → same engine, same result
 
 import { describe, it, expect } from 'vitest';
-import { GraphEngine } from '@ara/engine';
+import { GraphEngine } from '@vict/engine';
 import { parseGrammar, parseBlueprint } from '../src/parser.js';
 import { AppGrammar } from '../src/grammar.js';
 import type { GrammarData } from '../src/grammar.js';

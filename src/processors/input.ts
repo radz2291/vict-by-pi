@@ -2,7 +2,7 @@
 // INPUT PROCESSOR — Triggers flows from user actions
 // ============================================================
 
-import type { EngineNode, ProcessResult } from '@ara/engine';
+import type { EngineNode, ProcessResult } from '@vict/engine';
 import type { ProcessorContext } from '../types.js';
 import { resolvePieceParams } from '../params.js';
 

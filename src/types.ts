@@ -10,7 +10,7 @@ import type {
   BlueprintDefinition,
   NodeDefinition,
   EdgeDefinition,
-} from '@ara/engine';
+} from '@vict/engine';
 
 // ── Piece ───────────────────────────────────────────────────
 

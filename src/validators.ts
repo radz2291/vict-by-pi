@@ -6,7 +6,7 @@
 // No more hardcoded VALID_CONNECTIONS array.
 
 import type { AppPiece } from './types.js';
-import type { EngineNode, EngineEdge, ValidationResult, ValidationError } from '@ara/engine';
+import type { EngineNode, EngineEdge, ValidationResult, ValidationError } from '@vict/engine';
 
 // ── Connection Rules ────────────────────────────────────────
 

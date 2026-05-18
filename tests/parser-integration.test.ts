@@ -3,7 +3,7 @@
 // ============================================================
 
 import { describe, it, expect } from 'vitest';
-import { GraphEngine } from '@ara/engine';
+import { GraphEngine } from '@vict/engine';
 import { parseBlueprint, parseGrammar } from '../src/parser.js';
 
 const GRAMMAR_YAML = `

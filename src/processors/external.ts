@@ -2,7 +2,7 @@
 // EXTERNAL PROCESSOR — Gateway to outside systems
 // ============================================================
 
-import type { EngineNode, ProcessResult } from '@ara/engine';
+import type { EngineNode, ProcessResult } from '@vict/engine';
 import type { ProcessorContext } from '../types.js';
 import { resolveValue } from '../params.js';
 

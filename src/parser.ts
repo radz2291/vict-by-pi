@@ -10,7 +10,7 @@
 // Part of the grammar — the grammar owns its YAML format.
 
 import yaml from 'js-yaml';
-import type { NodeDefinition, EdgeDefinition } from '@ara/engine';
+import type { NodeDefinition, EdgeDefinition } from '@vict/engine';
 import type {
   ParsedGrammar,
   ParsedBlueprint,
