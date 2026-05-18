@@ -130,3 +130,45 @@ export interface LoadResult {
   nodeCount: number;
   edgeCount: number;
 }
+
+// ── Runnable App ────────────────────────────────────────────
+//
+// Minimal interface for tools that drive an app (CLI runners,
+// test harnesses, etc). Defined in the engine — the shared
+// vocabulary layer — so grammars can depend on it without
+// reaching up to the runtime.
+
+export interface RunnableApp {
+  /** The running engine */
+  readonly engine: GraphEngine;
+
+  /** Inject data at a node */
+  inject(pieceId: string, payload: any): Promise<void>;
+
+  /** Read from a grammar's data store */
+  read(grammarId: string, storeId: string): any[];
+
+  /** Listen to engine events */
+  onEvent(listener: RuntimeEventListener): () => void;
+}
+
+// ── Grammar Boot Protocol ──────────────────────────────────
+//
+// Optional lifecycle hooks that grammars implement to receive
+// blueprint data and engine references during multi-grammar
+// boot. The runtime calls these uniformly — no instanceof
+// checks or duck-typing needed.
+
+export interface GrammarBootData {
+  pieces?: any[];
+  flows?: any[];
+  effects?: any[];
+}
+
+export interface BootableGrammar extends GrammarDefinition {
+  /** Pre-load: populate state needed for validation during engine.load() */
+  preBoot?(data: GrammarBootData): void;
+
+  /** Post-load: full initialization with engine edge access */
+  boot?(data: GrammarBootData, getOutgoing: (nodeId: string) => EngineEdge[]): void;
+}

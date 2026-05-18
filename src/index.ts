@@ -16,4 +16,7 @@ export type {
   RuntimeEvent,
   RuntimeEventListener,
   LoadResult,
+  RunnableApp,
+  GrammarBootData,
+  BootableGrammar,
 } from './types.js';
