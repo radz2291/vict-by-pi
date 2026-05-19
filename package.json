@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "@vict/app-flow": "file:../app-flow",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {
+    "@vict/app-flow": "file:../app-flow",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }
