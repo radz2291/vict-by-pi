@@ -9,6 +9,10 @@ export { EffectRunner } from './effects.js';
 export { isConnectionValid, validateEdge, validateGraph } from './validators.js';
 export { resolvePieceParams, resolveValue } from './params.js';
 
+// ── Boot Factory ──
+export { createAppFlowEntry } from './boot-factory.js';
+export type { AppFlowEntryConfig, AppFlowEntry } from './boot-factory.js';
+
 // ── Parser (grammar owns its YAML format) ──
 export { parseGrammar, parseBlueprint, parseModule, mergeModules } from './parser.js';
 export {

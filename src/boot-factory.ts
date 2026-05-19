@@ -1,0 +1,110 @@
+// ============================================================
+// BOOT FACTORY — Constructs app-flow grammar + blueprint for runtime
+// ============================================================
+//
+// Owns app-flow-specific construction: parsing YAML, creating
+// HandlerRegistry, building AppGrammar. Returns everything the
+// grammar-agnostic runtime needs.
+
+import { AppGrammar } from './grammar.js';
+import type { GrammarData } from './grammar.js';
+import { HandlerRegistry } from './handler-registry.js';
+import { parseGrammar, parseBlueprint } from './parser.js';
+import type {
+  FunctionHandler,
+  EffectHandler,
+  ExternalHandler,
+} from './types.js';
+import type { ParsedBlueprintData } from '@vict/runtime';
+
+// ── Config ──────────────────────────────────────────────────
+
+export interface AppFlowEntryConfig {
+  /** Raw grammar YAML string */
+  grammarYaml: string;
+
+  /** Raw blueprint YAML string */
+  blueprintYaml: string;
+
+  /** Function handlers, keyed by handler name */
+  handlers?: Record<string, FunctionHandler>;
+
+  /** Effect handlers, keyed by effect handler name */
+  effectHandlers?: Record<string, EffectHandler>;
+
+  /** External handlers, keyed by external handler name */
+  externals?: Record<string, ExternalHandler>;
+}
+
+export interface AppFlowEntry {
+  /** Constructed AppGrammar instance */
+  grammarInstance: AppGrammar;
+
+  /** Pre-parsed blueprint data for engine load */
+  parsedBlueprint: ParsedBlueprintData;
+
+  /** Parser function for check() support */
+  checkParser: (yaml: string) => ParsedBlueprintData;
+}
+
+// ── Factory ─────────────────────────────────────────────────
+
+/**
+ * Builds everything the runtime needs to boot an app-flow grammar.
+ * Call this, then pass the result to runtime.boot().
+ */
+export function createAppFlowEntry(config: AppFlowEntryConfig): AppFlowEntry {
+  // 1. Parse grammar
+  const parsedGrammar = parseGrammar(config.grammarYaml);
+
+  // 2. Build GrammarData
+  const grammarData: GrammarData = {
+    id: parsedGrammar.id,
+    types: parsedGrammar.types.map(t => t.name),
+    validConnections: parsedGrammar.validConnections,
+    effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
+  };
+
+  // 3. Create handler registry
+  const registry = new HandlerRegistry();
+  if (config.handlers) {
+    for (const [name, handler] of Object.entries(config.handlers)) {
+      registry.registerHandler(name, handler);
+    }
+  }
+  if (config.effectHandlers) {
+    for (const [name, handler] of Object.entries(config.effectHandlers)) {
+      registry.registerEffectHandler(name, handler);
+    }
+  }
+  if (config.externals) {
+    for (const [name, handler] of Object.entries(config.externals)) {
+      registry.registerExternal(name, handler);
+    }
+  }
+
+  // 4. Create grammar instance
+  const grammarInstance = new AppGrammar(grammarData, registry);
+
+  // 5. Parse blueprint
+  const parsed = parseBlueprint(config.blueprintYaml);
+
+  return {
+    grammarInstance,
+    parsedBlueprint: {
+      engine: parsed.engine,
+      pieces: parsed.pieces,
+      flows: parsed.flows,
+      effects: parsed.effects,
+    },
+    checkParser: (yaml: string): ParsedBlueprintData => {
+      const p = parseBlueprint(yaml);
+      return {
+        engine: p.engine,
+        pieces: p.pieces,
+        flows: p.flows,
+        effects: p.effects,
+      };
+    },
+  };
+}
