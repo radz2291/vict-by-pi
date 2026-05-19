@@ -17,6 +17,7 @@
     "@earendil-works/pi-coding-agent": "^0.74.0"
   },
   "devDependencies": {
+    "@vict/gateway": "file:../gateway",
     "typescript": "^5.7.0",
     "vitest": "^3.1.0",
     "@types/node": "^22.0.0"
