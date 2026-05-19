@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
+    "@vict/runtime": "file:../runtime",
     "js-yaml": "^4.1.0"
   },
   "devDependencies": {

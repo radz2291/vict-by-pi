@@ -42,7 +42,7 @@ export type {
   GrammarEventType,
   DataLayer as DataLayerInterface,
   HandlerRegistry as HandlerRegistryInterface,
-  EffectRunner as EffectRunnerInterface,
+  EffectRunnerInterface,
   ParsedGrammar,
   GrammarTypeDefinition,
   GrammarPropertyDefinition,

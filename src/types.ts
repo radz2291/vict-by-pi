@@ -139,7 +139,7 @@ export interface ProcessorContext {
   effects: Map<string, AppEffect[]>;
   dataLayer: DataLayer;
   handlerRegistry: HandlerRegistry;
-  effectRunner: EffectRunner;
+  effectRunner: EffectRunnerInterface;
   getOutgoing: (nodeId: string) => any[];
   emitEvent: (event: GrammarEvent) => void;
   executionFlow: string | null;
@@ -169,10 +169,12 @@ export interface HandlerRegistry {
   getExternal(name: string): ExternalHandler | undefined;
 }
 
-// ── Effect Runner (forward reference) ───────────────────────
+// ── Effect Runner interface ──────────────────────────────────
+// The class is in effects.ts. This interface is for type-only contexts.
+// Use EffectRunner (the class) when you need the class itself.
 
-export interface EffectRunner {
-  runPreEffects(pieceId: string, payload: any): Promise<{ pass: boolean; error?: string }>;
+export interface EffectRunnerInterface {
+  runPreEffects(pieceId: string, payload: any): Promise<{ pass: boolean; error?: string } | null>;
   checkCache(pieceId: string): any | null;
   storeCache(pieceId: string, result: any): void;
   runErrorEffect(pieceId: string, error: any): Promise<void>;
