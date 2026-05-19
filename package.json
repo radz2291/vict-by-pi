@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
+    "@vict/runtime": "file:../runtime",
     "@vict/app-flow": "file:../app-flow",
     "@earendil-works/pi-coding-agent": "^0.74.0"
   },

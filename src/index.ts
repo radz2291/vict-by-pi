@@ -5,6 +5,10 @@
 // ── Grammar ──
 export { PiServiceGrammar } from './grammar.js';
 
+// ── Boot Factory ──
+export { createPiServiceEntry } from './boot-factory.js';
+export type { PiServiceEntryConfig, PiServiceEntry } from './boot-factory.js';
+
 // ── Service ──
 export { PiService } from './service.js';
 
