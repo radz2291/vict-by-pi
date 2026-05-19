@@ -15,18 +15,7 @@ import { parseGrammar, parseBlueprint, AppGrammar, HandlerRegistry } from '@vict
 import type { GrammarData, GrammarEvent } from '@vict/app-flow';
 import { parseAppYaml } from './app-parser.js';
 import { CombinedGrammar } from './combined-grammar.js';
-import type { MultiBootConfig, MultiAppInstance } from './types.js';
-
-// ── Parsed Blueprint Data ───────────────────────────────────
-
-export interface ParsedBlueprintData {
-  /** Engine-loadable nodes and edges */
-  engine: BlueprintDefinition;
-  /** Grammar-specific pieces, flows, effects (for grammar.loadBlueprint()) */
-  pieces?: any[];
-  flows?: any[];
-  effects?: any[];
-}
+import type { MultiBootConfig, MultiAppInstance, ParsedBlueprintData } from './types.js';
 
 // ── bootMulti() ─────────────────────────────────────────────
 
@@ -213,6 +202,101 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       const grammar = grammarEventMap.get(grammarId);
       if (!grammar || !(grammar instanceof AppGrammar)) return () => {};
       return grammar.onEvent(listener);
+    },
+
+    // ── Agent Queryability ──────────────────────────────────
+
+    describe() {
+      return engine.describe();
+    },
+
+    getEngineLog() {
+      return engine.getEventLog();
+    },
+
+    clearLogs() {
+      engine.clearEventLog();
+    },
+
+    check(blueprintYaml: string) {
+      const parsed = parseBlueprint(blueprintYaml);
+      return engine.check(parsed.engine);
+    },
+
+    async execute(nodeId: string, payload: any) {
+      const { LoggedEvent } = await import('@vict/engine');
+      const engineEvents: any[] = [];
+      const start = Date.now();
+
+      const unsubEngine = engine.onEvent(e => engineEvents.push(
+        { t: Date.now() - start, event: e }
+      ));
+
+      try {
+        await engine.inject(nodeId, payload);
+      } catch {
+        // inject may throw — capture in result
+      }
+
+      unsubEngine();
+
+      const errors = engineEvents
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        success: errors.length === 0,
+        events: engineEvents,
+        grammarEvents: [],
+        errors,
+        duration: Date.now() - start,
+      };
+    },
+
+    inspect() {
+      const grammarSchema = engine.describe();
+
+      // Collect pieces and flows from all AppGrammar instances
+      const allPieces: any[] = [];
+      const allFlows: any[] = [];
+      const dataStores: Record<string, any[]> = {};
+
+      for (const [id, grammar] of grammarEventMap) {
+        if (grammar instanceof AppGrammar) {
+          for (const [, piece] of grammar.pieces) {
+            allPieces.push({
+              id: piece.id,
+              type: piece.type,
+              does: piece.does,
+              ...piece.properties,
+            });
+          }
+          for (const [, flow] of grammar.flows) {
+            allFlows.push({
+              name: flow.name,
+              does: flow.does,
+              connectionCount: flow.connections.length,
+            });
+          }
+          // Merge data stores
+          const snapshot = grammar.dataLayer.snapshot();
+          Object.assign(dataStores, snapshot);
+        }
+      }
+
+      const eventLog = engine.getEventLog();
+      const errors = eventLog
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        grammar: grammarSchema,
+        pieces: allPieces,
+        flows: allFlows,
+        dataStores,
+        eventLog,
+        errors,
+      };
     },
   };
 }

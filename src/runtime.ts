@@ -1,111 +1,174 @@
 // ============================================================
-// RUNTIME — Boots any Ara app from YAML
+// RUNTIME — Boots any grammar from pre-built instances
 // ============================================================
 //
 // One function: boot(config) → AppInstance
-// Reads YAML, wires parser → grammar → engine, returns a running app.
-// No defaults. You provide the grammar and the blueprint.
+// Accepts a pre-built GrammarDefinition + pre-parsed blueprint.
+// No grammar-specific imports. Fully agnostic.
 
 import { GraphEngine } from '@vict/engine';
-import type { RuntimeEvent } from '@vict/engine';
-import { AppGrammar, HandlerRegistry, DataLayer, parseGrammar, parseBlueprint } from '@vict/app-flow';
-import type { GrammarData, GrammarEvent } from '@vict/app-flow';
-import type { BootConfig, AppInstance } from './types.js';
+import type { RuntimeEvent, LoggedEvent, BootableGrammar } from '@vict/engine';
+import type { BootConfig, AppInstance, ExecutionResult, InspectionResult } from './types.js';
 
 // ── boot() ──────────────────────────────────────────────────
 
 export async function boot(config: BootConfig): Promise<AppInstance> {
-  // 1. Parse grammar
-  const parsedGrammar = parseGrammar(config.grammarYaml);
+  const { grammarInstance: grammar, parsedBlueprint } = config;
 
-  // 2. Parse blueprint
-  const parsedBlueprint = parseBlueprint(config.blueprintYaml);
-
-  // 3. Build GrammarData
-  const grammarData: GrammarData = {
-    id: parsedGrammar.id,
-    types: parsedGrammar.types.map(t => t.name),
-    validConnections: parsedGrammar.validConnections,
-    effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
-  };
-
-  // 4. Create handler registry + register handlers
-  const registry = new HandlerRegistry();
-
-  if (config.handlers) {
-    for (const [name, handler] of Object.entries(config.handlers)) {
-      registry.registerHandler(name, handler);
-    }
+  // 1. Pre-load pieces/flows into grammar (for validation during engine.load())
+  if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {
+    (grammar as BootableGrammar).preBoot!({
+      pieces: parsedBlueprint.pieces,
+      flows: parsedBlueprint.flows,
+      effects: parsedBlueprint.effects,
+    });
   }
 
-  if (config.effectHandlers) {
-    for (const [name, handler] of Object.entries(config.effectHandlers)) {
-      registry.registerEffectHandler(name, handler);
-    }
-  }
-
-  if (config.externals) {
-    for (const [name, handler] of Object.entries(config.externals)) {
-      registry.registerExternal(name, handler);
-    }
-  }
-
-  // 5. Create grammar
-  const grammar = new AppGrammar(grammarData, registry);
-
-  // 6. Pre-load pieces for validation during engine.load()
-  for (const piece of parsedBlueprint.pieces) {
-    grammar.pieces.set(piece.id, piece);
-  }
-  for (const flow of parsedBlueprint.flows) {
-    grammar.flows.set(flow.name, flow);
-  }
-
-  // 7. Create engine + register grammar
+  // 2. Create engine + register grammar
   const engine = new GraphEngine();
   engine.registerGrammar(grammar);
 
-  // 8. Load blueprint into engine
+  // 3. Load blueprint into engine
   const loadResult = engine.load(parsedBlueprint.engine);
   if (!loadResult.success) {
     throw new Error(`Blueprint load failed:\n${loadResult.errors.map(e => `  - ${e.message}`).join('\n')}`);
   }
 
-  // 9. Full grammar load (data layer, effects, edge lookup)
-  grammar.loadBlueprint(
-    {
-      pieces: parsedBlueprint.pieces,
-      flows: parsedBlueprint.flows,
-      effects: parsedBlueprint.effects,
-    },
-    (nodeId) => engine.getOutgoing(nodeId)
-  );
+  // 4. Post-load initialization via BootableGrammar lifecycle
+  if ('boot' in grammar && typeof (grammar as BootableGrammar).boot === 'function') {
+    await (grammar as BootableGrammar).boot!(
+      {
+        pieces: parsedBlueprint.pieces,
+        flows: parsedBlueprint.flows,
+        effects: parsedBlueprint.effects,
+      },
+      (nodeId) => engine.getOutgoing(nodeId)
+    );
+  }
 
-  // 10. Return AppInstance
+  // 5. Return AppInstance
+  const grammarEvents: any[] = [];
+
   return {
     engine,
     grammar,
-    dataLayer: grammar.dataLayer,
-    registry,
 
-    async inject(pieceId: string, payload: any): Promise<void> {
-      await engine.inject(pieceId, payload);
+    async inject(nodeId: string, payload: any): Promise<void> {
+      await engine.inject(nodeId, payload);
     },
 
     read(storeId: string): any[] {
-      return grammar.dataLayer.read(storeId);
+      if ('dataLayer' in grammar && (grammar as any).dataLayer) {
+        return (grammar as any).dataLayer.read(storeId);
+      }
+      return [];
     },
 
     onEvent(listener: (event: RuntimeEvent) => void): () => void {
       return engine.onEvent(listener);
     },
 
-    onGrammarEvent(listener: (event: GrammarEvent) => void): () => void {
-      return grammar.onEvent(listener);
+    onGrammarEvent(listener: (event: any) => void): () => void {
+      if ('onEvent' in grammar && typeof (grammar as any).onEvent === 'function') {
+        return (grammar as any).onEvent(listener);
+      }
+      return () => {};
     },
 
     setFlow(flowName: string): void {
-      grammar.setExecutionFlow(flowName);
+      if ('setExecutionFlow' in grammar) {
+        (grammar as any).setExecutionFlow(flowName);
+      }
+    },
+
+    // ── Agent Queryability ──────────────────────────────────
+
+    describe() {
+      return engine.describe();
+    },
+
+    getEngineLog() {
+      return engine.getEventLog();
+    },
+
+    getGrammarLog() {
+      return [...grammarEvents];
+    },
+
+    clearLogs() {
+      engine.clearEventLog();
+      grammarEvents.length = 0;
+    },
+
+    check(blueprintYaml: string) {
+      if (!config.checkParser) {
+        throw new Error('check(yaml) not available — provide checkParser in BootConfig');
+      }
+      const parsed = config.checkParser(blueprintYaml);
+      return engine.check(parsed.engine);
+    },
+
+    async execute(nodeId: string, payload: any): Promise<ExecutionResult> {
+      const engineEvents: LoggedEvent[] = [];
+      const capturedGrammarEvents: any[] = [];
+      const start = Date.now();
+
+      const unsubEngine = engine.onEvent(e => engineEvents.push(
+        { t: Date.now() - start, event: e }
+      ));
+      const unsubGrammar = this.onGrammarEvent(e => capturedGrammarEvents.push(e));
+
+      try {
+        await engine.inject(nodeId, payload);
+      } catch {
+        // inject may throw — capture in result
+      }
+
+      unsubEngine();
+      unsubGrammar();
+
+      const errors = engineEvents
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        success: errors.length === 0,
+        events: engineEvents,
+        grammarEvents: capturedGrammarEvents,
+        errors,
+        duration: Date.now() - start,
+      };
+    },
+
+    inspect(): InspectionResult {
+      const grammarSchema = engine.describe();
+
+      const pieces = ('pieces' in grammar) ?
+        [...(grammar as any).pieces.values()].map((p: any) => ({
+          id: p.id, type: p.type, does: p.does, ...p.properties,
+        })) : [];
+
+      const flows = ('flows' in grammar) ?
+        [...(grammar as any).flows.values()].map((f: any) => ({
+          name: f.name, does: f.does, connectionCount: f.connections.length,
+        })) : [];
+
+      const dataStores = ('dataLayer' in grammar) ?
+        (grammar as any).dataLayer.snapshot() : {};
+
+      const eventLog = engine.getEventLog();
+      const errors = eventLog
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        grammar: grammarSchema,
+        pieces,
+        flows,
+        dataStores,
+        eventLog,
+        errors,
+      };
     },
   };
 }

@@ -4,6 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { boot } from '../src/runtime.js';
+import { createAppFlowEntry } from '@vict/app-flow';
 
 // ── Minimal grammar for testing ─────────────────────────────
 
@@ -62,29 +63,30 @@ fusion:
           carries: result
 `;
 
+// ── Helper ──────────────────────────────────────────────────
+
+function bootApp(handlers: Record<string, any> = {}) {
+  const entry = createAppFlowEntry({
+    grammarYaml: GRAMMAR_YAML,
+    blueprintYaml: MINIMAL_YAML,
+    handlers,
+  });
+  return boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+}
+
 describe('Runtime boot()', () => {
   it('boots a minimal app from YAML', async () => {
-    const app = await boot({
-      blueprintYaml: MINIMAL_YAML,
-      grammarYaml: GRAMMAR_YAML,
-      handlers: { echo: async (input) => input },
-    });
+    const app = await bootApp({ echo: async (input) => input });
 
     expect(app.engine).toBeDefined();
     expect(app.grammar).toBeDefined();
-    expect(app.dataLayer).toBeDefined();
-    expect(app.registry).toBeDefined();
   });
 
   it('injects data and processes through the flow', async () => {
-    const app = await boot({
-      blueprintYaml: MINIMAL_YAML,
-      grammarYaml: GRAMMAR_YAML,
-      handlers: {
-        echo: async (input) => {
-          const num = typeof input === 'number' ? input : input.value ?? input;
-          return (typeof num === 'number' ? num : 0) * 2;
-        },
+    const app = await bootApp({
+      echo: async (input) => {
+        const num = typeof input === 'number' ? input : input.value ?? input;
+        return (typeof num === 'number' ? num : 0) * 2;
       },
     });
 
@@ -128,13 +130,14 @@ fusion:
           to: items
           carries: data
 `;
-    const app = await boot({
-      blueprintYaml: yaml,
+    const entry = createAppFlowEntry({
       grammarYaml: GRAMMAR_YAML,
+      blueprintYaml: yaml,
       handlers: {
         'save-it': async (input) => ({ id: '1', value: input }),
       },
     });
+    const app = await boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 
     app.setFlow('Save');
     await app.inject('tap', 'hello');
@@ -172,11 +175,12 @@ fusion:
           to: items
           carries: y
 `;
-    const app = await boot({
-      blueprintYaml: yaml,
+    const entry = createAppFlowEntry({
       grammarYaml: GRAMMAR_YAML,
+      blueprintYaml: yaml,
       handlers: { 'save-it': async (input) => ({ id: '1', v: input }) },
     });
+    const app = await boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 
     app.setFlow('Save');
 
@@ -206,6 +210,10 @@ fusion:
           to: nonexistent
           carries: x
 `;
-    await expect(boot({ blueprintYaml: badYaml, grammarYaml: GRAMMAR_YAML })).rejects.toThrow();
+    // parseBlueprint inside createAppFlowEntry will throw for bad references
+    expect(() => createAppFlowEntry({
+      grammarYaml: GRAMMAR_YAML,
+      blueprintYaml: badYaml,
+    })).toThrow();
   });
 });
