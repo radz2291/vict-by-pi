@@ -39,10 +39,11 @@ export function parseLayoutBlueprint(yamlString: string): ParsedLayoutBlueprint 
 
 // ── Internal Mappers ────────────────────────────────────────
 
-function mapApp(raw?: any): { name: string; description: string } {
+function mapApp(raw?: any): { name: string; description: string; version?: string } {
   return {
     name: raw?.name ?? 'Untitled',
     description: raw?.description ?? '',
+    ...(raw?.version != null ? { version: String(raw.version) } : {}),
   };
 }
 
@@ -65,6 +66,8 @@ function mapScreens(raw?: any[]): Screen[] {
     return {
       id: s.id,
       does: s.does ?? '',
+      ...(s.default != null ? { default: Boolean(s.default) } : {}),
+      ...(s.icon != null ? { icon: String(s.icon) } : {}),
       root: mapContainer(s.root),
       overlays: mapOverlays(s.overlays),
     };

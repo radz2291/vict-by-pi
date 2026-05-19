@@ -12,6 +12,8 @@
 export interface Screen {
   id: string;
   does: string;
+  default?: boolean;
+  icon?: string;
   root: LayoutContainer;
   overlays: LayoutOverlay[];
 }
@@ -106,7 +108,7 @@ export interface OverlayTriggerItem {
 // ── Parsed Layout Blueprint ─────────────────────────────────
 
 export interface ParsedLayoutBlueprint {
-  app: { name: string; description: string };
+  app: { name: string; description: string; version?: string };
   screens: Screen[];
 }
 
