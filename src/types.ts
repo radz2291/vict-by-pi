@@ -14,9 +14,15 @@ import type { ChatStore } from './chat-store.js';
 // These fire during agent processing — the UI layer subscribes.
 
 export type PiChatEventType =
-  // Streaming
+  // Streaming text
+  | 'text-start'
   | 'text-delta'
+  | 'text-end'
+  // Streaming thinking
+  | 'thinking-start'
   | 'thinking-delta'
+  | 'thinking-end'
+  // Message lifecycle
   | 'message-start'
   | 'message-end'
   // Tool execution

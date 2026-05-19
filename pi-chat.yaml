@@ -14,7 +14,7 @@ fusion:
       type: agent
       does: AI assistant powered by Pi SDK
       properties:
-        model: anthropic/claude-sonnet-4
+        model: zai-key2/glm-5.1
         thinkingLevel: medium
         tools: coding
 

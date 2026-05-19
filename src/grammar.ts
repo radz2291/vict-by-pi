@@ -196,10 +196,28 @@ export class PiServiceGrammar implements BootableGrammar {
 
     switch (sdkEvent.type) {
       case 'message_update':
-        if (sdkEvent.assistantMessageEvent?.type === 'text_delta') {
-          piChatEvent = { type: 'text-delta', pieceId, payload: { delta: sdkEvent.assistantMessageEvent.delta } };
-        } else if (sdkEvent.assistantMessageEvent?.type === 'thinking_delta') {
-          piChatEvent = { type: 'thinking-delta', pieceId, payload: { delta: sdkEvent.assistantMessageEvent.delta } };
+        if (sdkEvent.assistantMessageEvent) {
+          const inner = sdkEvent.assistantMessageEvent;
+          switch (inner.type) {
+            case 'text_start':
+              piChatEvent = { type: 'text-start', pieceId };
+              break;
+            case 'text_delta':
+              piChatEvent = { type: 'text-delta', pieceId, payload: { delta: inner.delta } };
+              break;
+            case 'text_end':
+              piChatEvent = { type: 'text-end', pieceId };
+              break;
+            case 'thinking_start':
+              piChatEvent = { type: 'thinking-start', pieceId };
+              break;
+            case 'thinking_delta':
+              piChatEvent = { type: 'thinking-delta', pieceId, payload: { delta: inner.delta } };
+              break;
+            case 'thinking_end':
+              piChatEvent = { type: 'thinking-end', pieceId };
+              break;
+          }
         }
         break;
       case 'message_start':
