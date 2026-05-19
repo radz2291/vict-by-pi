@@ -162,7 +162,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     },
 
     async execute(nodeId: string, payload: any) {
-      const { LoggedEvent } = await import('@vict/engine');
       const engineEvents: any[] = [];
       const start = Date.now();
 

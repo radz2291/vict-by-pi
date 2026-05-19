@@ -4,7 +4,9 @@ export { boot } from './runtime.js';
 export { bootMulti } from './multi-runtime.js';
 export { CombinedGrammar } from './combined-grammar.js';
 export { parseAppYaml } from './app-parser.js';
-export type { GrammarEntry } from './multi-runtime.js';
+
+// Use GrammarEntry from multi-runtime (the functional one with grammar + parsedBlueprint)
+export type { GrammarEntry as MultiGrammarEntry } from './multi-runtime.js';
 
 export type {
   BootConfig,
@@ -16,7 +18,7 @@ export type {
 
 export type {
   ParsedApp,
-  GrammarEntry,
+  GrammarEntry as ParsedGrammarEntry,
   BlueprintEntry,
   CrossConnection,
 } from './app-parser.js';

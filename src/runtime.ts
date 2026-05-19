@@ -69,8 +69,9 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
     },
 
     onGrammarEvent(listener: (event: any) => void): () => void {
-      if ('onEvent' in grammar && typeof (grammar as any).onEvent === 'function') {
-        return (grammar as any).onEvent(listener);
+      if ('onEvent' in grammar && typeof grammar.onEvent === 'function') {
+        // @ts-ignore — grammar may not have onEvent
+        return grammar.onEvent(listener);
       }
       return () => {};
     },
@@ -116,7 +117,13 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
       const unsubEngine = engine.onEvent(e => engineEvents.push(
         { t: Date.now() - start, event: e }
       ));
-      const unsubGrammar = this.onGrammarEvent(e => capturedGrammarEvents.push(e));
+
+      // Subscribe to grammar events via the same logic as onGrammarEvent
+      let unsubGrammar: () => void = () => {};
+      if ('onEvent' in grammar && typeof grammar.onEvent === 'function') {
+        // @ts-ignore — grammar may not have onEvent
+        unsubGrammar = grammar.onEvent((e: any) => capturedGrammarEvents.push(e));
+      }
 
       try {
         await engine.inject(nodeId, payload);
