@@ -28,7 +28,7 @@ import type {
 } from './types.js';
 import { validateEdge, validateGraph } from './validators.js';
 import { PiService } from './service.js';
-import { DataLayer } from '@vict/app-flow';
+import { ChatStore } from './chat-store.js';
 import { processChatInput } from './processors/chat-input.js';
 import { processAgent } from './processors/agent.js';
 import { processChatStore } from './processors/chat-store.js';
@@ -61,7 +61,7 @@ export class PiServiceGrammar implements BootableGrammar {
 
   // ── Sub-systems ──
   readonly piService: PiService;
-  dataLayer: DataLayer;
+  dataLayer: ChatStore;
   private getOutgoingFn: (nodeId: string) => EngineEdge[] = () => [];
 
   // ── Events ──
@@ -72,7 +72,7 @@ export class PiServiceGrammar implements BootableGrammar {
 
   constructor(bootConfig: PiChatBootConfig = {}) {
     this.piService = new PiService(bootConfig);
-    this.dataLayer = new DataLayer();
+    this.dataLayer = new ChatStore();
   }
 
   // ── BootableGrammar Lifecycle ─────────────────────────────
@@ -110,22 +110,11 @@ export class PiServiceGrammar implements BootableGrammar {
       this.effects.set(effect.on, existing);
     }
 
-    // Initialize data layer — create a store for each chat-store piece
-    // We reuse app-flow's DataLayer but init expects type 'data',
-    // so we create stores for chat-store pieces directly.
-    for (const piece of pieces) {
-      if (piece.type === 'chat-store') {
-        // DataLayer.write() silently returns if no store exists,
-        // so we must ensure a store is created.
-        // We do this by calling init with a temporary 'data' type alias.
-        this.dataLayer.init([{
-          ...piece,
-          type: 'data',
-          does: piece.does,
-          properties: piece.properties ?? {},
-        }]);
-      }
-    }
+    // Initialize chat store — one store per chat-store piece
+    const chatStoreIds = pieces
+      .filter(p => p.type === 'chat-store')
+      .map(p => p.id);
+    this.dataLayer.init(chatStoreIds);
 
     // Store edge lookup
     this.getOutgoingFn = getOutgoing;

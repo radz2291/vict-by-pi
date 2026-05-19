@@ -6,7 +6,7 @@
 // All contracts between service, grammar, processors, and consumers.
 
 import type { EngineEdge } from '@vict/engine';
-import type { DataLayer } from '@vict/app-flow';
+import type { ChatStore } from './chat-store.js';
 
 // ── Grammar Events (Streaming) ──────────────────────────────
 //
@@ -147,7 +147,7 @@ export interface PiChatProcessorContext {
   /** Effect configurations */
   effects: Map<string, PiChatEffect[]>;
   /** Data layer for chat-store */
-  dataLayer: DataLayer;
+  dataLayer: ChatStore;
   /** Pi SDK service — the session wrapper */
   piService: PiServiceInterface;
   /** Get outgoing edges for a node */

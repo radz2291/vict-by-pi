@@ -13,7 +13,7 @@
   "dependencies": {
     "@vict/engine": "file:../engine",
     "@vict/runtime": "file:../runtime",
-    "@vict/app-flow": "file:../app-flow",
+    "js-yaml": "^4.1.0",
     "@earendil-works/pi-coding-agent": "^0.74.0"
   },
   "devDependencies": {

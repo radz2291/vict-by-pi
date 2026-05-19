@@ -31,5 +31,9 @@ export type {
   ParsedPiChatBlueprint,
 } from './types.js';
 
-// ── Re-exports from app-flow (consumers need these) ──
-export { DataLayer } from '@vict/app-flow';
+// ── Store ──
+export { ChatStore, parseWriteIntent } from './chat-store.js';
+export type { WriteIntent } from './chat-store.js';
+
+// ── Parser ──
+export { parseBlueprint } from './parser.js';

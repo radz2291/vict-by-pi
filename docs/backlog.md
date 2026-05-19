@@ -20,7 +20,7 @@ The pi-service grammar has been tested in isolation (mock + real SDK). The real 
 
 ### What needs to happen
 
-1. **Parse grammar.yaml** — Verify `parseGrammar()` from `@vict/app-flow` correctly parses `pi-service/grammar.yaml` (types, validConnections, effect phases)
+1. **Parse grammar.yaml** — pi-service now owns its parser (`src/parser.ts`). Verify `parseGrammar()` still works for pi-service's `grammar.yaml` for multi-grammar boot (runtime uses `parseGrammar` from app-flow to discover grammar types across all grammars)
 
 2. **app.yaml integration** — Add pi-chat grammar entry to messenger's `app.yaml`:
    ```yaml

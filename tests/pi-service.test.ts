@@ -16,7 +16,7 @@ import { processAgent } from '../src/processors/agent.js';
 import { processChatStore } from '../src/processors/chat-store.js';
 import { processSessionControl } from '../src/processors/session-control.js';
 import type { PiChatProcessorContext, PiChatPiece } from '../src/types.js';
-import { DataLayer } from '@vict/app-flow';
+import { ChatStore } from '../src/chat-store.js';
 
 // ── Mock PiService ──────────────────────────────────────────
 
@@ -77,7 +77,7 @@ function createMockPiService(overrides: Partial<PiServiceInterface> = {}): PiSer
 
 function buildContext(overrides: Partial<PiChatProcessorContext> = {}): PiChatProcessorContext {
   const pieces = new Map<string, PiChatPiece>();
-  const dataLayer = new DataLayer();
+  const dataLayer = new ChatStore();
   const events: any[] = [];
   const outgoing: EngineEdge[] = [];
 
@@ -282,14 +282,13 @@ describe('Agent Processor', () => {
 });
 
 describe('Chat Store Processor', () => {
-  it('writes message to data layer and returns all messages', async () => {
-    const dataLayer = new DataLayer();
+  it('writes message to store and returns all messages', async () => {
+    const dataLayer = new ChatStore();
     const ctx = buildContext({ dataLayer });
 
     const piece: PiChatPiece = { id: 'history', type: 'chat-store', does: 'test', properties: {} };
     ctx.pieces.set('history', piece);
-    // Init data layer — DataLayer.init expects type 'data'
-    dataLayer.init([{ ...piece, type: 'data' }]);
+    dataLayer.init(['history']);
 
     const outgoing: EngineEdge[] = [
       { id: 'e1', from: 'history', to: 'compact', properties: {}, scope: null },
@@ -311,12 +310,12 @@ describe('Chat Store Processor', () => {
   });
 
   it('accumulates multiple messages', async () => {
-    const dataLayer = new DataLayer();
+    const dataLayer = new ChatStore();
     const ctx = buildContext({ dataLayer });
 
     const piece: PiChatPiece = { id: 'history', type: 'chat-store', does: 'test', properties: {} };
     ctx.pieces.set('history', piece);
-    dataLayer.init([{ ...piece, type: 'data' }]);
+    dataLayer.init(['history']);
     (ctx.getOutgoing as any).mockReturnValue([]);
 
     const node: EngineNode = { id: 'history', type: 'chat-store', properties: {}, children: [], parent: null };
@@ -566,8 +565,8 @@ describe('Full Flow: inject → agent → store → events', () => {
     // Pre-load pieces for validation
     for (const p of pieces) grammar.pieces.set(p.id, p);
 
-    // Initialize data layer
-    grammar.dataLayer.init(pieces.filter(p => p.type === 'chat-store').map(p => ({ ...p, type: 'data' })));
+    // Initialize chat store
+    grammar.dataLayer.init(pieces.filter(p => p.type === 'chat-store').map(p => p.id));
 
     // Create engine
     const engine = new GraphEngine();
@@ -623,7 +622,7 @@ describe('Full Flow: inject → agent → store → events', () => {
     ];
 
     for (const p of pieces) grammar.pieces.set(p.id, p);
-    grammar.dataLayer.init(pieces.filter(p => p.type === 'chat-store').map(p => ({ ...p, type: 'data' })));
+    grammar.dataLayer.init(pieces.filter(p => p.type === 'chat-store').map(p => p.id));
 
     const engine = new GraphEngine();
     engine.registerGrammar(grammar);

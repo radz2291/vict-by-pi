@@ -8,7 +8,7 @@
 
 import type { EngineNode, ProcessResult } from '@vict/engine';
 import type { PiChatProcessorContext } from '../types.js';
-import { parseWriteIntent } from '@vict/app-flow';
+import { parseWriteIntent } from '../chat-store.js';
 
 export async function processChatStore(
   node: EngineNode,

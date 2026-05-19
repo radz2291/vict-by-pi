@@ -11,7 +11,7 @@
 // sharing — same YAML format, different grammar.
 
 import { PiServiceGrammar } from './grammar.js';
-import { parseBlueprint } from '@vict/app-flow';
+import { parseBlueprint } from './parser.js';
 import type { PiChatBootConfig } from './types.js';
 import type { ParsedBlueprintData } from '@vict/runtime';
 
@@ -43,19 +43,10 @@ export interface PiServiceEntry {
  * Call this, then pass the result to runtime.boot().
  */
 export function createPiServiceEntry(config: PiServiceEntryConfig): PiServiceEntry {
-  // 1. Parse blueprint (shares app-flow's YAML format)
+  // 1. Parse blueprint
   const parsed = parseBlueprint(config.blueprintYaml);
 
-  // 2. Flatten nested properties (app-flow's parser wraps `properties:` block
-  //    as `properties.properties.*`, but pi-service expects `properties.*`)
-  const flatPieces = parsed.pieces.map(p => {
-    if (p.properties?.properties && typeof p.properties.properties === 'object') {
-      return { ...p, properties: { ...p.properties.properties } };
-    }
-    return p;
-  });
-
-  // 3. Create grammar instance with boot config
+  // 2. Create grammar instance with boot config
   const grammarInstance = new PiServiceGrammar(config.piServiceConfig);
 
   // 3. Apply overrides (for testing with mock PiService)
@@ -67,7 +58,7 @@ export function createPiServiceEntry(config: PiServiceEntryConfig): PiServiceEnt
     grammar: grammarInstance,
     parsedBlueprint: {
       engine: parsed.engine,
-      pieces: flatPieces,
+      pieces: parsed.pieces,
       flows: parsed.flows,
       effects: parsed.effects,
     },
