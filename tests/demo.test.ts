@@ -19,7 +19,7 @@ describe('ARA Studio Demo App', () => {
     const yaml = readFileSync(resolve(DEMO_DIR, 'layout.yaml'), 'utf-8');
     const result = parseLayoutBlueprint(yaml);
 
-    expect(result.app.name).toBe('ARA Agent Studio');
+    expect(result.app.name).toBe('Vict Studio');
     expect(result.screens).toHaveLength(3);
 
     // Focus layout
@@ -48,9 +48,9 @@ describe('ARA Studio Demo App', () => {
     const result = parseLayoutBlueprint(yaml);
 
     const pieces = [
-      'agent-chat', 'agent-response', 'workspace-tabs', 'context-info',
-      'tool-chain', 'session-browser', 'activity-feed', 'timeline-view',
-      'msg-input', 'process-message'
+      'agent-chat', 'workspace-chat', 'workspace-output', 'workspace-research', 'context-info',
+      'context-files', 'activity-feed', 'tool-chain', 'session-browser', 'timeline-view',
+      'msg-input',
     ].map(id => ({ id }));
 
     const pool = new Map(pieces.map(p => [p.id, p]));
@@ -66,12 +66,16 @@ describe('ARA Studio Demo App', () => {
     // App-flow pieces that the layout references
     const appFlowPieces = [
       { id: 'agent-chat', type: 'output' },
-      { id: 'workspace-tabs', type: 'output' },
+      { id: 'workspace-chat', type: 'output' },
+      { id: 'workspace-output', type: 'output' },
+      { id: 'workspace-research', type: 'output' },
       { id: 'context-info', type: 'output' },
+      { id: 'context-files', type: 'output' },
+      { id: 'activity-feed', type: 'output' },
       { id: 'tool-chain', type: 'output' },
       { id: 'session-browser', type: 'output' },
-      { id: 'activity-feed', type: 'output' },
       { id: 'timeline-view', type: 'output' },
+      { id: 'msg-input', type: 'input' },
     ];
 
     const entry = createLayoutEntry({ layoutYaml: yaml, appFlowPieces });

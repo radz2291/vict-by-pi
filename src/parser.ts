@@ -77,7 +77,7 @@ function mapContainer(raw: any): LayoutContainer {
     throw new Error(`Container direction must be 'row' or 'column', got '${direction}'`);
   }
 
-  const container: LayoutContainer = { direction };
+  const container: LayoutContainer = { direction, children: [] };
 
   // Sizing properties
   if (raw.width != null) container.width = Number(raw.width);
