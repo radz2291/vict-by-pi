@@ -34,6 +34,19 @@ export interface AppFlowEntryConfig {
 
   /** External handlers, keyed by external handler name */
   externals?: Record<string, ExternalHandler>;
+
+  /**
+   * Auto-discovered handler modules (e.g. Vite's import.meta.glob).
+   * Each module's `handler` export is registered by filename.
+   * Drop a file in handlers/ — no other changes needed.
+   */
+  handlerModules?: Record<string, any>;
+
+  /** Auto-discovered effect handler modules */
+  effectModules?: Record<string, any>;
+
+  /** Auto-discovered external handler modules */
+  externalModules?: Record<string, any>;
 }
 
 export interface AppFlowEntry {
@@ -81,6 +94,17 @@ export function createAppFlowEntry(config: AppFlowEntryConfig): AppFlowEntry {
     for (const [name, handler] of Object.entries(config.externals)) {
       registry.registerExternal(name, handler);
     }
+  }
+
+  // Auto-discovered modules — convention over manual registration
+  if (config.handlerModules) {
+    registry.loadHandlersFromModules(config.handlerModules);
+  }
+  if (config.effectModules) {
+    registry.loadEffectsFromModules(config.effectModules);
+  }
+  if (config.externalModules) {
+    registry.loadExternalsFromModules(config.externalModules);
   }
 
   // 4. Create grammar instance
