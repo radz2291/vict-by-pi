@@ -1,0 +1,39 @@
+app:
+  name: Todo App
+  description: A simple todo list
+grammar: ara-app
+
+fusion:
+  pool:
+    - id: todo-input
+      type: input
+      does: Add a todo item
+      kind: text
+      field: text
+
+    - id: add-todo
+      type: function
+      does: Save todo to store
+      handler: add-todo
+
+    - id: todos
+      type: data
+      does: Todo items store
+      structure: list
+
+    - id: todo-list
+      type: output
+      does: Display todo list
+      format: list
+      source: todos
+
+  flows:
+    - name: Add Todo
+      does: Add a new todo
+      connections:
+        - from: todo-input
+          to: add-todo
+          carries: text
+        - from: add-todo
+          to: todos
+          carries: item
