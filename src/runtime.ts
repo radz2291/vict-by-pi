@@ -13,7 +13,7 @@ import type { BootConfig, AppInstance, ExecutionResult, InspectionResult } from 
 // ── boot() ──────────────────────────────────────────────────
 
 export async function boot(config: BootConfig): Promise<AppInstance> {
-  const { grammarInstance: grammar, parsedBlueprint } = config;
+  const { grammar, parsedBlueprint } = config;
 
   // 1. Pre-load pieces/flows into grammar (for validation during engine.load())
   if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {

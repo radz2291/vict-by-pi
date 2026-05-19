@@ -2,7 +2,7 @@
 // TYPES — The runtime's vocabulary
 // ============================================================
 
-import type { GraphEngine, RuntimeEvent, RunnableApp, LoggedEvent, GrammarSchema, LoadResult, BlueprintDefinition, GrammarDefinition } from '@vict/engine';
+import type { GraphEngine, RuntimeEvent, LoggedEvent, GrammarSchema, LoadResult, BlueprintDefinition, GrammarDefinition } from '@vict/engine';
 
 // ── Execution Result ────────────────────────────────────────
 
@@ -67,7 +67,7 @@ export interface ParsedBlueprintData {
 
 export interface BootConfig {
   /** Pre-built grammar instance */
-  grammarInstance: GrammarDefinition;
+  grammar: GrammarDefinition;
 
   /** Pre-parsed blueprint data */
   parsedBlueprint: ParsedBlueprintData;
@@ -130,50 +130,38 @@ export interface MultiBootConfig {
   /** Raw app.yaml string */
   appYaml: string;
 
-  /** Grammar ID → raw grammar YAML string */
-  grammarYamls: Record<string, string>;
-
-  /** Grammar ID → raw blueprint YAML string (for app-flow format) */
-  blueprintYamls?: Record<string, string>;
-
-  /** Grammar ID → pre-parsed blueprint data (for grammars with their own parser) */
-  parsedBlueprints?: Record<string, ParsedBlueprintData>;
-
-  /** Grammar ID → custom GrammarDefinition instance (for grammars with their own processors) */
-  grammarInstances?: Record<string, import('@vict/engine').GrammarDefinition>;
-
-  /** Function handlers, keyed by handler name */
-  handlers?: Record<string, any>;
-
-  /** Effect handlers, keyed by effect handler name */
-  effectHandlers?: Record<string, any>;
-
-  /** External handlers, keyed by external handler name */
-  externals?: Record<string, any>;
+  /** Grammar ID → GrammarEntry (grammar instance + parsed blueprint) */
+  grammars: Record<string, import('./multi-runtime.js').GrammarEntry>;
 }
 
 // ── Multi-Grammar App Instance ──────────────────────────────
 
-export interface MultiAppInstance extends RunnableApp {
+export interface MultiAppInstance {
+  /** The running engine */
+  engine: import('@vict/engine').GraphEngine;
+
   /** The combined grammar dispatcher */
   grammar: import('@vict/engine').GrammarDefinition;
 
-  /** Listen to grammar events from a specific grammar */
-  onGrammarEvent(grammarId: string, listener: (event: any) => void): () => void;
+  /** Inject data at a node */
+  inject(nodeId: string, payload: any): Promise<void>;
+
+  /** Read data from a grammar's store */
+  read(grammarId: string, storeId: string): any[];
+
+  /** Listen to engine events */
+  onEvent(listener: (event: RuntimeEvent) => void): () => void;
 
   // ── Agent Queryability ────────────────────────────────────
 
   /** Describe the combined grammar */
-  describe(): GrammarSchema;
+  describe(): import('@vict/engine').GrammarSchema;
 
   /** Get the recorded engine event log */
-  getEngineLog(): LoggedEvent[];
+  getEngineLog(): import('@vict/engine').LoggedEvent[];
 
   /** Clear event logs */
   clearLogs(): void;
-
-  /** Validate a proposed blueprint YAML without modifying the running app */
-  check(blueprintYaml: string): LoadResult;
 
   /** Inject data and return structured execution result */
   execute(nodeId: string, payload: any): Promise<ExecutionResult>;

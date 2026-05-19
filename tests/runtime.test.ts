@@ -71,7 +71,7 @@ function bootApp(handlers: Record<string, any> = {}) {
     blueprintYaml: MINIMAL_YAML,
     handlers,
   });
-  return boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+  return boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 }
 
 describe('Runtime boot()', () => {
@@ -137,7 +137,7 @@ fusion:
         'save-it': async (input) => ({ id: '1', value: input }),
       },
     });
-    const app = await boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 
     app.setFlow('Save');
     await app.inject('tap', 'hello');
@@ -180,7 +180,7 @@ fusion:
       blueprintYaml: yaml,
       handlers: { 'save-it': async (input) => ({ id: '1', v: input }) },
     });
-    const app = await boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 
     app.setFlow('Save');
 

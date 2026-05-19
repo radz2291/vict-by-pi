@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { bootMulti } from '../src/multi-runtime.js';
+import { createAppFlowEntry } from '@vict/app-flow';
 import { parseCliBlueprint } from '../../cli/src/index.js';
 
 // ── Grammar YAMLs ───────────────────────────────────────────
@@ -24,20 +25,6 @@ grammar:
       description: Reactive store
       connectsTo: [function]
       processor: data
-`;
-
-const CLI_GRAMMAR = `
-grammar:
-  name: test-cli
-  types:
-    - name: menu
-      description: Displays choices
-      connectsTo: [action]
-      processor: menu
-    - name: action
-      description: Prompts user
-      connectsTo: []
-      processor: action
 `;
 
 // ── App YAML ────────────────────────────────────────────────
@@ -155,35 +142,40 @@ cli:
 
 // ── Helpers ─────────────────────────────────────────────────
 
-function makeConfig(overrides: { appFlowBlueprint?: string; appYaml?: string } = {}) {
-  return {
-    appYaml: overrides.appYaml ?? APP_YAML,
-    grammarYamls: {
-      'app-flow': APP_FLOW_GRAMMAR,
-      'cli': CLI_GRAMMAR,
-    },
-    blueprintYamls: {
-      'app-flow': overrides.appFlowBlueprint ?? APP_FLOW_BLUEPRINT,
-    },
-    parsedBlueprints: {
-      'cli': parseCliBlueprint(CLI_BLUEPRINT_YAML),
-    },
-    handlers: {
-      echo: async (input: any) => input,
-    },
-  };
+function makeAppFlowEntry(blueprintYaml: string = APP_FLOW_BLUEPRINT, handlers: Record<string, any> = { echo: async (input: any) => input }) {
+  return createAppFlowEntry({
+    grammarYaml: APP_FLOW_GRAMMAR,
+    blueprintYaml: blueprintYaml,
+    handlers,
+  });
+}
+
+function makeCliParsed() {
+  return parseCliBlueprint(CLI_BLUEPRINT_YAML);
 }
 
 describe('bootMulti()', () => {
   it('boots a multi-grammar app', async () => {
-    const app = await bootMulti(makeConfig());
+    const app = await bootMulti({
+      appYaml: APP_YAML,
+      grammars: {
+        'app-flow': makeAppFlowEntry(),
+        'cli': { grammar: { id: 'cli', types: ['menu', 'action'], validConnections: [['menu', 'action']], validateEdge: () => ({ valid: true, errors: [] }), validateGraph: () => ({ valid: true, errors: [] }), processNode: async () => ({ result: {}, targets: [] }), processError: async () => ({ action: 'stop' }) }, parsedBlueprint: makeCliParsed() },
+      },
+    });
 
     expect(app.engine).toBeDefined();
     expect(app.grammar).toBeDefined();
   });
 
   it('loads all nodes from all grammars into one engine', async () => {
-    const app = await bootMulti(makeConfig());
+    const app = await bootMulti({
+      appYaml: APP_YAML,
+      grammars: {
+        'app-flow': makeAppFlowEntry(),
+        'cli': { grammar: { id: 'cli', types: ['menu', 'action'], validConnections: [['menu', 'action']], validateEdge: () => ({ valid: true, errors: [] }), validateGraph: () => ({ valid: true, errors: [] }), processNode: async () => ({ result: {}, targets: [] }), processError: async () => ({ action: 'stop' }) }, parsedBlueprint: makeCliParsed() },
+      },
+    });
 
     // app-flow: tap, process, display = 3
     // cli: main-menu, send = 2
@@ -196,7 +188,13 @@ describe('bootMulti()', () => {
   });
 
   it('can inject into the merged engine', async () => {
-    const app = await bootMulti(makeConfig());
+    const app = await bootMulti({
+      appYaml: APP_YAML,
+      grammars: {
+        'app-flow': makeAppFlowEntry(),
+        'cli': { grammar: { id: 'cli', types: ['menu', 'action'], validConnections: [['menu', 'action']], validateEdge: () => ({ valid: true, errors: [] }), validateGraph: () => ({ valid: true, errors: [] }), processNode: async () => ({ result: {}, targets: [] }), processError: async () => ({ action: 'stop' }) }, parsedBlueprint: makeCliParsed() },
+      },
+    });
 
     const events: any[] = [];
     app.onEvent(e => events.push(e));
@@ -213,18 +211,11 @@ describe('bootMulti()', () => {
   it('can read from a grammar-specific data layer', async () => {
     const app = await bootMulti({
       appYaml: APP_YAML,
-      grammarYamls: {
-        'app-flow': APP_FLOW_GRAMMAR,
-        'cli': CLI_GRAMMAR,
-      },
-      blueprintYamls: {
-        'app-flow': DATA_BLUEPRINT,
-      },
-      parsedBlueprints: {
-        'cli': parseCliBlueprint(CLI_BLUEPRINT_YAML),
-      },
-      handlers: {
-        'save-it': async (input: any) => ({ id: '1', value: input }),
+      grammars: {
+        'app-flow': makeAppFlowEntry(DATA_BLUEPRINT, {
+          'save-it': async (input: any) => ({ id: '1', value: input }),
+        }),
+        'cli': { grammar: { id: 'cli', types: ['menu', 'action'], validConnections: [['menu', 'action']], validateEdge: () => ({ valid: true, errors: [] }), validateGraph: () => ({ valid: true, errors: [] }), processNode: async () => ({ result: {}, targets: [] }), processError: async () => ({ action: 'stop' }) }, parsedBlueprint: makeCliParsed() },
       },
     });
 
@@ -237,15 +228,15 @@ describe('bootMulti()', () => {
   });
 
   it('rejects type conflicts between grammars', async () => {
-    const conflictingGrammar = `
-grammar:
-  name: conflicting
-  types:
-    - name: input
-      description: Conflicting input
-      connectsTo: [function]
-      processor: input
-`;
+    const conflictingGrammar: any = {
+      id: 'conflicting',
+      types: ['input'],  // conflicts with app-flow's 'input'
+      validConnections: [],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      processNode: async () => ({ result: {}, targets: [] }),
+      processError: async () => ({ action: 'stop' }),
+    };
 
     const conflictAppYaml = `
 app:
@@ -264,30 +255,20 @@ blueprints:
 
     await expect(bootMulti({
       appYaml: conflictAppYaml,
-      grammarYamls: {
-        'app-flow': APP_FLOW_GRAMMAR,
-        'conflict': conflictingGrammar,
-      },
-      blueprintYamls: {
-        'app-flow': APP_FLOW_BLUEPRINT,
-        'conflict': APP_FLOW_BLUEPRINT,
+      grammars: {
+        'app-flow': makeAppFlowEntry(),
+        'conflict': { grammar: conflictingGrammar, parsedBlueprint: makeAppFlowEntry().parsedBlueprint },
       },
     })).rejects.toThrow('Type conflict');
   });
 
-  it('rejects missing grammar YAML', async () => {
+  it('rejects missing grammar entry', async () => {
     await expect(bootMulti({
       appYaml: APP_YAML,
-      grammarYamls: {
-        'app-flow': APP_FLOW_GRAMMAR,
+      grammars: {
+        'app-flow': makeAppFlowEntry(),
         // 'cli' missing
       },
-      parsedBlueprints: {
-        'cli': parseCliBlueprint(CLI_BLUEPRINT_YAML),
-      },
-      blueprintYamls: {
-        'app-flow': APP_FLOW_BLUEPRINT,
-      },
-    })).rejects.toThrow('Missing grammar YAML');
+    })).rejects.toThrow('Missing grammar entry');
   });
 });

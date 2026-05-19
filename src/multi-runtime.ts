@@ -2,20 +2,30 @@
 // MULTI-RUNTIME — Boots multi-grammar apps
 // ============================================================
 //
-// One function: bootMulti(config) → AppInstance
-// Reads app.yaml, parses all grammars and blueprints,
-// merges into one combined grammar, boots one engine.
+// One function: bootMulti(config) → MultiAppInstance
+// Reads app.yaml, merges pre-built grammars + pre-parsed blueprints,
+// runs one engine. Grammar-agnostic — no grammar-specific imports.
 //
-// Supports both AppGrammar (from grammar YAML) and custom
-// GrammarDefinition instances (e.g., CliGrammar).
+// Each grammar provides its own instance + parsed blueprint.
+// The runtime handles: merge, validation, boot lifecycle, engine load.
 
 import { GraphEngine } from '@vict/engine';
-import type { RuntimeEvent, BlueprintDefinition, GrammarDefinition, GrammarBootData, BootableGrammar } from '@vict/engine';
-import { parseGrammar, parseBlueprint, AppGrammar, HandlerRegistry } from '@vict/app-flow';
-import type { GrammarData, GrammarEvent } from '@vict/app-flow';
+import type { RuntimeEvent, GrammarDefinition, GrammarBootData, BootableGrammar } from '@vict/engine';
 import { parseAppYaml } from './app-parser.js';
 import { CombinedGrammar } from './combined-grammar.js';
 import type { MultiBootConfig, MultiAppInstance, ParsedBlueprintData } from './types.js';
+
+// ── Grammar Entry ───────────────────────────────────────────
+//
+// What each grammar provides to bootMulti.
+// Built by the grammar's factory function (e.g. createAppFlowEntry).
+
+export interface GrammarEntry {
+  /** Pre-built grammar instance */
+  grammar: GrammarDefinition;
+  /** Pre-parsed blueprint data */
+  parsedBlueprint: ParsedBlueprintData;
+}
 
 // ── bootMulti() ─────────────────────────────────────────────
 
@@ -23,31 +33,24 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   // 1. Parse app.yaml
   const app = parseAppYaml(config.appYaml);
 
-  // 2. Parse each grammar + blueprint
+  // 2. Collect grammar entries
   const grammarDefs = new Map<string, GrammarDefinition>();
   const typeOwnership = new Map<string, string>();
   const mergedNodes: any[] = [];
   const mergedEdges: any[] = [];
-  const dataLayerMap = new Map<string, any>();
-  const grammarEventMap = new Map<string, any>();
+  const bootDataMap = new Map<string, ParsedBlueprintData>();
 
   for (const grammarEntry of app.grammars) {
-    const grammarYaml = config.grammarYamls[grammarEntry.id];
-    if (!grammarYaml) {
-      throw new Error(`Missing grammar YAML for "${grammarEntry.id}"`);
+    const entry = config.grammars[grammarEntry.id];
+    if (!entry) {
+      throw new Error(`Missing grammar entry for "${grammarEntry.id}"`);
     }
 
-    // Parse grammar definition from YAML
-    const parsedGrammar = parseGrammar(grammarYaml);
-    const grammarData: GrammarData = {
-      id: parsedGrammar.id,
-      types: parsedGrammar.types.map(t => t.name),
-      validConnections: parsedGrammar.validConnections,
-      effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
-    };
+    const grammar = entry.grammar;
+    const parsedBlueprint = entry.parsedBlueprint;
 
     // Register type ownership (check for conflicts)
-    for (const type of grammarData.types) {
+    for (const type of grammar.types) {
       if (typeOwnership.has(type)) {
         const existingOwner = typeOwnership.get(type);
         throw new Error(`Type conflict: "${type}" defined by both "${existingOwner}" and "${grammarEntry.id}"`);
@@ -55,81 +58,22 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       typeOwnership.set(type, grammarEntry.id);
     }
 
-    // Determine the grammar instance: custom or default AppGrammar
-    const customInstance = config.grammarInstances?.[grammarEntry.id];
-    let grammar: GrammarDefinition;
-
-    if (customInstance) {
-      // Use custom grammar instance (e.g., CliGrammar)
-      grammar = customInstance;
-    } else {
-      // Create AppGrammar with handler registry
-      const registry = new HandlerRegistry();
-      if (config.handlers) {
-        for (const [name, handler] of Object.entries(config.handlers)) {
-          registry.registerHandler(name, handler);
-        }
-      }
-      if (config.effectHandlers) {
-        for (const [name, handler] of Object.entries(config.effectHandlers)) {
-          registry.registerEffectHandler(name, handler);
-        }
-      }
-      if (config.externals) {
-        for (const [name, handler] of Object.entries(config.externals)) {
-          registry.registerExternal(name, handler);
-        }
-      }
-      grammar = new AppGrammar(grammarData, registry);
-    }
-
-    // Find blueprint for this grammar
-    const blueprintEntry = app.blueprints.find(bp => bp.grammar === grammarEntry.id);
-    if (!blueprintEntry) {
-      throw new Error(`No blueprint declared for grammar "${grammarEntry.id}"`);
-    }
-
-    // Parse blueprint
-    let engineData: BlueprintDefinition;
-    let loadBlueprintData: { pieces: any[]; flows: any[]; effects: any[] } | undefined;
-
-    const preParsed = config.parsedBlueprints?.[grammarEntry.id];
-    if (preParsed) {
-      engineData = preParsed.engine;
-      loadBlueprintData = {
-        pieces: preParsed.pieces ?? [],
-        flows: preParsed.flows ?? [],
-        effects: preParsed.effects ?? [],
-      };
-    } else {
-      const blueprintYaml = config.blueprintYamls?.[grammarEntry.id];
-      if (!blueprintYaml) {
-        throw new Error(`Missing blueprint for "${grammarEntry.id}" — provide either blueprintYamls or parsedBlueprints`);
-      }
-      const parsed = parseBlueprint(blueprintYaml);
-      engineData = parsed.engine;
-      loadBlueprintData = {
-        pieces: parsed.pieces,
-        flows: parsed.flows,
-        effects: parsed.effects,
-      };
-    }
-
     // Pre-load: populate grammar state for validation during engine.load()
-    if ('preBoot' in grammar) {
-      (grammar as BootableGrammar).preBoot!(loadBlueprintData!);
+    if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {
+      (grammar as BootableGrammar).preBoot!({
+        pieces: parsedBlueprint.pieces,
+        flows: parsedBlueprint.flows,
+        effects: parsedBlueprint.effects,
+      });
     }
 
     // Collect engine data
-    mergedNodes.push(...engineData.nodes);
-    mergedEdges.push(...engineData.edges);
+    mergedNodes.push(...parsedBlueprint.engine.nodes);
+    mergedEdges.push(...parsedBlueprint.engine.edges);
 
     // Store
     grammarDefs.set(grammarEntry.id, grammar);
-    if (grammar instanceof AppGrammar) {
-      dataLayerMap.set(grammarEntry.id, grammar.dataLayer);
-      grammarEventMap.set(grammarEntry.id, grammar);
-    }
+    bootDataMap.set(grammarEntry.id, parsedBlueprint);
   }
 
   // 3. Build merged connection rules
@@ -164,22 +108,27 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   // 7. Post-load: initialize each grammar via boot protocol
   for (const [grammarId, grammar] of grammarDefs) {
     if ('boot' in grammar && typeof (grammar as BootableGrammar).boot === 'function') {
-      const preParsed = config.parsedBlueprints?.[grammarId];
-      let bootData: GrammarBootData;
-
-      if (preParsed) {
-        bootData = { pieces: preParsed.pieces, flows: preParsed.flows, effects: preParsed.effects };
-      } else {
-        const blueprintYaml = config.blueprintYamls![grammarId];
-        const parsed = parseBlueprint(blueprintYaml);
-        bootData = { pieces: parsed.pieces, flows: parsed.flows, effects: parsed.effects };
-      }
-
-      (grammar as BootableGrammar).boot!(bootData, (nodeId: string) => engine.getOutgoing(nodeId));
+      const parsedBlueprint = bootDataMap.get(grammarId)!;
+      (grammar as BootableGrammar).boot!(
+        {
+          pieces: parsedBlueprint.pieces,
+          flows: parsedBlueprint.flows,
+          effects: parsedBlueprint.effects,
+        },
+        (nodeId: string) => engine.getOutgoing(nodeId)
+      );
     }
   }
 
-  // 8. Return MultiAppInstance
+  // 8. Build data layer map for read() support
+  const dataLayerMap = new Map<string, any>();
+  for (const [grammarId, grammar] of grammarDefs) {
+    if ('dataLayer' in grammar) {
+      dataLayerMap.set(grammarId, (grammar as any).dataLayer);
+    }
+  }
+
+  // 9. Return MultiAppInstance
   return {
     engine,
     grammar: combinedGrammar,
@@ -198,12 +147,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       return engine.onEvent(listener);
     },
 
-    onGrammarEvent(grammarId: string, listener: (event: GrammarEvent) => void): () => void {
-      const grammar = grammarEventMap.get(grammarId);
-      if (!grammar || !(grammar instanceof AppGrammar)) return () => {};
-      return grammar.onEvent(listener);
-    },
-
     // ── Agent Queryability ──────────────────────────────────
 
     describe() {
@@ -216,11 +159,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
 
     clearLogs() {
       engine.clearEventLog();
-    },
-
-    check(blueprintYaml: string) {
-      const parsed = parseBlueprint(blueprintYaml);
-      return engine.check(parsed.engine);
     },
 
     async execute(nodeId: string, payload: any) {
@@ -256,14 +194,14 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     inspect() {
       const grammarSchema = engine.describe();
 
-      // Collect pieces and flows from all AppGrammar instances
+      // Collect pieces and flows from all grammars that expose them
       const allPieces: any[] = [];
       const allFlows: any[] = [];
       const dataStores: Record<string, any[]> = {};
 
-      for (const [id, grammar] of grammarEventMap) {
-        if (grammar instanceof AppGrammar) {
-          for (const [, piece] of grammar.pieces) {
+      for (const [, grammar] of grammarDefs) {
+        if ('pieces' in grammar) {
+          for (const [, piece] of (grammar as any).pieces) {
             allPieces.push({
               id: piece.id,
               type: piece.type,
@@ -271,15 +209,18 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
               ...piece.properties,
             });
           }
-          for (const [, flow] of grammar.flows) {
+        }
+        if ('flows' in grammar) {
+          for (const [, flow] of (grammar as any).flows) {
             allFlows.push({
               name: flow.name,
               does: flow.does,
               connectionCount: flow.connections.length,
             });
           }
-          // Merge data stores
-          const snapshot = grammar.dataLayer.snapshot();
+        }
+        if ('dataLayer' in grammar) {
+          const snapshot = (grammar as any).dataLayer.snapshot();
           Object.assign(dataStores, snapshot);
         }
       }

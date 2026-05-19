@@ -90,7 +90,7 @@ function bootApp() {
     blueprintYaml: BLUEPRINT_YAML,
     handlers,
   });
-  return boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+  return boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
 }
 
 // ── DESCRIBE ─────────────────────────────────────────────────
@@ -219,7 +219,7 @@ describe('check()', () => {
       blueprintYaml: BLUEPRINT_YAML,
       handlers,
     });
-    const app = await boot({ grammarInstance: entry.grammarInstance, parsedBlueprint: entry.parsedBlueprint });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
 
     expect(() => app.check('any yaml')).toThrow('checkParser');
   });
