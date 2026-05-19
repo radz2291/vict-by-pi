@@ -1,88 +1,82 @@
 # Backlog
 
-Framework gaps discovered during the PRINCIPLES.md audit. Each violates a principle we hold. Ordered by severity.
+## ParsedBlueprintData lives in the wrong package
 
----
+**Status:** Known issue, deferred
 
-## 1. ~~pi-service depends on app-flow for shared infrastructure~~ ✅ RESOLVED
+**Principle violated:** Dependencies flow downward (Principle 1). The engine defines contracts (Principle 4).
 
-**Violated:** Grammars don't know about each other.
+**Current state:**
 
-**What was done:**
-- pi-service now owns its own parser (`src/parser.ts`) — reads `pi-chat.yaml`, produces clean output with flat properties (no `properties.properties` double-wrapping)
-- pi-service now owns its own `ChatStore` (`src/chat-store.ts`) — purpose-built message storage with `parseWriteIntent`
-- Both are exported from `@vict/pi-service` under the generic field name `dataLayer` (runtime reads this)
-- pi-service `package.json` depends only on `@vict/engine` and `@vict/runtime` — zero app-flow imports
-- Gateway integration test (8 tests) proves the full chain works: own parser → boot → serve → HTTP endpoints
+`ParsedBlueprintData` is defined in `@vict/runtime` — a package that sits above the grammar packages. Both `@vict/app-flow` and `@vict/layout` import this type from `@vict/runtime`, creating upward dependencies:
 
-**Date resolved:** 2026-05-19
+```
+app-flow → runtime → engine    ← app-flow reaches UP to runtime
+layout   → runtime → engine    ← layout reaches UP to runtime
+```
 
----
+This means:
+- You can't use a grammar without pulling in the runtime
+- Changes to runtime can break grammars, even though grammars don't care about most of what runtime does
+- The dependency direction is inverted — simpler packages depend on more complex ones
 
-## 2. Boot sequence is convention, not enforcement
+**What ParsedBlueprintData is:**
 
-**Violates:** Boot is a fixed lifecycle: preBoot → load → boot.
+A contract type describing the shape of parsed YAML data:
 
-**Should:** Impossible to get the order wrong.
+```ts
+interface ParsedBlueprintData {
+  engine: BlueprintDefinition;   // nodes and edges for the graph
+  pieces?: any[];                // grammar-specific building blocks
+  flows?: any[];                 // connections between pieces
+  effects?: any[];               // before/after hooks
+}
+```
 
-**Today:** Correct in `runtime.ts` and `multi-runtime.ts`. Nothing prevents a consumer from calling `engine.load()` before `preBoot()`, which would validate against empty grammar state and pass invalid blueprints.
+It's an agreement between the engine and the grammars about what parsed data looks like. The runtime is just the middleman that passes it around. The agreement itself belongs with the other contracts in the engine.
 
-**Fix options:**
-- Engine rejects `load()` before `preBoot()` is signaled
-- Runtime is the only public API for boot — direct engine access is lower-level
-- PreBoot mechanism was added precisely because validation ran against empty grammar state — this already burned us once
+**Who uses it:**
 
----
+| Package | Why |
+|---------|-----|
+| `@vict/app-flow` | Boot factory fills this box with real pieces, flows, effects |
+| `@vict/layout` | Boot factory fills this box (screens in engine, empty pieces/effects) |
+| `@vict/runtime` | `boot()` and `bootMulti()` receive this box from each grammar |
 
-## 3. ~~Runtime lists @vict/app-flow as unused dependency~~ ✅ RESOLVED
+**The fix:**
 
-**Violated:** Dependencies flow downward. Runtime is grammar-agnostic.
+1. Move `ParsedBlueprintData` from `runtime/src/types.ts` to `engine/src/types.ts`
+2. Re-export it from `runtime/src/types.ts` so runtime consumers don't break
+3. Change imports in `app-flow/src/boot-factory.ts` from `@vict/runtime` to `@vict/engine`
+4. Change imports in `layout/src/boot-factory.ts` and `layout/src/types.ts` from `@vict/runtime` to `@vict/engine`
+5. Remove `@vict/runtime` from `app-flow/package.json` dependencies
+6. Remove `@vict/runtime` from `layout/package.json` dependencies (keeping it as devDependency for tests only if needed)
+7. Run all test suites to verify nothing broke
 
-**What was done:**
-- Moved `@vict/app-flow` from `dependencies` to `devDependencies` in `runtime/package.json`
-- Runtime source code has zero app-flow imports — only tests use `createAppFlowEntry` as a test fixture
+**After the fix:**
 
-**Date resolved:** 2026-05-19
+```
+app-flow → engine     ← downward ✓
+layout   → engine     ← downward ✓
+runtime  → engine     ← downward ✓
+app      → runtime, app-flow, layout, engine  ← top of tree ✓
+```
 
----
+**Files that change:**
 
-## 4. "What is a running app" has three overlapping interfaces
+| File | Change |
+|------|-------|
+| `engine/src/types.ts` | Add `ParsedBlueprintData` interface |
+| `runtime/src/types.ts` | Remove `ParsedBlueprintData`, re-export from engine |
+| `app-flow/src/boot-factory.ts` | Import from `@vict/engine` instead of `@vict/runtime` |
+| `layout/src/boot-factory.ts` | Import from `@vict/engine` instead of `@vict/runtime` |
+| `layout/src/types.ts` | Update inline import reference |
+| `app-flow/package.json` | Remove `@vict/runtime` from dependencies |
+| `layout/package.json` | Remove `@vict/runtime` from dependencies |
 
-**Violates:** Nothing directly — but creates confusion about the canonical shape.
+**What doesn't change:**
 
-**Should:** One canonical interface, extended per layer.
-
-**Today:**
-- `RunnableApp` (engine) — `engine`, `inject`, `read`, `onEvent`
-- `AppInstance` (runtime) — adds `execute`, `inspect`, `check`, `onGrammarEvent`, `setFlow`
-- `Servable` (gateway) — `engine`, `execute`, `inspect`, `check`
-
-Three interfaces across three packages. Partially overlapping. Not wrong, but messy.
-
-**Fix options:**
-- `RunnableApp` stays as the minimal engine contract
-- `AppInstance` extends it with runtime capabilities
-- `Servable` either extends or composes `AppInstance`
-- Or: accept that each layer defines what it needs, and document the relationship
-
----
-
-## 5. Cross-grammar events have no type safety
-
-**Violates:** Nothing directly — but `any` is a gap.
-
-**Should:** The runtime can type-check events from any grammar.
-
-**Today:** `onGrammarEvent()` in `AppInstance` uses `any`. Grammar event types are hardcoded per grammar (`GrammarEventType` in app-flow, `PiChatEventType` in pi-service). A consumer listening to both needs to import both and cast manually.
-
-**Fix options:**
-- Shared event vocabulary at the runtime layer
-- Generic event type parameter on `AppInstance`
-- Accept `any` until multi-grammar apps with cross-grammar event listeners are common
-
----
-
-## Document History
-
-- **v1.1** (2026-05-19) — Resolved #1 (pi-service self-contained), #3 (runtime dead dep → devDep)
-- **v1.0** (2026-05-19) — Extracted from PRINCIPLES.md audit
+- Runtime behavior — `boot()` and `bootMulti()` still accept the same data
+- Grammar boot factories — same output, same shape
+- App boot sequence — `bootVictStudio()` works identically
+- Engine — gains one type definition, no new dependencies
