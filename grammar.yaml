@@ -1,0 +1,81 @@
+grammar:
+  name: layout
+
+  types:
+    - name: container
+      description: A box that arranges children in a direction. Nestable. Supports variant switching.
+      properties:
+        - name: direction
+          description: How children are arranged
+          values: [row, column]
+        - name: variants
+          description: Named child sets — only one active at a time
+          type: map
+        - name: active
+          description: Default variant name
+        - name: width
+          description: Fixed width in pixels
+        - name: height
+          description: Fixed height in pixels
+        - name: flex
+          description: Flex grow value
+        - name: min
+          description: Minimum size
+        - name: max
+          description: Maximum size
+        - name: resizable
+          description: Whether user can resize
+          values: [true, false]
+
+    - name: area
+      description: A leaf region that holds content items. Where app-flow outputs render.
+      properties:
+        - name: name
+          description: Area identifier
+        - name: scroll
+          description: Whether the area scrolls
+          values: [true, false]
+        - name: sticky
+          description: Pin to edge
+          values: [top, bottom]
+        - name: collapsible
+          description: Can collapse to a thin strip
+          values: [true, false]
+        - name: resizable
+          description: Whether user can resize
+          values: [true, false]
+        - name: flex
+          description: Flex grow value
+        - name: width
+          description: Fixed width in pixels
+        - name: height
+          description: Fixed height in pixels
+        - name: min
+          description: Minimum size when collapsed
+        - name: max
+          description: Maximum size when expanded
+
+    - name: overlay
+      description: A floating layer on top of the screen. Sidebar, modal, bottom sheet.
+      properties:
+        - name: id
+          description: Overlay identifier
+        - name: anchor
+          description: Where the overlay appears
+          values: [left, right, top, bottom, center]
+        - name: width
+          description: Width in pixels
+        - name: height
+          description: Height in pixels
+        - name: blocking
+          description: Whether it blocks interaction behind it
+          values: [true, false]
+        - name: trigger
+          description: What action opens this overlay
+        - name: scroll
+          description: Whether overlay content scrolls
+          values: [true, false]
+        - name: label
+          description: Display label shown in triggers and collapsed state
+
+  validConnections: []
