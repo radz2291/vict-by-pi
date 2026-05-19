@@ -168,7 +168,7 @@ export interface LoadResult {
 
 export interface RunnableApp {
   /** The running engine */
-  readonly engine: GraphEngine;
+  readonly engine: import('./engine.js').GraphEngine;
 
   /** Inject data at a node */
   inject(pieceId: string, payload: any): Promise<void>;
