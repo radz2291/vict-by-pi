@@ -10,6 +10,7 @@ function makePermissiveGrammar(): GrammarDefinition {
   return {
     id: 'permissive',
     types: ['a', 'b', 'c'],
+    validConnections: [['a', 'b'], ['a', 'c'], ['b', 'c']],
     validateEdge(): ValidationResult { return { valid: true, errors: [] }; },
     validateGraph(): ValidationResult { return { valid: true, errors: [] }; },
     async processNode(node: EngineNode, payload: any) {
@@ -23,6 +24,7 @@ function makeStrictGrammar(): GrammarDefinition {
   return {
     id: 'strict',
     types: ['source', 'transform', 'sink'],
+    validConnections: [['source', 'transform'], ['transform', 'transform'], ['transform', 'sink']],
     validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
       const from = nodes.find(n => n.id === edge.from);
       const to = nodes.find(n => n.id === edge.to);

@@ -10,6 +10,7 @@ function makePassthroughGrammar(): GrammarDefinition {
   return {
     id: 'passthrough',
     types: ['source', 'transform', 'sink'],
+    validConnections: [['source', 'transform'], ['transform', 'transform'], ['transform', 'sink']],
     validateEdge: () => ({ valid: true, errors: [] }),
     validateGraph: () => ({ valid: true, errors: [] }),
     async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
@@ -28,6 +29,7 @@ function makeRoutingGrammar(edgeSystem: EdgeSystem): GrammarDefinition {
   return {
     id: 'routing',
     types: ['source', 'transform', 'sink'],
+    validConnections: [['source', 'transform'], ['transform', 'transform'], ['transform', 'sink']],
     validateEdge: () => ({ valid: true, errors: [] }),
     validateGraph: () => ({ valid: true, errors: [] }),
     async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
@@ -157,6 +159,7 @@ describe('Runtime', () => {
     const errorGrammar: GrammarDefinition = {
       id: 'error-test',
       types: ['source'],
+      validConnections: [],
       validateEdge: () => ({ valid: true, errors: [] }),
       validateGraph: () => ({ valid: true, errors: [] }),
       async processNode() { throw new Error('boom'); },

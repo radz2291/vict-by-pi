@@ -6,10 +6,12 @@
 // Repeat. That's all this does. No thinking. No opinions.
 // The grammar decides everything. The runtime just delivers.
 
-import type { EngineNode, RuntimeEvent, RuntimeEventListener } from './types.js';
+import type { EngineNode, RuntimeEvent, RuntimeEventListener, LoggedEvent } from './types.js';
 import type { NodeSystem } from './node.js';
 import type { EdgeSystem } from './edge.js';
 import type { GrammarSlot } from './grammar-slot.js';
+
+const MAX_EVENT_LOG = 500;
 
 export class Runtime {
   private nodeSystem: NodeSystem;
@@ -17,6 +19,8 @@ export class Runtime {
   private grammarSlot: GrammarSlot;
   private listeners: RuntimeEventListener[] = [];
   private running = false;
+  private eventLog: LoggedEvent[] = [];
+  private bootTime: number;
 
   constructor(
     nodeSystem: NodeSystem,
@@ -26,6 +30,17 @@ export class Runtime {
     this.nodeSystem = nodeSystem;
     this.edgeSystem = edgeSystem;
     this.grammarSlot = grammarSlot;
+    this.bootTime = Date.now();
+  }
+
+  /** Get all recorded events since boot (or last clear) */
+  getEventLog(): LoggedEvent[] {
+    return [...this.eventLog];
+  }
+
+  /** Clear the event log */
+  clearEventLog(): void {
+    this.eventLog = [];
   }
 
   /** Inject data at a node. Starts the delivery loop. */
@@ -140,6 +155,13 @@ export class Runtime {
   }
 
   private emit(event: RuntimeEvent): void {
+    // Record before broadcast
+    if (this.eventLog.length >= MAX_EVENT_LOG) {
+      this.eventLog.shift();
+    }
+    this.eventLog.push({ t: Date.now() - this.bootTime, event });
+
+    // Broadcast
     for (const listener of this.listeners) {
       listener(event);
     }

@@ -19,4 +19,6 @@ export type {
   RunnableApp,
   GrammarBootData,
   BootableGrammar,
+  GrammarSchema,
+  LoggedEvent,
 } from './types.js';

@@ -7,6 +7,7 @@ function makeTestGrammar(): GrammarDefinition {
   return {
     id: 'test-grammar',
     types: ['source', 'transform', 'sink'],
+    validConnections: [['source', 'transform'], ['transform', 'transform'], ['transform', 'sink']],
     validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
       const from = nodes.find(n => n.id === edge.from);
       const to = nodes.find(n => n.id === edge.to);

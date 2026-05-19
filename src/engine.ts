@@ -20,6 +20,8 @@ import type {
   EngineEdge,
   RuntimeEvent,
   RuntimeEventListener,
+  GrammarSchema,
+  LoggedEvent,
 } from './types.js';
 
 export class GraphEngine {
@@ -122,6 +124,36 @@ export class GraphEngine {
   /** Listen to runtime events */
   onEvent(listener: RuntimeEventListener): () => void {
     return this.runtime.onEvent(listener);
+  }
+
+  // ── Agent Queryability ────────────────────────────────────
+
+  /** Describe the registered grammar */
+  describe(): GrammarSchema {
+    const grammar = this.grammarSlot.getGrammar();
+    if (!grammar) {
+      return { id: 'none', types: [], validConnections: [] };
+    }
+    return {
+      id: grammar.id,
+      types: grammar.types,
+      validConnections: grammar.validConnections,
+    };
+  }
+
+  /** Get the recorded event log */
+  getEventLog(): LoggedEvent[] {
+    return this.runtime.getEventLog();
+  }
+
+  /** Clear the event log */
+  clearEventLog(): void {
+    this.runtime.clearEventLog();
+  }
+
+  /** Validate a proposed blueprint without loading it */
+  check(proposed: BlueprintDefinition): LoadResult {
+    return this.loader.check(proposed);
   }
 
   // ── Debug ─────────────────────────────────────────────────

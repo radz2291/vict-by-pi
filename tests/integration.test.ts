@@ -14,6 +14,7 @@ function makeWaterGrammar(): GrammarDefinition {
   return {
     id: 'water-treatment',
     types: ['spring', 'filter', 'tap'],
+    validConnections: [['spring', 'filter'], ['spring', 'tap'], ['filter', 'filter'], ['filter', 'tap']],
     validateEdge(edge, nodes): ValidationResult {
       const from = nodes.find(n => n.id === edge.from);
       const to = nodes.find(n => n.id === edge.to);
@@ -53,6 +54,7 @@ function makeCalcGrammar(): GrammarDefinition {
   return {
     id: 'calculator',
     types: ['number', 'operation', 'result'],
+    validConnections: [['number', 'operation'], ['operation', 'operation'], ['operation', 'result']],
     validateEdge(edge, nodes): ValidationResult {
       const from = nodes.find(n => n.id === edge.from);
       const to = nodes.find(n => n.id === edge.to);
@@ -86,6 +88,7 @@ function makeRoutingGrammar(): GrammarDefinition {
   return {
     id: 'routing',
     types: ['source', 'transform', 'sink'],
+    validConnections: [['source', 'transform'], ['transform', 'transform'], ['transform', 'sink']],
     validateEdge: () => ({ valid: true, errors: [] }),
     validateGraph: () => ({ valid: true, errors: [] }),
     async processNode(node, payload): Promise<ProcessResult> {

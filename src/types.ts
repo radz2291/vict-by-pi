@@ -38,6 +38,9 @@ export interface GrammarDefinition {
   id: string;
   types: string[];
 
+  /** Valid type-to-type connection pairs */
+  validConnections: [string, string][];
+
   /** Validate a proposed edge before it's created */
   validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult;
 
@@ -121,6 +124,31 @@ export interface RuntimeEvent {
 }
 
 export type RuntimeEventListener = (event: RuntimeEvent) => void;
+
+// ── Grammar Schema (Describe) ───────────────────────────────
+
+/** What the engine knows about its registered grammar */
+export interface GrammarSchema {
+  /** Grammar identifier */
+  id: string;
+
+  /** All type names this grammar defines */
+  types: string[];
+
+  /** Valid type-to-type connection pairs */
+  validConnections: [string, string][];
+}
+
+// ── Event Log (Recall) ─────────────────────────────────────
+
+/** A recorded runtime event with timing information */
+export interface LoggedEvent {
+  /** Milliseconds since engine construction */
+  t: number;
+
+  /** The original runtime event */
+  event: RuntimeEvent;
+}
 
 // ── Loading Result ──────────────────────────────────────────
 
