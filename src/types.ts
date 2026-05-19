@@ -152,6 +152,9 @@ export interface MultiAppInstance {
   /** Listen to engine events */
   onEvent(listener: (event: RuntimeEvent) => void): () => void;
 
+  /** Listen to grammar events from any sub-grammar */
+  onGrammarEvent(listener: (event: any) => void): () => void;
+
   // ── Agent Queryability ────────────────────────────────────
 
   /** Describe the combined grammar */

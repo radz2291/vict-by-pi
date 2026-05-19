@@ -147,6 +147,17 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       return engine.onEvent(listener);
     },
 
+    onGrammarEvent(listener: (event: any) => void): () => void {
+      // Collect unsubscribers from all sub-grammars that emit events
+      const unsubs: (() => void)[] = [];
+      for (const [, grammar] of grammarDefs) {
+        if ('onEvent' in grammar && typeof (grammar as any).onEvent === 'function') {
+          unsubs.push((grammar as any).onEvent(listener));
+        }
+      }
+      return () => { for (const unsub of unsubs) unsub(); };
+    },
+
     // ── Agent Queryability ──────────────────────────────────
 
     describe() {
