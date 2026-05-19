@@ -38,7 +38,7 @@ export interface AppFlowEntryConfig {
 
 export interface AppFlowEntry {
   /** Constructed AppGrammar instance */
-  grammarInstance: AppGrammar;
+  grammar: AppGrammar;
 
   /** Pre-parsed blueprint data for engine load */
   parsedBlueprint: ParsedBlueprintData;
@@ -90,7 +90,7 @@ export function createAppFlowEntry(config: AppFlowEntryConfig): AppFlowEntry {
   const parsed = parseBlueprint(config.blueprintYaml);
 
   return {
-    grammarInstance,
+    grammar: grammarInstance,
     parsedBlueprint: {
       engine: parsed.engine,
       pieces: parsed.pieces,
