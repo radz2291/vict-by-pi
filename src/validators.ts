@@ -9,7 +9,7 @@
 //   3. Container invariants (variants need active key, children need items)
 //   4. Overlay IDs are unique within a screen
 //   5. Area names are unique within a screen
-//   6. Piece references exist in the app-flow pool
+//   6. Piece references exist in the piece pool
 //   7. Overlay trigger references point to valid overlays
 //   8. Tabs have labels
 
@@ -56,7 +56,7 @@ export function validateGraph(
 /**
  * Validate a parsed layout blueprint.
  * Checks structural integrity and reference validity.
- * Optionally validates piece references against an app-flow pool.
+ * Optionally validates piece references against a piece pool.
  */
 export function validateLayoutBlueprint(
   screens: Screen[],
@@ -235,7 +235,7 @@ function validateItems(
         // 6. Piece references exist
         if (piecePool && !piecePool.has(item.id)) {
           errors.push({
-            message: `Output references piece "${item.id}" which does not exist in the app-flow pool`,
+            message: `Output references piece "${item.id}" which does not exist in the piece pool`,
             screenId,
             pieceId: item.id,
           });
@@ -245,7 +245,7 @@ function validateItems(
           for (const inputId of item.containsInputs) {
             if (!piecePool.has(inputId)) {
               errors.push({
-                message: `Output contains-inputs references piece "${inputId}" which does not exist in the app-flow pool`,
+                message: `Output contains-inputs references piece "${inputId}" which does not exist in the piece pool`,
                 screenId,
                 pieceId: inputId,
               });
@@ -257,7 +257,7 @@ function validateItems(
           for (const actionId of item.itemActions) {
             if (!piecePool.has(actionId)) {
               errors.push({
-                message: `Output item-actions references piece "${actionId}" which does not exist in the app-flow pool`,
+                message: `Output item-actions references piece "${actionId}" which does not exist in the piece pool`,
                 screenId,
                 pieceId: actionId,
               });
@@ -267,7 +267,7 @@ function validateItems(
         // Validate itemTap reference
         if (item.itemTap && piecePool && !piecePool.has(item.itemTap)) {
           errors.push({
-            message: `Output item-tap references piece "${item.itemTap}" which does not exist in the app-flow pool`,
+            message: `Output item-tap references piece "${item.itemTap}" which does not exist in the piece pool`,
             screenId,
             pieceId: item.itemTap,
           });

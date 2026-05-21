@@ -63,8 +63,8 @@ describe('ARA Studio Demo App', () => {
   it('creates a layout entry from layout.yaml', () => {
     const yaml = readFileSync(resolve(DEMO_DIR, 'layout.yaml'), 'utf-8');
 
-    // App-flow pieces that the layout references
-    const appFlowPieces = [
+    // Companion grammar pieces that the layout references
+    const companionPieces = [
       { id: 'agent-chat', type: 'output' },
       { id: 'workspace-chat', type: 'output' },
       { id: 'workspace-output', type: 'output' },
@@ -78,7 +78,7 @@ describe('ARA Studio Demo App', () => {
       { id: 'msg-input', type: 'input' },
     ];
 
-    const entry = createLayoutEntry({ layoutYaml: yaml, appFlowPieces });
+    const entry = createLayoutEntry({ layoutYaml: yaml, companionPieces });
 
     expect(entry.grammar.id).toBe('layout');
     expect(entry.screens).toHaveLength(3);

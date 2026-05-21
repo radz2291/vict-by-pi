@@ -29,12 +29,12 @@ export class LayoutGrammar implements BootableGrammar {
   // Screens — populated during boot
   screens: Screen[] = [];
 
-  // Piece pool for cross-reference validation (from app-flow)
+  // Piece pool for cross-reference validation (from companion grammar)
   private piecePool: Map<string, any> = new Map();
 
   /**
    * Set the piece pool for cross-reference validation.
-   * Called during boot with app-flow pieces.
+   * Called during boot with companion grammar pieces.
    */
   setPiecePool(pieces: any[]): void {
     this.piecePool = new Map();

@@ -8,7 +8,7 @@
 //
 // Key detail: layout contributes ZERO engine nodes and ZERO edges.
 // Its data lives entirely in the parallel tree (screens).
-// The engine graph is for app-flow. The layout tree is for
+// The engine graph is for the companion grammar. The layout tree is for
 // the renderer. They compose through shared piece IDs.
 
 import { LayoutGrammar } from './grammar.js';
@@ -17,14 +17,14 @@ import { validateLayoutBlueprint } from './validators.js';
 import { Renderer } from './renderer.js';
 import { LayoutEngine } from './layout-engine.js';
 import type { LayoutEntry, LayoutEntryConfig, Screen } from './types.js';
-import type { ParsedBlueprintData } from '@vict/runtime';
+import type { ParsedBlueprintData } from '@vict/engine';
 
 // ── Factory ─────────────────────────────────────────────────
 
 /**
  * Builds everything the runtime needs to boot a layout grammar.
  * Call this, then pass the result to bootMulti() along with
- * app-flow's entry.
+ * the companion grammar's entry.
  */
 export function createLayoutEntry(config: LayoutEntryConfig): LayoutEntry {
   // 1. Parse layout blueprint
@@ -32,8 +32,8 @@ export function createLayoutEntry(config: LayoutEntryConfig): LayoutEntry {
 
   // 2. Validate screens
   const piecePool = new Map<string, any>();
-  if (config.appFlowPieces) {
-    for (const piece of config.appFlowPieces) {
+  if (config.companionPieces) {
+    for (const piece of config.companionPieces) {
       piecePool.set(piece.id, piece);
     }
   }
@@ -50,8 +50,8 @@ export function createLayoutEntry(config: LayoutEntryConfig): LayoutEntry {
   grammar.screens = parsed.screens;
 
   // 5. Set piece pool for cross-reference
-  if (config.appFlowPieces) {
-    grammar.setPiecePool(config.appFlowPieces);
+  if (config.companionPieces) {
+    grammar.setPiecePool(config.companionPieces);
   }
 
   return {
@@ -82,13 +82,13 @@ export function createLayoutEntry(config: LayoutEntryConfig): LayoutEntry {
 // ── Helper: Create Renderer from Entry ───────────────────────
 
 /**
- * Create a Renderer from a layout entry and app-flow pieces.
+ * Create a Renderer from a layout entry and companion grammar pieces.
  * Useful for setting up rendering after boot.
  */
-export function createRenderer(screens: Screen[], appFlowPieces?: any[]): Renderer {
+export function createRenderer(screens: Screen[], companionPieces?: any[]): Renderer {
   const pieceMap = new Map<string, any>();
-  if (appFlowPieces) {
-    for (const piece of appFlowPieces) {
+  if (companionPieces) {
+    for (const piece of companionPieces) {
       pieceMap.set(piece.id, piece);
     }
   }

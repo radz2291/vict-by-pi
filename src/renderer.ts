@@ -332,7 +332,7 @@ export class Renderer {
 
   // ── Screen Input Extraction ────────────────────────────────
 
-  /** Get all app-flow input pieces referenced in layout screens */
+  /** Get all companion grammar input pieces referenced in layout screens */
   getScreenInputs(screens: Screen[]): string[] {
     const inputIds: string[] = [];
 

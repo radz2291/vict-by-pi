@@ -70,7 +70,7 @@ export type LayoutNode = LayoutContainer | LayoutArea;
 // ── Screen Area Items ───────────────────────────────────────
 //
 // These are NOT grammar types. They're item types within areas
-// and overlays. They reference app-flow pieces by ID.
+// and overlays. They reference companion grammar pieces by ID.
 
 export type ScreenAreaItem =
   | OutputItem
@@ -266,10 +266,10 @@ export interface LayoutEntry {
   grammar: import('./grammar.js').LayoutGrammar;
 
   /** Pre-parsed blueprint — zero engine nodes, zero edges */
-  parsedBlueprint: import('@vict/runtime').ParsedBlueprintData;
+  parsedBlueprint: import('@vict/engine').ParsedBlueprintData;
 
   /** Parser function for check() support */
-  checkParser: (yaml: string) => import('@vict/runtime').ParsedBlueprintData;
+  checkParser: (yaml: string) => import('@vict/engine').ParsedBlueprintData;
 
   /** Parsed screen definitions from layout YAML */
   screens: Screen[];
@@ -279,6 +279,6 @@ export interface LayoutEntryConfig {
   /** Raw layout blueprint YAML string */
   layoutYaml: string;
 
-  /** App-flow pieces for cross-reference validation */
-  appFlowPieces?: any[];
+  /** Companion grammar pieces for cross-reference validation */
+  companionPieces?: any[];
 }

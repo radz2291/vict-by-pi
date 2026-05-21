@@ -41,7 +41,7 @@ screens:
             id: activity-feed
 `;
 
-  const appFlowPieces = [
+  const companionPieces = [
     { id: 'main-content', type: 'output' },
     { id: 'activity-feed', type: 'output' },
   ];
@@ -49,7 +49,7 @@ screens:
   it('returns grammar + parsedBlueprint + screens', () => {
     const entry = createLayoutEntry({
       layoutYaml: simpleLayoutYaml,
-      appFlowPieces,
+      companionPieces,
     });
 
     expect(entry.grammar).toBeDefined();
@@ -61,7 +61,7 @@ screens:
   it('parsedBlueprint has zero engine nodes and zero edges', () => {
     const entry = createLayoutEntry({
       layoutYaml: simpleLayoutYaml,
-      appFlowPieces,
+      companionPieces,
     });
 
     expect(entry.parsedBlueprint.engine.nodes).toEqual([]);
@@ -74,7 +74,7 @@ screens:
   it('screens are correctly parsed from YAML', () => {
     const entry = createLayoutEntry({
       layoutYaml: simpleLayoutYaml,
-      appFlowPieces,
+      companionPieces,
     });
 
     expect(entry.screens).toHaveLength(1);
@@ -88,7 +88,7 @@ screens:
   it('checkParser returns empty engine blueprint', () => {
     const entry = createLayoutEntry({
       layoutYaml: simpleLayoutYaml,
-      appFlowPieces,
+      companionPieces,
     });
 
     const result = entry.checkParser(simpleLayoutYaml);
@@ -99,10 +99,10 @@ screens:
     expect(result.effects).toEqual([]);
   });
 
-  it('validates piece references against app-flow pool', () => {
+  it('validates piece references against piece pool', () => {
     const entry = createLayoutEntry({
       layoutYaml: simpleLayoutYaml,
-      appFlowPieces,
+      companionPieces,
     });
 
     expect(entry.screens).toHaveLength(1);
@@ -112,12 +112,12 @@ screens:
     expect(() => {
       createLayoutEntry({
         layoutYaml: simpleLayoutYaml,
-        appFlowPieces: [],  // No pieces — references will fail
+        companionPieces: [],  // No pieces — references will fail
       });
-    }).toThrow(/not exist in the app-flow pool/);
+    }).toThrow(/not exist in the piece pool/);
   });
 
-  it('works without appFlowPieces (validation skipped)', () => {
+  it('works without companionPieces (validation skipped)', () => {
     // Layout without output references to app-flow pieces
     const noOutputYaml = `
 app:

@@ -16,7 +16,7 @@ import type { LayoutState } from './types.js';
 
 export class LayoutEngine {
   private state: LayoutState;
-  private listener: (() => void) | null = null;
+  private listeners = new Set<() => void>();
 
   constructor() {
     this.state = {
@@ -125,19 +125,19 @@ export class LayoutEngine {
     this.notify();
   }
 
-  /** Subscribe to state changes */
+  /** Subscribe to state changes. Supports multiple listeners. */
   onChange(listener: () => void): () => void {
-    this.listener = listener;
+    this.listeners.add(listener);
     return () => {
-      this.listener = null;
+      this.listeners.delete(listener);
     };
   }
 
   // ── Internal ───────────────────────────────────────────────
 
   private notify(): void {
-    if (this.listener) {
-      this.listener();
+    for (const listener of this.listeners) {
+      listener();
     }
   }
 }
