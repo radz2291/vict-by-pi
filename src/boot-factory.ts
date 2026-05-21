@@ -15,7 +15,7 @@ import type {
   EffectHandler,
   ExternalHandler,
 } from './types.js';
-import type { ParsedBlueprintData } from '@vict/runtime';
+import type { ParsedBlueprintData } from '@vict/engine';
 
 // ── Config ──────────────────────────────────────────────────
 
