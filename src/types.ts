@@ -2,7 +2,7 @@
 // TYPES — The runtime's vocabulary
 // ============================================================
 
-import type { GraphEngine, RuntimeEvent, LoggedEvent, GrammarSchema, LoadResult, BlueprintDefinition, GrammarDefinition } from '@vict/engine';
+import type { GraphEngine, RuntimeEvent, LoggedEvent, GrammarSchema, LoadResult, BlueprintDefinition, GrammarDefinition, ParsedBlueprintData } from '@vict/engine';
 
 // ── Execution Result ────────────────────────────────────────
 
@@ -51,17 +51,8 @@ export interface InspectionResult {
   errors: string[];
 }
 
-// ── Parsed Blueprint Data ───────────────────────────────────
-
-/** Engine-ready data + grammar metadata — shared between boot() and bootMulti() */
-export interface ParsedBlueprintData {
-  /** Engine-loadable nodes and edges */
-  engine: BlueprintDefinition;
-  /** Grammar-specific pieces, flows, effects */
-  pieces?: any[];
-  flows?: any[];
-  effects?: any[];
-}
+// Re-export ParsedBlueprintData from engine (canonical location)
+export type { ParsedBlueprintData } from '@vict/engine';
 
 // ── Boot Configuration ──────────────────────────────────────
 
