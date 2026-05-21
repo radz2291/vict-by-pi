@@ -94,6 +94,18 @@ export interface BlueprintDefinition {
   edges: EdgeDefinition[];
 }
 
+// Parsed blueprint data — the box grammars fill and the runtime passes around.
+// Lived in @vict/runtime; moved here so grammars don't depend upward.
+
+export interface ParsedBlueprintData {
+  /** Engine-loadable nodes and edges */
+  engine: BlueprintDefinition;
+  /** Grammar-specific pieces, flows, effects */
+  pieces?: any[];
+  flows?: any[];
+  effects?: any[];
+}
+
 export interface NodeDefinition {
   id: string;
   type: string;

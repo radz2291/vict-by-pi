@@ -11,6 +11,7 @@ export type {
   ValidationResult,
   ValidationError,
   BlueprintDefinition,
+  ParsedBlueprintData,
   NodeDefinition,
   EdgeDefinition,
   RuntimeEvent,
