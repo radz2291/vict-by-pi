@@ -116,11 +116,18 @@ if (existsSync(appYamlPath)) {
 }
 
 // Determine handler and effect directories from config or defaults
-const handlerDir = appConfig.config?.handlers
-  ? String(appConfig.config.handlers).replace(/\/\*\{1,2\}\.ts$/, '').replace(/\/$/, '')
+// Check both flat config (config.handlers) and multi-language format (languages[0].config.handlers)
+const firstLangConfig = Array.isArray(appConfig.languages)
+  ? appConfig.languages[0]?.config as Record<string, string> | undefined
+  : undefined;
+const configHandlers = appConfig.config?.handlers ?? firstLangConfig?.handlers;
+const configEffects = appConfig.config?.effects ?? firstLangConfig?.effects;
+
+const handlerDir = configHandlers
+  ? String(configHandlers).replace(/\/\*+\.ts$/, '').replace(/\/$/, '')
   : 'handlers';
-const effectDir = appConfig.config?.effects
-  ? String(appConfig.config.effects).replace(/\/\*\{1,2\}\.ts$/, '').replace(/\/$/, '')
+const effectDir = configEffects
+  ? String(configEffects).replace(/\/\*+\.ts$/, '').replace(/\/$/, '')
   : 'effects';
 
 const handlers = await discoverHandlers(handlerDir);
