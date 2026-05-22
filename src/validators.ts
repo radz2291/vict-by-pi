@@ -45,13 +45,29 @@ export function validateEdge(
   }
 
   if (!isConnectionValid(fromPiece.type, toPiece.type, validConnections)) {
-    return {
-      valid: false,
-      errors: [{
-        message: `Invalid connection: ${fromPiece.type} → ${toPiece.type} (${edge.from} → ${edge.to})`,
-        edgeId: edge.id,
-      }],
-    };
+    // Check if this is an error wire — error wires have relaxed validation
+    const isErrorWire = edge.properties?.error === true || edge.properties?.error === 'true';
+    if (!isErrorWire) {
+      return {
+        valid: false,
+        errors: [{
+          message: `Invalid connection: ${fromPiece.type} → ${toPiece.type} (${edge.from} → ${edge.to})`,
+          edgeId: edge.id,
+        }],
+      };
+    }
+
+    // Error wire: target must be a valid error handler type
+    const validErrorTargets = ['function', 'sink', 'external'];
+    if (!validErrorTargets.includes(toPiece.type)) {
+      return {
+        valid: false,
+        errors: [{
+          message: `Error wire target must be function, sink, or external, got ${toPiece.type} (${edge.to})`,
+          edgeId: edge.id,
+        }],
+      };
+    }
   }
 
   // Contract validation
