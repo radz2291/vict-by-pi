@@ -12,22 +12,22 @@ const GRAMMAR_YAML = `
 grammar:
   name: test-grammar
   types:
-    - name: input
+    - name: source
       description: Entry point
       connectsTo: [function]
-      processor: input
+      processor: source
     - name: function
       description: Transforms payloads
-      connectsTo: [function, output, data]
+      connectsTo: [function, sink, store]
       processor: function
-    - name: output
+    - name: sink
       description: Renders data
       connectsTo: []
-      processor: output
-    - name: data
+      processor: sink
+    - name: store
       description: Reactive store
       connectsTo: [function]
-      processor: data
+      processor: store
 `;
 
 // ── Minimal blueprint for testing ───────────────────────────
@@ -40,7 +40,7 @@ grammar: test-grammar
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap button
       kind: tap
     - id: process
@@ -48,7 +48,7 @@ fusion:
       does: Process data
       handler: echo
     - id: display
-      type: output
+      type: sink
       does: Show result
       format: single
   flows:
@@ -110,14 +110,14 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: save
       type: function
       does: Save data
       handler: save-it
     - id: items
-      type: data
+      type: store
       does: Items store
   flows:
     - name: Save
@@ -155,14 +155,14 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: save
       type: function
       does: Save
       handler: save-it
     - id: items
-      type: data
+      type: store
       does: Items
   flows:
     - name: Save
@@ -200,7 +200,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows:
     - name: bad

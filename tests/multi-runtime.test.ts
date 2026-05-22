@@ -8,22 +8,22 @@ const APP_FLOW_GRAMMAR = `
 grammar:
   name: test-app-flow
   types:
-    - name: input
+    - name: source
       description: Entry point
       connectsTo: [function]
-      processor: input
+      processor: source
     - name: function
       description: Transforms payloads
-      connectsTo: [function, output, data]
+      connectsTo: [function, sink, store]
       processor: function
-    - name: output
+    - name: sink
       description: Renders data
       connectsTo: []
-      processor: output
-    - name: data
+      processor: sink
+    - name: store
       description: Reactive store
       connectsTo: [function]
-      processor: data
+      processor: store
 `;
 
 // ── App YAML ────────────────────────────────────────────────
@@ -47,7 +47,7 @@ blueprints:
 
 cross-connections:
   - from: cli.action
-    to: app-flow.input
+    to: app-flow.source
 `;
 
 // ── App-flow blueprints ─────────────────────────────────────
@@ -60,7 +60,7 @@ grammar: test-app-flow
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap button
       kind: tap
     - id: process
@@ -68,7 +68,7 @@ fusion:
       does: Process data
       handler: echo
     - id: display
-      type: output
+      type: sink
       does: Show result
       format: single
   flows:
@@ -90,14 +90,14 @@ grammar: test-app-flow
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: save
       type: function
       does: Save
       handler: save-it
     - id: items
-      type: data
+      type: store
       does: Items store
   flows:
     - name: Save
@@ -218,7 +218,7 @@ describe('bootMulti()', () => {
   it('rejects type conflicts between grammars', async () => {
     const conflictingGrammar: any = {
       id: 'conflicting',
-      types: ['input'],  // conflicts with app-flow's 'input'
+      types: ['source'],  // conflicts with app-flow's 'source'
       validConnections: [],
       validateEdge: () => ({ valid: true, errors: [] }),
       validateGraph: () => ({ valid: true, errors: [] }),

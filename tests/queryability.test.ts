@@ -6,32 +6,32 @@ const GRAMMAR_YAML = `
 grammar:
   name: test-app
   types:
-    - name: input
+    - name: source
       description: Entry point
       connectsTo: [function]
       properties:
         - name: kind
-          description: Input kind
-      processor: input
+          description: Source kind
+      processor: source
     - name: function
       description: Transforms data
-      connectsTo: [function, output, data]
+      connectsTo: [function, sink, store]
       properties:
         - name: handler
           description: Handler name
       processor: function
-    - name: output
-      description: Output
+    - name: sink
+      description: Sink
       connectsTo: []
       properties: []
-      processor: output
-    - name: data
+      processor: sink
+    - name: store
       description: Data store
       connectsTo: [function]
       properties:
         - name: structure
           description: Store structure
-      processor: data
+      processor: store
   effects:
     - name: auth
       phase: pre
@@ -49,7 +49,7 @@ grammar: test-app
 fusion:
   pool:
     - id: msg-input
-      type: input
+      type: source
       does: Message input
       kind: text
 
@@ -59,7 +59,7 @@ fusion:
       handler: saveMessage
 
     - id: messages
-      type: data
+      type: store
       does: Message store
       structure: list
 
@@ -102,9 +102,9 @@ describe('describe()', () => {
     const schema = app.describe();
 
     expect(schema.id).toBe('test-app');
-    expect(schema.types).toContain('input');
+    expect(schema.types).toContain('source');
     expect(schema.types).toContain('function');
-    expect(schema.types).toContain('data');
+    expect(schema.types).toContain('store');
     expect(schema.validConnections.length).toBeGreaterThan(0);
   });
 });
@@ -161,7 +161,7 @@ describe('inspect()', () => {
     const inspection = app.inspect();
 
     expect(inspection.grammar.id).toBe('test-app');
-    expect(inspection.grammar.types).toContain('input');
+    expect(inspection.grammar.types).toContain('source');
   });
 
   it('returns pieces from grammar', async () => {
@@ -237,7 +237,7 @@ grammar: test-app
 fusion:
   pool:
     - id: new-input
-      type: input
+      type: source
       does: New input
       kind: text
   flows: []

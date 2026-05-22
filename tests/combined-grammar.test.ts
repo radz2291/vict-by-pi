@@ -40,7 +40,7 @@ function makeNode(id: string, type: string): EngineNode {
 
 describe('CombinedGrammar', () => {
   function makeCombined() {
-    const grammarA = makeMockGrammar(['input', 'function'], [['input', 'function']]);
+    const grammarA = makeMockGrammar(['source', 'function'], [['source', 'function']]);
     const grammarB = makeMockGrammar(['menu', 'action'], [['menu', 'action']]);
 
     const grammars = new Map<string, GrammarDefinition>([
@@ -49,20 +49,20 @@ describe('CombinedGrammar', () => {
     ]);
 
     const typeOwnership = new Map<string, string>([
-      ['input', 'app-flow'],
+      ['source', 'app-flow'],
       ['function', 'app-flow'],
       ['menu', 'cli'],
       ['action', 'cli'],
     ]);
 
     const validConnections: [string, string][] = [
-      ['input', 'function'],
+      ['source', 'function'],
       ['menu', 'action'],
-      ['action', 'input'],  // cross-grammar
+      ['action', 'source'],  // cross-grammar
     ];
 
     const crossConnections = [
-      { from: 'cli.action', to: 'app-flow.input' },
+      { from: 'cli.action', to: 'app-flow.source' },
     ];
 
     return new CombinedGrammar(grammars, typeOwnership, validConnections, crossConnections);
@@ -70,7 +70,7 @@ describe('CombinedGrammar', () => {
 
   it('collects all types from all grammars', () => {
     const combined = makeCombined();
-    expect(combined.types).toContain('input');
+    expect(combined.types).toContain('source');
     expect(combined.types).toContain('function');
     expect(combined.types).toContain('menu');
     expect(combined.types).toContain('action');
@@ -78,7 +78,7 @@ describe('CombinedGrammar', () => {
 
   it('routes processNode to owning grammar', async () => {
     const combined = makeCombined();
-    const node = makeNode('my-input', 'input');
+    const node = makeNode('my-input', 'source');
     const result = await combined.processNode(node, { text: 'hi' });
     expect(result.result).toEqual({ processed: 'my-input', payload: { text: 'hi' } });
   });
@@ -86,7 +86,7 @@ describe('CombinedGrammar', () => {
   it('validates internal edge via owning grammar', () => {
     const combined = makeCombined();
     const edge = { id: 'e1', from: 'tap', to: 'run', properties: {}, scope: null };
-    const nodes = [makeNode('tap', 'input'), makeNode('run', 'function')];
+    const nodes = [makeNode('tap', 'source'), makeNode('run', 'function')];
 
     const result = combined.validateEdge(edge, nodes);
     expect(result.valid).toBe(true);
@@ -96,7 +96,7 @@ describe('CombinedGrammar', () => {
     const combined = makeCombined();
     // function → input is not valid in app-flow grammar
     const edge = { id: 'e1', from: 'run', to: 'tap', properties: {}, scope: null };
-    const nodes = [makeNode('run', 'function'), makeNode('tap', 'input')];
+    const nodes = [makeNode('run', 'function'), makeNode('tap', 'source')];
 
     const result = combined.validateEdge(edge, nodes);
     expect(result.valid).toBe(false);
@@ -105,7 +105,7 @@ describe('CombinedGrammar', () => {
   it('allows cross-grammar edge declared in cross-connections', () => {
     const combined = makeCombined();
     const edge = { id: 'e1', from: 'send', to: 'msg-input', properties: {}, scope: 'cli' };
-    const nodes = [makeNode('send', 'action'), makeNode('msg-input', 'input')];
+    const nodes = [makeNode('send', 'action'), makeNode('msg-input', 'source')];
 
     const result = combined.validateEdge(edge, nodes);
     expect(result.valid).toBe(true);
@@ -125,7 +125,7 @@ describe('CombinedGrammar', () => {
   it('validates graph with filtered edges per grammar', () => {
     const combined = makeCombined();
     const nodes = [
-      makeNode('tap', 'input'),
+      makeNode('tap', 'source'),
       makeNode('run', 'function'),
       makeNode('send', 'action'),
     ];
@@ -140,7 +140,7 @@ describe('CombinedGrammar', () => {
 
   it('routes processError to owning grammar', async () => {
     const combined = makeCombined();
-    const node = makeNode('tap', 'input');
+    const node = makeNode('tap', 'source');
     const result = await combined.processError(node, new Error('fail'));
     expect(result.action).toBe('stop');
   });
