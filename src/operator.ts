@@ -114,12 +114,62 @@ export class Operator {
   }
 
   async removeWire(from: string, to: string): Promise<OperatorEditResult> {
-    return this.edit({ removeWires: [{ from, to }] });
+    // Resolve the real edge ID via trace — the engine auto-generates
+    // IDs like __edge_N__ that don't match the from->to pattern.
+    const traceResult = await this.trace(from);
+
+    // Handle trace error (e.g., node not found)
+    if ((traceResult as any)._operatorError) {
+      return {
+        applied: false,
+        changes: { added: [], removed: [] },
+        errors: [{ message: `No wire found from "${from}" to "${to}" — source node not found` }],
+        state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      };
+    }
+
+    const edge = traceResult.edges.find(
+      e => e.from === from && e.to === to,
+    );
+
+    if (!edge) {
+      return {
+        applied: false,
+        changes: { added: [], removed: [] },
+        errors: [{ message: `No wire found from "${from}" to "${to}"` }],
+        state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      };
+    }
+
+    // Send the real edge ID directly to the engine
+    const engineBatch = { add: [] as any[], remove: [{ type: 'edge' as const, id: edge.id }] };
+    const raw = await this.post<any>('/edit', engineBatch);
+
+    const errors: OperatorError[] = (raw.errors ?? []).map((e: any) => ({
+      message: e.message,
+      piece: e.nodeId,
+      wire: e.edgeId,
+    }));
+
+    return {
+      applied: raw.applied ?? false,
+      changes: raw.changes ?? { added: [], removed: [] },
+      errors,
+      state: raw.state ?? { storesPreserved: false, gatesPreserved: false, joinsPreserved: false },
+    };
   }
 
   /** Raw /edit access for complex batch operations */
   async edit(batch: OperatorEditBatch): Promise<OperatorEditResult> {
-    const engineBatch = this.toEngineBatch(batch);
+    // Resolve { from, to } pairs to real edge IDs before building the batch.
+    // The engine auto-generates edge IDs like __edge_N__ that don't match
+    // the from->to pattern, so we must look them up via trace.
+    let resolvedEdgeIds: string[] = [];
+    if (batch.removeWires && batch.removeWires.length > 0) {
+      resolvedEdgeIds = await this.resolveEdgeIds(batch.removeWires);
+    }
+
+    const engineBatch = this.toEngineBatch(batch, resolvedEdgeIds);
     const raw = await this.post<any>('/edit', engineBatch);
 
     // Map engine ValidationError → OperatorError
@@ -233,10 +283,35 @@ export class Operator {
     await fetch(`${this.baseUrl}${path}`, { method: 'DELETE' });
   }
 
+  // ── Edge ID resolution ──────────────────────────────────
+  // Resolves { from, to } pairs to real engine edge IDs via trace.
+  // The engine auto-generates edge IDs (e.g., __edge_5__) that
+  // don't match a simple from->to pattern.
+
+  private async resolveEdgeIds(pairs: Array<{ from: string; to: string }>): Promise<string[]> {
+    const edgeIds: string[] = [];
+
+    for (const { from, to } of pairs) {
+      const traceResult = await this.trace(from);
+
+      // Skip if trace returned an error (node not found)
+      if ((traceResult as any)._operatorError) continue;
+
+      const edge = traceResult.edges.find(
+        e => e.from === from && e.to === to,
+      );
+      if (edge) {
+        edgeIds.push(edge.id);
+      }
+    }
+
+    return edgeIds;
+  }
+
   // ── Batch conversion ────────────────────────────────────
   // Converts OperatorEditBatch → engine's EditBatch format
 
-  private toEngineBatch(batch: OperatorEditBatch): any {
+  private toEngineBatch(batch: OperatorEditBatch, resolvedEdgeIds?: string[]): any {
     const add: any[] = [];
     const remove: any[] = [];
 
@@ -285,9 +360,11 @@ export class Operator {
       }
     }
 
-    if (batch.removeWires) {
-      for (const { from, to } of batch.removeWires) {
-        remove.push({ type: 'edge', id: `${from}->${to}` });
+    // Use resolved edge IDs (looked up via trace) instead of
+    // constructing from->to which doesn't match the engine's format.
+    if (resolvedEdgeIds) {
+      for (const id of resolvedEdgeIds) {
+        remove.push({ type: 'edge', id });
       }
     }
 

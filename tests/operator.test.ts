@@ -459,20 +459,111 @@ describe('Operator', () => {
   // ── removeWire() ──────────────────────────────────────────
 
   describe('removeWire()', () => {
-    it('removes a wire by from/to', async () => {
-      await operator.addPiece({ id: 'w-from', type: 'source', does: 'Wire from' });
-      await operator.addPiece({ id: 'w-to', type: 'function', does: 'Wire to' });
-      const wireResult = await operator.addWire({ from: 'w-from', to: 'w-to', carries: 'data' });
+    it('removes a wire by looking up the real edge ID', async () => {
+      await operator.addPiece({ id: 'rw-from', type: 'source', does: 'Wire from' });
+      await operator.addPiece({ id: 'rw-to', type: 'function', does: 'Wire to' });
+      const wireResult = await operator.addWire({ from: 'rw-from', to: 'rw-to', carries: 'data' });
       expect(wireResult.applied).toBe(true);
 
-      const result = await operator.removeWire('w-from', 'w-to');
+      // Verify wire exists via trace
+      const before = await operator.trace('rw-from');
+      const matchingEdges = before.edges.filter(e => e.from === 'rw-from' && e.to === 'rw-to');
+      expect(matchingEdges.length).toBeGreaterThanOrEqual(1);
 
-      // The edge ID is auto-generated, not from->to.
-      // removeWire constructs { type: 'edge', id: 'from->to' } but the actual
-      // edge ID is different. This tests what happens.
-      // The result may or may not succeed depending on edge ID format.
-      expect(result).toBeDefined();
-      expect(typeof result.applied).toBe('boolean');
+      const result = await operator.removeWire('rw-from', 'rw-to');
+      expect(result.applied).toBe(true);
+      expect(result.changes.removed.length).toBeGreaterThanOrEqual(1);
+
+      // Verify wire is gone via trace
+      const after = await operator.trace('rw-from');
+      const remaining = after.edges.filter(e => e.from === 'rw-from' && e.to === 'rw-to');
+      expect(remaining).toHaveLength(0);
+    });
+
+    it('returns error when wire does not exist', async () => {
+      const result = await operator.removeWire('nonexistent', 'also-nonexistent');
+      expect(result.applied).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+      expect(result.errors[0].message).toContain('No wire found');
+    });
+
+    it('can add, remove, and re-add a wire', async () => {
+      await operator.addPiece({ id: 'rw-cycle-src', type: 'source', does: 'Cycle source' });
+      await operator.addPiece({ id: 'rw-cycle-fn', type: 'function', does: 'Cycle function' });
+
+      // Add wire
+      const add1 = await operator.addWire({ from: 'rw-cycle-src', to: 'rw-cycle-fn', carries: 'data' });
+      expect(add1.applied).toBe(true);
+
+      // Remove it
+      const remove = await operator.removeWire('rw-cycle-src', 'rw-cycle-fn');
+      expect(remove.applied).toBe(true);
+
+      // Add it again
+      const add2 = await operator.addWire({ from: 'rw-cycle-src', to: 'rw-cycle-fn', carries: 'data' });
+      expect(add2.applied).toBe(true);
+
+      // Verify flow still works via trace
+      const trace = await operator.trace('rw-cycle-src');
+      const edges = trace.edges.filter(e => e.from === 'rw-cycle-src' && e.to === 'rw-cycle-fn');
+      expect(edges).toHaveLength(1);
+    });
+  });
+
+  // ── Batch removeWires via edit() ─────────────────────────
+
+  describe('edit() batch with removeWires', () => {
+    it('resolves edge IDs and removes multiple wires in one batch', async () => {
+      await operator.addPiece({ id: 'batch-rm-a', type: 'source', does: 'Batch remove A' });
+      await operator.addPiece({ id: 'batch-rm-b', type: 'function', does: 'Batch remove B' });
+      await operator.addPiece({ id: 'batch-rm-c', type: 'sink', does: 'Batch remove C' });
+      const w1 = await operator.addWire({ from: 'batch-rm-a', to: 'batch-rm-b', carries: 'data' });
+      const w2 = await operator.addWire({ from: 'batch-rm-b', to: 'batch-rm-c', carries: 'data' });
+      expect(w1.applied).toBe(true);
+      expect(w2.applied).toBe(true);
+
+      // Remove both wires in one batch
+      const result = await operator.edit({
+        removeWires: [
+          { from: 'batch-rm-a', to: 'batch-rm-b' },
+          { from: 'batch-rm-b', to: 'batch-rm-c' },
+        ],
+      });
+      expect(result.applied).toBe(true);
+      expect(result.changes.removed.length).toBeGreaterThanOrEqual(2);
+
+      // Verify both wires are gone
+      const traceA = await operator.trace('batch-rm-a');
+      expect(traceA.edges.filter(e => e.from === 'batch-rm-a').length).toBe(0);
+      const traceB = await operator.trace('batch-rm-b');
+      expect(traceB.edges.filter(e => e.from === 'batch-rm-b').length).toBe(0);
+    });
+  });
+
+  // ── removePiece with connected wires ─────────────────────
+
+  describe('removePiece() cascades to connected wires', () => {
+    it('engine requires removing wires before removing connected piece', async () => {
+      await operator.addPiece({ id: 'rm-cascade-src', type: 'source', does: 'Cascade source' });
+      await operator.addPiece({ id: 'rm-cascade-fn', type: 'function', does: 'Cascade function' });
+      const wire = await operator.addWire({ from: 'rm-cascade-src', to: 'rm-cascade-fn', carries: 'data' });
+      expect(wire.applied).toBe(true);
+
+      // Engine rejects removal when connected wires exist
+      const directRemove = await operator.removePiece('rm-cascade-fn');
+      expect(directRemove.applied).toBe(false);
+      expect(directRemove.errors.length).toBeGreaterThan(0);
+
+      // Remove wire first, then piece works
+      const wireRemove = await operator.removeWire('rm-cascade-src', 'rm-cascade-fn');
+      expect(wireRemove.applied).toBe(true);
+
+      const pieceRemove = await operator.removePiece('rm-cascade-fn');
+      expect(pieceRemove.applied).toBe(true);
+
+      // Wire should be gone from the source's outgoing
+      const trace = await operator.trace('rm-cascade-src');
+      expect(trace.edges.filter(e => e.from === 'rm-cascade-src').length).toBe(0);
     });
   });
 
