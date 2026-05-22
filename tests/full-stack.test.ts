@@ -10,10 +10,10 @@
 import { describe, it, expect } from 'vitest';
 import { GraphEngine } from '@vict/engine';
 import { parseGrammar, parseBlueprint } from '@vict/grammar';
-import { AppGrammar } from '../src/grammar.js';
-import type { GrammarData } from '../src/grammar.js';
+import { AppGrammar } from '../src/module.js';
+import type { GrammarData } from '../src/module.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
-import { DataLayer } from '../src/data-layer.js';
+import { StateManager } from '../src/state.js';
 import type { AppPiece, AppFlow, AppEffect } from '../src/types.js';
 
 // ── The ara-app grammar.yaml ────────────────────────────────
@@ -113,8 +113,8 @@ function buildFromYaml(grammarYaml: string, blueprintYaml: string, handlers?: Re
     }
   }
 
-  const dataLayer = new DataLayer();
-  const grammar = new AppGrammar(grammarData, registry, dataLayer);
+  const stateManager = new StateManager();
+  const grammar = new AppGrammar(grammarData, registry, stateManager);
 
   // Pre-load pieces for validation during engine.load()
   for (const piece of parsedBlueprint.pieces) {
@@ -138,7 +138,7 @@ function buildFromYaml(grammarYaml: string, blueprintYaml: string, handlers?: Re
     (nodeId) => engine.getOutgoing(nodeId)
   );
 
-  return { engine, grammar, dataLayer, registry, loadResult, parsedGrammar, parsedBlueprint };
+  return { engine, grammar, stateManager, registry, loadResult, parsedGrammar, parsedBlueprint };
 }
 
 // ── Tests ───────────────────────────────────────────────────
@@ -166,7 +166,7 @@ describe('Full Stack: YAML → Parser → Engine → Grammar', () => {
   it('executes the full messenger flow from YAML', async () => {
     const callOrder: string[] = [];
 
-    const { engine, grammar, dataLayer } = buildFromYaml(GRAMMAR_YAML, MESSENGER_YAML, {
+    const { engine, grammar, stateManager } = buildFromYaml(GRAMMAR_YAML, MESSENGER_YAML, {
       'validate': async (input) => { callOrder.push('validate'); return input; },
       'timestamp': async (input) => { callOrder.push('timestamp'); return { ...input, ts: 'now' }; },
       'save': async (input) => { callOrder.push('save'); return input; },

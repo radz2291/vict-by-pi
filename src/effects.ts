@@ -2,7 +2,7 @@
 // EFFECTS SYSTEM — Pre/post/wrap effect execution
 // ============================================================
 
-import type { AppEffect, EffectHandler, EffectResult, HandlerRegistry, DataLayer } from './types.js';
+import type { AppEffect, EffectHandler, EffectResult, HandlerRegistry, StateManager } from './types.js';
 
 // ── Cache ───────────────────────────────────────────────────
 
@@ -17,14 +17,14 @@ interface CacheEntry {
 export class EffectRunner {
   private effects = new Map<string, AppEffect[]>();
   private handlerRegistry: HandlerRegistry;
-  private dataLayer: DataLayer;
+  private stateManager: StateManager;
   private effectPhases: Map<string, string>;
   private cache = new Map<string, CacheEntry>();
 
   constructor(
     effects: AppEffect[],
     handlerRegistry: HandlerRegistry,
-    dataLayer: DataLayer,
+    stateManager: StateManager,
     effectPhases: Map<string, string> = new Map()
   ) {
     // Group effects by target piece
@@ -36,7 +36,7 @@ export class EffectRunner {
     }
 
     this.handlerRegistry = handlerRegistry;
-    this.dataLayer = dataLayer;
+    this.stateManager = stateManager;
     this.effectPhases = effectPhases;
   }
 

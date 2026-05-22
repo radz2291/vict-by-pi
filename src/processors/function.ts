@@ -31,7 +31,7 @@ export async function processFunction(
   const flowConfig = ctx.executionFlow
     ? ctx.flows.get(ctx.executionFlow)?.config
     : undefined;
-  const params = resolvePieceParams(piece, ctx.dataLayer, flowConfig);
+  const params = resolvePieceParams(piece, ctx.stateManager, flowConfig);
   if (Object.keys(params).length > 0) {
     payload = { ...payload, ...params };
   }
@@ -60,7 +60,7 @@ export async function processFunction(
     const behavior = piece.properties?.behavior;
     if (behavior) {
       const behaviorCtx: BehaviorContext = {
-        dataLayer: ctx.dataLayer,
+        stateManager: ctx.stateManager,
         config: piece.properties?.config ?? {},
       };
       result = await executeBehavior(behavior, payload, behaviorCtx);
@@ -76,7 +76,7 @@ export async function processFunction(
         let currentPayload = payload;
 
         if (handler) {
-          result = await handler(currentPayload, { dataLayer: ctx.dataLayer });
+          result = await handler(currentPayload, { stateManager: ctx.stateManager });
           currentPayload = result;
         }
 
@@ -86,7 +86,7 @@ export async function processFunction(
           const innerHandlerName = innerPiece.properties?.handler;
           const innerHandler = innerHandlerName ? ctx.handlerRegistry.getHandler(innerHandlerName) : undefined;
           if (innerHandler) {
-            currentPayload = await innerHandler(currentPayload, { dataLayer: ctx.dataLayer });
+            currentPayload = await innerHandler(currentPayload, { stateManager: ctx.stateManager });
           }
         }
 
@@ -98,7 +98,7 @@ export async function processFunction(
           : undefined;
 
         if (handler) {
-          result = await handler(payload, { dataLayer: ctx.dataLayer });
+          result = await handler(payload, { stateManager: ctx.stateManager });
         } else {
           // 3. No behavior, no handler → passthrough
           result = payload;

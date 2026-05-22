@@ -20,7 +20,7 @@ export async function processExternal(
   const rawConfig = piece.properties?.config ?? {};
   const config: Record<string, any> = {};
   for (const [key, value] of Object.entries(rawConfig)) {
-    config[key] = resolveValue(value, ctx.dataLayer);
+    config[key] = resolveValue(value, ctx.stateManager);
   }
 
   // Merge config into payload

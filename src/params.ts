@@ -2,7 +2,7 @@
 // PARAM RESOLVER — Resolves piece params with data references
 // ============================================================
 
-import type { AppPiece, DataLayer } from './types.js';
+import type { AppPiece, StateManager } from './types.js';
 
 /**
  * Resolve a piece's params against the data layer and flow config.
@@ -18,7 +18,7 @@ import type { AppPiece, DataLayer } from './types.js';
  */
 export function resolvePieceParams(
   piece: AppPiece,
-  dataLayer: DataLayer,
+  stateManager: StateManager,
   flowConfig?: Record<string, Record<string, any>>
 ): Record<string, any> {
   const resolved: Record<string, any> = {};
@@ -27,14 +27,14 @@ export function resolvePieceParams(
   const pieceParams = piece.properties?.params;
   if (pieceParams && typeof pieceParams === 'object') {
     for (const [key, value] of Object.entries(pieceParams)) {
-      resolved[key] = resolveValue(value, dataLayer);
+      resolved[key] = resolveValue(value, stateManager);
     }
   }
 
   // 2. Override with flow config
   if (flowConfig && flowConfig[piece.id]) {
     for (const [key, value] of Object.entries(flowConfig[piece.id])) {
-      resolved[key] = resolveValue(value, dataLayer);
+      resolved[key] = resolveValue(value, stateManager);
     }
   }
 
@@ -44,12 +44,12 @@ export function resolvePieceParams(
 /**
  * Resolve a single value. Supports literals and {{storeId.field}} references.
  */
-export function resolveValue(value: any, dataLayer: DataLayer): any {
+export function resolveValue(value: any, stateManager: StateManager): any {
   if (typeof value !== 'string') return value;
 
   const match = value.match(/^\{\{(.+)\}\}$/);
   if (match) {
-    return resolveDataPath(match[1], dataLayer);
+    return resolveDataPath(match[1], stateManager);
   }
 
   return value;
@@ -58,11 +58,11 @@ export function resolveValue(value: any, dataLayer: DataLayer): any {
 /**
  * Resolve a "storeId.field" or "storeId" path against the data layer.
  */
-function resolveDataPath(path: string, dataLayer: DataLayer): any {
+function resolveDataPath(path: string, stateManager: StateManager): any {
   const parts = path.split('.');
   const storeId = parts[0];
 
-  const items = dataLayer.read(storeId);
+  const items = stateManager.read(storeId);
   if (!items || items.length === 0) return undefined;
 
   const item = items[0];

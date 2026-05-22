@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { EffectRunner } from '../src/effects.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
-import { DataLayer } from '../src/data-layer.js';
+import { StateManager } from '../src/state.js';
 import type { AppEffect } from '../src/types.js';
 
 // ── Shared effect phases (matches grammar.yaml) ─────────────
@@ -18,7 +18,7 @@ const EFFECT_PHASES = new Map([
 describe('Effects', () => {
   it('groups effects by target piece', () => {
     const reg = new HandlerRegistry();
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const effects: AppEffect[] = [
       { on: 'fn1', type: 'validation', handler: 'v1', rule: 'not empty' },
       { on: 'fn1', type: 'auth', handler: 'a1', rule: 'logged in' },
@@ -38,7 +38,7 @@ describe('Effects', () => {
     });
     reg.registerEffectHandler('a1', async () => ({ pass: true }));
 
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const effects: AppEffect[] = [
       { on: 'fn1', type: 'validation', handler: 'v1', rule: 'not empty' },
       { on: 'fn1', type: 'auth', handler: 'a1', rule: 'logged in' },
@@ -63,7 +63,7 @@ describe('Effects', () => {
       return { pass: true };
     });
 
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const customPhases = new Map([
       ['rate-limit', 'pre'],  // custom pre-effect not in grammar.yaml
     ]);
@@ -85,7 +85,7 @@ describe('Effects', () => {
       return { pass: true };
     });
 
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     // No phase declaration for 'my-effect'
     const runner = new EffectRunner(
       [{ on: 'fn1', type: 'my-effect', handler: 'my-effect', rule: 'test' }],
@@ -101,7 +101,7 @@ describe('Effects', () => {
 
   it('checks and stores cache', () => {
     const reg = new HandlerRegistry();
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const effects: AppEffect[] = [
       { on: 'fn1', type: 'caching', handler: 'c1', rule: '60' },
     ];
@@ -114,7 +114,7 @@ describe('Effects', () => {
 
   it('detects loading and caching effects', () => {
     const reg = new HandlerRegistry();
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
 
     const effects: AppEffect[] = [
       { on: 'fn1', type: 'loading', handler: 'l1', rule: 'show spinner' },
@@ -136,7 +136,7 @@ describe('Effects', () => {
       return { pass: true };
     });
 
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const effects: AppEffect[] = [
       { on: 'fn1', type: 'error', handler: 'e1', rule: 'handle errors' },
     ];
@@ -149,7 +149,7 @@ describe('Effects', () => {
 
   it('no effects → pre-effects pass', async () => {
     const reg = new HandlerRegistry();
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     const runner = new EffectRunner([], reg, dl, EFFECT_PHASES);
     const result = await runner.runPreEffects('any', {});
     expect(result).toBeNull();
@@ -160,7 +160,7 @@ describe('Effects', () => {
     let called = false;
     reg.registerEffectHandler('v1', async () => { called = true; return { pass: true }; });
 
-    const dl = new DataLayer() as any;
+    const dl = new StateManager() as any;
     // Constructed without effectPhases — defaults to empty map
     const runner = new EffectRunner(
       [{ on: 'fn1', type: 'validation', handler: 'v1', rule: 'test' }],

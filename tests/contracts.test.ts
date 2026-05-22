@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { parseGrammar, parseBlueprint, validateEdge } from '@vict/grammar';
-import { AppGrammar } from '../src/grammar.js';
+import { AppGrammar } from '../src/module.js';
 import type { AppPiece, ContractDefinition } from '../src/types.js';
 import type { EngineNode, EngineEdge } from '@vict/engine';
 

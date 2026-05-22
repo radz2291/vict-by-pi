@@ -10,11 +10,11 @@ import {
   resolveConfigReferences,
 } from '../src/behaviors.js';
 import type { BehaviorConfig, BehaviorContext } from '../src/behaviors.js';
-import type { DataLayer, IDataStore } from '../src/types.js';
+import type { StateManager, IDataStore } from '../src/types.js';
 
 // ── Helpers ─────────────────────────────────────────────────
 
-function makeDataLayer(): DataLayer {
+function makeStateManager(): StateManager {
   const stores = new Map<string, any[]>();
   return {
     read: (id: string) => stores.get(id) ?? [],
@@ -42,7 +42,7 @@ function makeDataLayer(): DataLayer {
 
 function makeCtx(overrides?: Partial<BehaviorContext>): BehaviorContext {
   return {
-    dataLayer: makeDataLayer(),
+    stateManager: makeStateManager(),
     config: {},
     ...overrides,
   };
@@ -290,8 +290,8 @@ describe('call behavior', () => {
 
 describe('write behavior', () => {
   it('append adds item to store', async () => {
-    const dataLayer = makeDataLayer();
-    dataLayer.write('messages', { id: 1, text: 'existing' });
+    const stateManager = makeStateManager();
+    stateManager.write('messages', { id: 1, text: 'existing' });
 
     const config: BehaviorConfig = {
       type: 'write',
@@ -301,17 +301,17 @@ describe('write behavior', () => {
     const result = await executeBehavior(
       config,
       { id: 2, text: 'new' },
-      makeCtx({ dataLayer })
+      makeCtx({ stateManager })
     );
 
     // Returns payload unchanged (passthrough)
     expect(result).toEqual({ id: 2, text: 'new' });
-    expect(dataLayer.read('messages')).toHaveLength(2);
+    expect(stateManager.read('messages')).toHaveLength(2);
   });
 
   it('replace-all replaces store contents', async () => {
-    const dataLayer = makeDataLayer();
-    dataLayer.write('messages', { id: 1, text: 'old' });
+    const stateManager = makeStateManager();
+    stateManager.write('messages', { id: 1, text: 'old' });
 
     const config: BehaviorConfig = {
       type: 'write',
@@ -321,15 +321,15 @@ describe('write behavior', () => {
     await executeBehavior(
       config,
       [{ id: 2, text: 'new' }],
-      makeCtx({ dataLayer })
+      makeCtx({ stateManager })
     );
 
-    expect(dataLayer.read('messages')).toEqual([{ id: 2, text: 'new' }]);
+    expect(stateManager.read('messages')).toEqual([{ id: 2, text: 'new' }]);
   });
 
   it('upsert updates existing item', async () => {
-    const dataLayer = makeDataLayer();
-    dataLayer.write('items', { id: 'a', name: 'old' });
+    const stateManager = makeStateManager();
+    stateManager.write('items', { id: 'a', name: 'old' });
 
     const config: BehaviorConfig = {
       type: 'write',
@@ -339,16 +339,16 @@ describe('write behavior', () => {
     await executeBehavior(
       config,
       { id: 'a', name: 'updated' },
-      makeCtx({ dataLayer })
+      makeCtx({ stateManager })
     );
 
-    const items = dataLayer.read('items');
+    const items = stateManager.read('items');
     expect(items).toHaveLength(1);
     expect(items[0].name).toBe('updated');
   });
 
   it('upsert appends when item does not exist', async () => {
-    const dataLayer = makeDataLayer();
+    const stateManager = makeStateManager();
 
     const config: BehaviorConfig = {
       type: 'write',
@@ -358,18 +358,18 @@ describe('write behavior', () => {
     await executeBehavior(
       config,
       { id: 'a', name: 'new' },
-      makeCtx({ dataLayer })
+      makeCtx({ stateManager })
     );
 
-    const items = dataLayer.read('items');
+    const items = stateManager.read('items');
     expect(items).toHaveLength(1);
     expect(items[0].name).toBe('new');
   });
 
   it('delete removes item by id', async () => {
-    const dataLayer = makeDataLayer();
-    dataLayer.write('items', { id: 'a', name: 'keep' });
-    dataLayer.write('items', { id: 'b', name: 'delete' });
+    const stateManager = makeStateManager();
+    stateManager.write('items', { id: 'a', name: 'keep' });
+    stateManager.write('items', { id: 'b', name: 'delete' });
 
     const config: BehaviorConfig = {
       type: 'write',
@@ -379,16 +379,16 @@ describe('write behavior', () => {
     await executeBehavior(
       config,
       { id: 'b' },
-      makeCtx({ dataLayer })
+      makeCtx({ stateManager })
     );
 
-    const items = dataLayer.read('items');
+    const items = stateManager.read('items');
     expect(items).toHaveLength(1);
     expect(items[0].id).toBe('a');
   });
 
   it('passthrough works — write returns input unchanged', async () => {
-    const dataLayer = makeDataLayer();
+    const stateManager = makeStateManager();
     const payload = { id: 1, text: 'hello' };
 
     const config: BehaviorConfig = {
@@ -396,7 +396,7 @@ describe('write behavior', () => {
       fields: { store: 'messages', intent: 'append' },
     };
 
-    const result = await executeBehavior(config, payload, makeCtx({ dataLayer }));
+    const result = await executeBehavior(config, payload, makeCtx({ stateManager }));
     expect(result).toBe(payload);
   });
 
@@ -646,7 +646,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['transform-msg', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: () => undefined,
         getEffectHandler: () => undefined,
@@ -690,7 +690,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['run-handler', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: (name: string) => name === 'myHandler' ? handlerFn : undefined,
         getEffectHandler: () => undefined,
@@ -733,7 +733,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['passthrough', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: () => undefined,
         getEffectHandler: () => undefined,
@@ -783,7 +783,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['both', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: (name: string) => name === 'shouldNotRun' ? handlerFn : undefined,
         getEffectHandler: () => undefined,
@@ -842,7 +842,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['contract-test', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: () => undefined,
         getEffectHandler: () => undefined,
@@ -900,7 +900,7 @@ describe('function processor integration with behaviors', () => {
       pieces: new Map([['contract-fail', piece]]),
       flows: new Map(),
       effects: new Map(),
-      dataLayer: makeDataLayer(),
+      stateManager: makeStateManager(),
       handlerRegistry: {
         getHandler: () => undefined,
         getEffectHandler: () => undefined,

@@ -20,7 +20,7 @@ export async function processInput(
   const flowConfig = ctx.executionFlow
     ? ctx.flows.get(ctx.executionFlow)?.config
     : undefined;
-  const params = resolvePieceParams(piece, ctx.dataLayer, flowConfig);
+  const params = resolvePieceParams(piece, ctx.stateManager, flowConfig);
 
   // Merge params into payload
   if (Object.keys(params).length > 0) {

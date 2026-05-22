@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { GraphEngine } from '@vict/engine';
-import { AppGrammar } from '../src/grammar.js';
+import { AppGrammar } from '../src/module.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
-import { DataLayer } from '../src/data-layer.js';
-import type { AppPiece, AppFlow, AppEffect, GrammarData } from '../src/grammar.js';
+import { StateManager } from '../src/state.js';
+import type { AppPiece, AppFlow, AppEffect, GrammarData } from '../src/module.js';
 
 // ── Helper: convert plain blueprint data to AppPiece format ──
 //
@@ -38,7 +38,7 @@ function buildEngine(blueprint: {
     }
   }
 
-  const dataLayer = new DataLayer();
+  const stateManager = new StateManager();
 
   // Provide standard effect phases so validation/auth run as pre-effects
   const defaultPhases: GrammarData = {
@@ -63,7 +63,7 @@ function buildEngine(blueprint: {
     ]),
   };
 
-  const grammar = new AppGrammar(defaultPhases, registry, dataLayer);
+  const grammar = new AppGrammar(defaultPhases, registry, stateManager);
 
   // Pre-load pieces into grammar so validation works during engine.load()
   for (const piece of pieces) {
@@ -108,7 +108,7 @@ function buildEngine(blueprint: {
     (nodeId) => engine.getOutgoing(nodeId)
   );
 
-  return { engine, grammar, dataLayer, registry, loadResult };
+  return { engine, grammar, stateManager, registry, loadResult };
 }
 
 // ── Tests ───────────────────────────────────────────────────
@@ -232,7 +232,7 @@ describe('Grammar Integration', () => {
   });
 
   it('writes to data store via function', async () => {
-    const { engine, grammar, dataLayer } = buildEngine({
+    const { engine, grammar, stateManager } = buildEngine({
       pieces: [
         { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'save', type: 'function', does: 'Save data', handler: 'save-data' },
@@ -258,7 +258,7 @@ describe('Grammar Integration', () => {
 
     await engine.inject('tap', 'hello');
 
-    const stored = dataLayer.read('items');
+    const stored = stateManager.read('items');
     expect(stored).toHaveLength(1);
     expect(stored[0].id).toBe('1');
     expect(stored[0].value).toBe('hello');
@@ -403,7 +403,7 @@ describe('Grammar Integration', () => {
   });
 
   it('resolves {{data}} references in params from live stores', async () => {
-    const { engine, grammar, dataLayer } = buildEngine({
+    const { engine, grammar, stateManager } = buildEngine({
       pieces: [
         { id: 'session', type: 'store', does: 'Session', structure: 'user session' },
         { id: 'tap', type: 'source', does: 'Tap' },
@@ -423,7 +423,7 @@ describe('Grammar Integration', () => {
       },
     });
 
-    dataLayer.write('session', { userId: 'user-abc123', role: 'admin' });
+    stateManager.write('session', { userId: 'user-abc123', role: 'admin' });
 
     grammar.setExecutionFlow('dataref-flow');
 

@@ -23,7 +23,7 @@ export async function processOutput(
   // Auto-write to source data store if declared
   if (piece?.properties?.source) {
     const source = piece.properties.source as string;
-    ctx.dataLayer.write(source, payload);
+    ctx.stateManager.write(source, payload);
     ctx.emitEvent({ type: 'data-written', pieceId: source, payload });
   }
 

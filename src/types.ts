@@ -102,7 +102,7 @@ export interface ExternalHandler {
 }
 
 export interface HandlerContext {
-  dataLayer: DataLayer;
+  stateManager: StateManager;
 }
 
 export interface EffectResult {
@@ -121,9 +121,9 @@ export interface IDataStore<T> {
 
 export type DataStoreFactory = (pieceId: string, persist: string, initial: any[]) => IDataStore<any[]>;
 
-// ── Data Layer (forward reference) ──────────────────────────
+// ── State Manager (forward reference) ──────────────────────
 
-export interface DataLayer {
+export interface StateManager {
   read(pieceId: string): any[];
   write(pieceId: string, data: any): void;
   remove(pieceId: string, id: string): void;
@@ -141,7 +141,7 @@ export interface ProcessorContext {
   pieces: Map<string, AppPiece>;
   flows: Map<string, AppFlow>;
   effects: Map<string, AppEffect[]>;
-  dataLayer: DataLayer;
+  stateManager: StateManager;
   handlerRegistry: HandlerRegistry;
   effectRunner: EffectRunnerInterface;
   getOutgoing: (nodeId: string) => any[];

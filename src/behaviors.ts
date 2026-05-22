@@ -9,7 +9,7 @@
 // The function processor looks up behavior.type in BEHAVIOR_HANDLERS.
 // Same pattern as looking up a handler by name. One code path.
 
-import type { DataLayer } from './types.js';
+import type { StateManager } from './types.js';
 
 // ── Types ───────────────────────────────────────────────────
 
@@ -19,7 +19,7 @@ export interface BehaviorConfig {
 }
 
 export interface BehaviorContext {
-  dataLayer: DataLayer;
+  stateManager: StateManager;
   config: Record<string, string>;
 }
 
@@ -243,28 +243,28 @@ async function executeWrite(
 
   switch (intent) {
     case 'append':
-      ctx.dataLayer.write(store, payload);
+      ctx.stateManager.write(store, payload);
       break;
 
     case 'replace-all':
-      ctx.dataLayer.setAll(store, Array.isArray(payload) ? payload : [payload]);
+      ctx.stateManager.setAll(store, Array.isArray(payload) ? payload : [payload]);
       break;
 
     case 'upsert': {
       // Upsert: update if item with same id exists, otherwise append
-      const existing = ctx.dataLayer.read(store);
+      const existing = ctx.stateManager.read(store);
       const idx = existing.findIndex(item => item.id === payload.id);
       if (idx >= 0) {
-        ctx.dataLayer.update(store, payload.id, payload);
+        ctx.stateManager.update(store, payload.id, payload);
       } else {
-        ctx.dataLayer.write(store, payload);
+        ctx.stateManager.write(store, payload);
       }
       break;
     }
 
     case 'delete':
       if (payload.id) {
-        ctx.dataLayer.remove(store, payload.id);
+        ctx.stateManager.remove(store, payload.id);
       }
       break;
 

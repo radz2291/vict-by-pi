@@ -29,7 +29,7 @@ function makeCtx(overrides?: Partial<ProcessorContext>): ProcessorContext {
     pieces: new Map(),
     flows: new Map(),
     effects: new Map(),
-    dataLayer: {
+    stateManager: {
       read: () => [],
       write: () => {},
       remove: () => {},

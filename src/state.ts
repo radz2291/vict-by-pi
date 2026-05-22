@@ -1,8 +1,8 @@
 // ============================================================
-// DATA LAYER — Reactive stores, one per Data piece
+// STATE MANAGER — Reactive stores, one per store piece
 // ============================================================
 
-import type { AppPiece, IDataStore, DataStoreFactory, DataLayer as DataLayerInterface, WriteIntent } from './types.js';
+import type { AppPiece, IDataStore, DataStoreFactory, StateManager as StateManagerInterface, WriteIntent } from './types.js';
 import { parseWriteIntent } from './types.js';
 
 // ── Memory Data Store ───────────────────────────────────────
@@ -39,9 +39,9 @@ export class MemoryDataStore<T> implements IDataStore<T> {
   }
 }
 
-// ── Data Layer ──────────────────────────────────────────────
+// ── State Manager ──────────────────────────────────────────────
 
-export class DataLayer implements DataLayerInterface {
+export class StateManager implements StateManagerInterface {
   private stores = new Map<string, IDataStore<any[]>>();
   private factory: DataStoreFactory;
 
@@ -49,7 +49,7 @@ export class DataLayer implements DataLayerInterface {
     this.factory = factory ?? ((_id, _persist, initial) => new MemoryDataStore(initial));
   }
 
-  /** Create a store for each Data piece */
+  /** Create a store for each store piece */
   init(pieces: AppPiece[]): void {
     for (const piece of pieces) {
       if (piece.type === 'store') {

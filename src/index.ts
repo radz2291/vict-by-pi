@@ -1,9 +1,9 @@
 // Public API
 
-// ── Grammar ──
-export { AppGrammar } from './grammar.js';
-export type { GrammarData } from './grammar.js';
-export { DataLayer, MemoryDataStore } from './data-layer.js';
+// ── Module ──
+export { AppGrammar } from './module.js';
+export type { GrammarData } from './module.js';
+export { StateManager, MemoryDataStore } from './state.js';
 export { HandlerRegistry } from './handler-registry.js';
 export { EffectRunner } from './effects.js';
 export { resolvePieceParams, resolveValue } from './params.js';
@@ -25,7 +25,7 @@ export type {
   ProcessorContext,
   GrammarEvent,
   GrammarEventType,
-  DataLayer as DataLayerInterface,
+  StateManager as StateManagerInterface,
   HandlerRegistry as HandlerRegistryInterface,
   EffectRunnerInterface,
 } from './types.js';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DataLayer } from '../src/data-layer.js';
+import { StateManager } from '../src/state.js';
 import type { AppPiece } from '../src/types.js';
 
 function makeDataPieces(): AppPiece[] {
@@ -10,9 +10,9 @@ function makeDataPieces(): AppPiece[] {
   ];
 }
 
-describe('DataLayer', () => {
+describe('StateManager', () => {
   it('creates stores for Data pieces only', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     expect(dl.getStore('messages')).toBeDefined();
     expect(dl.getStore('session')).toBeDefined();
@@ -20,18 +20,18 @@ describe('DataLayer', () => {
   });
 
   it('reads empty store', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     expect(dl.read('messages')).toEqual([]);
   });
 
   it('reads non-existent store as empty', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     expect(dl.read('ghost')).toEqual([]);
   });
 
   it('writes and reads items', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
     dl.write('messages', { id: '2', text: 'world' });
@@ -39,7 +39,7 @@ describe('DataLayer', () => {
   });
 
   it('auto-upserts items with id field', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
     dl.write('messages', { id: '1', text: 'updated' });
@@ -48,7 +48,7 @@ describe('DataLayer', () => {
   });
 
   it('appends items without id', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { text: 'a' });
     dl.write('messages', { text: 'b' });
@@ -56,7 +56,7 @@ describe('DataLayer', () => {
   });
 
   it('removes item by id', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
     dl.write('messages', { id: '2', text: 'world' });
@@ -66,7 +66,7 @@ describe('DataLayer', () => {
   });
 
   it('clears all items', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
     dl.clear('messages');
@@ -74,7 +74,7 @@ describe('DataLayer', () => {
   });
 
   it('updates specific fields', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello', status: 'sent' });
     dl.update('messages', '1', { status: 'delivered' });
@@ -84,7 +84,7 @@ describe('DataLayer', () => {
   });
 
   it('replaces all data', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: 'old', text: 'old' });
     dl.setAll('messages', [{ id: 'new', text: 'new' }]);
@@ -93,7 +93,7 @@ describe('DataLayer', () => {
   });
 
   it('executes write intents', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
 
@@ -119,7 +119,7 @@ describe('DataLayer', () => {
   });
 
   it('snapshot returns all stores', () => {
-    const dl = new DataLayer();
+    const dl = new StateManager();
     dl.init(makeDataPieces());
     dl.write('messages', { id: '1', text: 'hello' });
     const snap = dl.snapshot();

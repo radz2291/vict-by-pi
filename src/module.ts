@@ -1,5 +1,5 @@
 // ============================================================
-// APP GRAMMAR — The Layer 2 implementation (v2 — YAML-driven)
+// APP MODULE — The Layer 2 implementation (v2 — YAML-driven)
 // ============================================================
 //
 // Implements GrammarDefinition from Layer 1.
@@ -18,7 +18,7 @@ import type {
 } from '@vict/engine';
 import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent, ContractDefinition } from './types.js';
 import { validateEdge, validateGraph } from '@vict/grammar';
-import { DataLayer } from './data-layer.js';
+import { StateManager } from './state.js';
 import { HandlerRegistry } from './handler-registry.js';
 import { EffectRunner } from './effects.js';
 import { processInput } from './processors/source.js';
@@ -30,7 +30,7 @@ import { processFan } from './processors/fan.js';
 import { processJoin } from './processors/join.js';
 import { processGate } from './processors/gate.js';
 
-export { DataLayer } from './data-layer.js';
+export { StateManager } from './state.js';
 export { HandlerRegistry } from './handler-registry.js';
 export { EffectRunner } from './effects.js';
 
@@ -63,7 +63,7 @@ export class AppGrammar implements BootableGrammar {
   contracts: Map<string, ContractDefinition> = new Map();
 
   // Sub-systems
-  dataLayer: DataLayer;
+  stateManager: StateManager;
   handlerRegistry: HandlerRegistry;
   effectRunner: EffectRunner;
 
@@ -80,7 +80,7 @@ export class AppGrammar implements BootableGrammar {
   constructor(
     grammarData?: GrammarData,
     handlerRegistry?: HandlerRegistry,
-    dataLayer?: DataLayer
+    stateManager?: StateManager
   ) {
     this.id = grammarData?.id ?? 'ara-app';
     this.types = grammarData?.types ?? ['source', 'function', 'store', 'sink', 'external'];
@@ -96,8 +96,8 @@ export class AppGrammar implements BootableGrammar {
     this.effectPhases = grammarData?.effectPhases ?? new Map();
 
     this.handlerRegistry = handlerRegistry ?? new HandlerRegistry();
-    this.dataLayer = dataLayer ?? new DataLayer();
-    this.effectRunner = new EffectRunner([], this.handlerRegistry, this.dataLayer, this.effectPhases);
+    this.stateManager = stateManager ?? new StateManager();
+    this.effectRunner = new EffectRunner([], this.handlerRegistry, this.stateManager, this.effectPhases);
 
     // Store contracts
     if (grammarData?.contracts) {
@@ -134,12 +134,12 @@ export class AppGrammar implements BootableGrammar {
     this.effectRunner = new EffectRunner(
       blueprint.effects,
       this.handlerRegistry,
-      this.dataLayer,
+      this.stateManager,
       this.effectPhases
     );
 
-    // Initialize data layer
-    this.dataLayer.init(blueprint.pieces);
+    // Initialize state manager
+    this.stateManager.init(blueprint.pieces);
 
     // Store edge lookup
     this.getOutgoingFn = getOutgoing;
@@ -199,7 +199,7 @@ export class AppGrammar implements BootableGrammar {
       pieces: this.pieces,
       flows: this.flows,
       effects: new Map(),
-      dataLayer: this.dataLayer,
+      stateManager: this.stateManager,
       handlerRegistry: this.handlerRegistry,
       effectRunner: this.effectRunner,
       getOutgoing: this.getOutgoingFn,

@@ -16,15 +16,15 @@ export async function processData(
     // Check for explicit write intent
     const intent = parseWriteIntent(payload);
     if (intent) {
-      ctx.dataLayer.executeWriteIntent(node.id, intent);
+      ctx.stateManager.executeWriteIntent(node.id, intent);
     } else if (Array.isArray(payload)) {
       // Array — append each item
       for (const item of payload) {
-        ctx.dataLayer.write(node.id, item);
+        ctx.stateManager.write(node.id, item);
       }
     } else if (typeof payload === 'object') {
       // Regular write (auto-upsert for items with id)
-      ctx.dataLayer.write(node.id, payload);
+      ctx.stateManager.write(node.id, payload);
     }
   }
 
@@ -35,7 +35,7 @@ export async function processData(
   const outgoing = ctx.getOutgoing(node.id);
   const targets = outgoing.map(edge => ({
     edgeId: edge.id,
-    payload: ctx.dataLayer.read(node.id),
+    payload: ctx.stateManager.read(node.id),
   }));
 
   return { result: payload, targets };
