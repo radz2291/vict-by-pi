@@ -452,3 +452,132 @@ describe('live editing with composition', () => {
     expect(engine.getChildren('outer')).toHaveLength(0);
   });
 });
+
+// ── Edge ID Counter ─────────────────────────────────────────
+
+describe('edge ID counter', () => {
+  it('auto-generated edge IDs never collide after add/remove cycles', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'a', type: 'source', properties: {} });
+    engine.addNode({ id: 'b', type: 'function', properties: {} });
+    engine.addNode({ id: 'c', type: 'function', properties: {} });
+    engine.addNode({ id: 'd', type: 'function', properties: {} });
+
+    // Add 5 edges
+    engine.addEdge({ from: 'a', to: 'b' });  // __edge_0__
+    engine.addEdge({ from: 'a', to: 'c' });  // __edge_1__
+    engine.addEdge({ from: 'b', to: 'c' });  // __edge_2__
+    engine.addEdge({ from: 'c', to: 'd' });  // __edge_3__
+    engine.addEdge({ from: 'b', to: 'd' });  // __edge_4__
+
+    const outgoingA = engine.getOutgoing('a');
+    expect(outgoingA.length).toBe(2);
+
+    // Remove 3 edges
+    engine.removeEdge(outgoingA[0].id);  // remove __edge_0__
+    engine.removeEdge(outgoingA[1].id);  // remove __edge_1__
+    const outgoingC = engine.getOutgoing('c');
+    engine.removeEdge(outgoingC[0].id);  // remove __edge_3__
+
+    // Now size = 2, but counter should be at 5
+    // Add more edges — these must NOT collide with __edge_2__ or __edge_4__
+    const e5 = engine.addEdge({ from: 'a', to: 'b' });
+    expect(e5.applied).toBe(true);  // should be __edge_5__, not __edge_2__
+
+    const e6 = engine.addEdge({ from: 'a', to: 'c' });
+    expect(e6.applied).toBe(true);  // should be __edge_6__, not __edge_3__
+
+    const e7 = engine.addEdge({ from: 'a', to: 'd' });
+    expect(e7.applied).toBe(true);  // should be __edge_7__, not __edge_4__
+
+    // Verify all 3 new edges exist from 'a'
+    const final = engine.getOutgoing('a');
+    expect(final.length).toBe(3);
+  });
+
+  it('batch edit auto-generated edge IDs never collide after removals', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'a', type: 'source', properties: {} });
+    engine.addNode({ id: 'b', type: 'function', properties: {} });
+    engine.addNode({ id: 'c', type: 'function', properties: {} });
+
+    // Add and remove edges individually
+    const e1 = engine.addEdge({ from: 'a', to: 'b' });
+    engine.addEdge({ from: 'a', to: 'c' });
+    // Find the actual edge ID from the result
+    const e1Id = engine.getOutgoing('a').find(e => e.to === 'b')!.id;
+    engine.removeEdge(e1Id);
+
+    // Now add via batch — should not collide with remaining edge
+    const result = engine.edit({
+      add: [
+        { from: 'a', to: 'b' },  // auto-generated ID
+      ],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);
+    expect(engine.getOutgoing('a').length).toBe(2);
+  });
+
+  it('edge counter resets when a new blueprint is loaded', () => {
+    const engine = makeEngine();
+
+    // Add nodes and edges via live editing
+    engine.addNode({ id: 'a', type: 'source', properties: {} });
+    engine.addNode({ id: 'b', type: 'function', properties: {} });
+    engine.addEdge({ from: 'a', to: 'b' }); // __edge_0__
+    engine.addEdge({ from: 'a', to: 'b' }); // __edge_1__
+    expect(engine.edgeCount).toBe(2);
+
+    // Load a fresh blueprint — counter should reset to 0, then set to edge count after load
+    const result = engine.load({
+      nodes: [
+        { id: 'x', type: 'source', properties: {} },
+        { id: 'y', type: 'function', properties: {} },
+      ],
+      edges: [
+        { from: 'x', to: 'y', properties: {} },  // loader creates __edge_0__
+      ],
+    });
+
+    expect(result.success).toBe(true);
+    expect(engine.edgeCount).toBe(1);
+
+    // Add a new edge — should get __edge_1__ (counter = 1 after load)
+    const e = engine.addEdge({ from: 'x', to: 'y' });
+    expect(e.applied).toBe(true);
+    const newEdges = engine.getOutgoing('x');
+    expect(newEdges.length).toBe(2);
+    // The new auto-generated edge should be __edge_1__
+    expect(newEdges.some(e => e.id === '__edge_1__')).toBe(true);
+  });
+
+  it('survives 100 add/remove cycles without collision', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'a', type: 'source', properties: {} });
+    engine.addNode({ id: 'b', type: 'function', properties: {} });
+
+    for (let i = 0; i < 100; i++) {
+      const result = engine.addEdge({ from: 'a', to: 'b' });
+      expect(result.applied).toBe(true);
+
+      const outgoing = engine.getOutgoing('a');
+      const edge = outgoing[outgoing.length - 1];
+      engine.removeEdge(edge.id);
+    }
+
+    // After 100 cycles, the edge map should have 0 edges
+    // but the counter should be at 100
+    expect(engine.getOutgoing('a').length).toBe(0);
+
+    // Add one more — should get __edge_100__ (not __edge_0__)
+    const final = engine.addEdge({ from: 'a', to: 'b' });
+    expect(final.applied).toBe(true);
+
+    // Verify the edge exists
+    expect(engine.getOutgoing('a').length).toBe(1);
+    const lastEdge = engine.getOutgoing('a')[0];
+    expect(lastEdge.id).toBe('__edge_100__');
+  });
+});

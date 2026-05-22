@@ -56,6 +56,11 @@ export class GraphEngine {
   // Grammar registration (replaces GrammarSlot)
   private grammar: GrammarDefinition | null = null;
 
+  // Monotonically increasing counter for auto-generated edge IDs.
+  // Never decrements, even when edges are removed.
+  // Prevents ID collisions after add/remove cycles.
+  private edgeIdCounter: number = 0;
+
   // Separate plugs — can be set independently of GrammarDefinition
   private validatorPlug: Validator | null = null;
   private processorPlug: Processor | null = null;
@@ -150,12 +155,22 @@ export class GraphEngine {
 
   /** Load a blueprint. Clears existing graph first. */
   load(blueprint: BlueprintDefinition): LoadResult {
-    return this.loader.load(blueprint);
+    this.edgeIdCounter = 0;
+    const result = this.loader.load(blueprint);
+    if (result.success) {
+      this.edgeIdCounter = this.edges.size;
+    }
+    return result;
   }
 
   /** Load a blueprint with modules */
   loadWithModules(blueprint: BlueprintDefinition, modules: BlueprintDefinition[]): LoadResult {
-    return this.loader.loadWithModules(blueprint, modules);
+    this.edgeIdCounter = 0;
+    const result = this.loader.loadWithModules(blueprint, modules);
+    if (result.success) {
+      this.edgeIdCounter = this.edges.size;
+    }
+    return result;
   }
 
   // ── Execution ─────────────────────────────────────────────
@@ -168,6 +183,15 @@ export class GraphEngine {
   /** Resume a suspended gate by injecting data into it. */
   async resume(gateId: string, payload: any, options?: { condition?: string; mergeOriginal?: boolean }): Promise<boolean> {
     return this.runtime.resume(gateId, payload, options);
+  }
+
+  /**
+   * Generate a unique edge ID.
+   * Uses a monotonically increasing counter that never decrements,
+   * even when edges are removed.
+   */
+  private generateEdgeId(): string {
+    return `__edge_${this.edgeIdCounter++}__`;
   }
 
   /** Get the list of currently suspended gate IDs. */
@@ -274,7 +298,7 @@ export class GraphEngine {
     }
 
     // Apply
-    const edgeId = edgeDef.id ?? `__edge_${this.edges.size}__`;
+    const edgeId = edgeDef.id ?? this.generateEdgeId();
     this.edges.create(
       edgeId,
       edgeDef.from,
@@ -453,7 +477,7 @@ export class GraphEngine {
     for (const item of batch.add) {
       if (!('type' in item && item.type)) {
         const edgeDef = item as EdgeDefinition;
-        const edgeId = edgeDef.id ?? `__edge_${this.edges.size}__`;
+        const edgeId = edgeDef.id ?? this.generateEdgeId();
         this.edges.create(
           edgeId,
           edgeDef.from,
