@@ -16,8 +16,8 @@ describe('Renderer', () => {
       root: {
         direction: 'row',
         children: [
-          { name: 'sidebar', width: 280, items: [{ kind: 'output', id: 'nav' }] },
-          { name: 'content', flex: 1, items: [{ kind: 'output', id: 'main-content' }] },
+          { name: 'sidebar', width: 280, items: [{ kind: 'sink', id: 'nav' }] },
+          { name: 'content', flex: 1, items: [{ kind: 'sink', id: 'main-content' }] },
         ],
       },
       overlays: [],
@@ -29,8 +29,8 @@ describe('Renderer', () => {
 
   it('builds renderable screens from parsed screens', () => {
     const renderer = new Renderer(new Map([
-      ['nav', { id: 'nav', type: 'output', properties: { format: 'list' } }],
-      ['main-content', { id: 'main-content', type: 'output', properties: {} }],
+      ['nav', { id: 'nav', type: 'sink', properties: { format: 'list' } }],
+      ['main-content', { id: 'main-content', type: 'sink', properties: {} }],
     ]));
 
     const screens = [makeScreen()];
@@ -44,13 +44,13 @@ describe('Renderer', () => {
     const sidebar = renderable[0].root.children[0] as any;
     expect(sidebar.name).toBe('sidebar');
     expect(sidebar.width).toBe(280);
-    expect(sidebar.items[0].kind).toBe('output');
+    expect(sidebar.items[0].kind).toBe('sink');
     expect(sidebar.items[0].pieceId).toBe('nav');
   });
 
   it('renders output items with piece properties', () => {
     const renderer = new Renderer(new Map([
-      ['list-view', { id: 'list-view', type: 'output', properties: { format: 'list', source: 'messages', display: 'text date' } }],
+      ['list-view', { id: 'list-view', type: 'sink', properties: { format: 'list', source: 'messages', display: 'text date' } }],
     ]));
 
     const screens: Screen[] = [{
@@ -59,7 +59,7 @@ describe('Renderer', () => {
       root: {
         direction: 'column',
         children: [
-          { name: 'main', items: [{ kind: 'output', id: 'list-view' }] },
+          { name: 'main', items: [{ kind: 'sink', id: 'list-view' }] },
         ],
       },
       overlays: [],
@@ -68,7 +68,7 @@ describe('Renderer', () => {
     const renderable = renderer.buildScreensFrom(screens);
     const item = (renderable[0].root.children[0] as any).items[0];
 
-    expect(item.kind).toBe('output');
+    expect(item.kind).toBe('sink');
     expect(item.pieceId).toBe('list-view');
     expect(item.format).toBe('list');
     expect(item.source).toBe('messages');
@@ -87,7 +87,7 @@ describe('Renderer', () => {
 
   it('renders overlay items', () => {
     const renderer = new Renderer(new Map([
-      ['activity-feed', { id: 'activity-feed', type: 'output', properties: {} }],
+      ['activity-feed', { id: 'activity-feed', type: 'sink', properties: {} }],
     ]));
 
     const screens: Screen[] = [{
@@ -104,7 +104,7 @@ describe('Renderer', () => {
           width: 320,
           scroll: true,
           label: 'Activity',
-          items: [{ kind: 'output', id: 'activity-feed' }],
+          items: [{ kind: 'sink', id: 'activity-feed' }],
         },
       ],
     }];
@@ -114,7 +114,7 @@ describe('Renderer', () => {
     expect(renderable[0].overlays[0].id).toBe('sidebar');
     expect(renderable[0].overlays[0].anchor).toBe('left');
     expect(renderable[0].overlays[0].width).toBe(320);
-    expect(renderable[0].overlays[0].items[0].kind).toBe('output');
+    expect(renderable[0].overlays[0].items[0].kind).toBe('sink');
   });
 
   // ── resolveScreen ──────────────────────────────────────────
@@ -191,8 +191,8 @@ describe('Renderer', () => {
           {
             name: 'workspace',
             tabs: [
-              { label: 'Chat', items: [{ kind: 'output', id: 'chat-view' }] },
-              { label: 'Research', items: [{ kind: 'output', id: 'research-view' }] },
+              { label: 'Chat', items: [{ kind: 'sink', id: 'chat-view' }] },
+              { label: 'Research', items: [{ kind: 'sink', id: 'research-view' }] },
             ],
           },
         ],
@@ -250,8 +250,8 @@ describe('Renderer', () => {
           {
             name: 'content',
             items: [
-              { kind: 'output', id: 'chat-messages', containsInputs: ['msg-input', 'send-btn'] },
-              { kind: 'output', id: 'list-view', itemTap: 'item-click' },
+              { kind: 'sink', id: 'chat-messages', containsInputs: ['msg-input', 'send-btn'] },
+              { kind: 'sink', id: 'list-view', itemTap: 'item-click' },
             ],
           },
         ],
@@ -261,7 +261,7 @@ describe('Renderer', () => {
           id: 'settings',
           anchor: 'right' as const,
           items: [
-            { kind: 'output', id: 'settings-panel', containsInputs: ['toggle-1'] },
+            { kind: 'sink', id: 'settings-panel', containsInputs: ['toggle-1'] },
           ],
         },
       ],

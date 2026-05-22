@@ -80,7 +80,7 @@ export type ScreenAreaItem =
   | OverlayTriggerItem;
 
 export interface OutputItem {
-  kind: 'output';
+  kind: 'sink';
   id: string;
   containsInputs?: string[];
   itemActions?: string[];
@@ -135,7 +135,7 @@ export interface LayoutValidationResult {
 export type RenderableItem =
   | { kind: 'heading'; text: string }
   | { kind: 'separator' }
-  | { kind: 'output'; pieceId: string; format?: string; source?: string; display?: string; component?: string; itemActions?: string[]; itemTap?: string; containsInputs?: string[] }
+  | { kind: 'sink'; pieceId: string; format?: string; source?: string; display?: string; component?: string; itemActions?: string[]; itemTap?: string; containsInputs?: string[] }
   | { kind: 'variant-switcher'; variants: string[]; active: string }
   | { kind: 'tab-bar'; tabs: { label: string }[]; activeTab: number; areaName: string }
   | { kind: 'collapsed-strip'; areaName: string }

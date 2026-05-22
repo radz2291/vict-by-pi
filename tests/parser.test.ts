@@ -140,7 +140,7 @@ screens:
         items:
           - type: heading
             text: Activity Feed
-          - type: output
+          - type: sink
             id: activity-feed
 `;
 
@@ -173,7 +173,7 @@ screens:
         - area: main
           flex: 1
           items:
-            - type: output
+            - type: sink
               id: chat-messages
             - type: heading
               text: Hello
@@ -185,7 +185,7 @@ screens:
       - id: sidebar
         anchor: left
         items:
-          - type: output
+          - type: sink
             id: nav-list
             contains-inputs:
               - nav-selector
@@ -200,7 +200,7 @@ screens:
     expect(items.items).toHaveLength(5);
 
     expect(items.items[0]).toEqual({
-      kind: 'output',
+      kind: 'sink',
       id: 'chat-messages',
     });
 
@@ -225,7 +225,7 @@ screens:
     // Overlay output with extra properties
     const overlayItem = result.screens[0].overlays[0].items![0];
     expect(overlayItem).toMatchObject({
-      kind: 'output',
+      kind: 'sink',
       id: 'nav-list',
       containsInputs: ['nav-selector'],
       itemActions: ['delete-item'],
@@ -250,11 +250,11 @@ screens:
           tabs:
             - label: Chat
               items:
-                - type: output
+                - type: sink
                   id: chat-view
             - label: Research
               items:
-                - type: output
+                - type: sink
                   id: research-view
 `;
 

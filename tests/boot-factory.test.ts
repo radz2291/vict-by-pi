@@ -28,7 +28,7 @@ screens:
           flex: 1
           scroll: true
           items:
-            - type: output
+            - type: sink
               id: main-content
     overlays:
       - id: activity
@@ -37,13 +37,13 @@ screens:
         scroll: true
         label: Activity
         items:
-          - type: output
+          - type: sink
             id: activity-feed
 `;
 
   const companionPieces = [
-    { id: 'main-content', type: 'output' },
-    { id: 'activity-feed', type: 'output' },
+    { id: 'main-content', type: 'sink' },
+    { id: 'activity-feed', type: 'sink' },
   ];
 
   it('returns grammar + parsedBlueprint + screens', () => {
@@ -150,7 +150,7 @@ describe('createRenderer', () => {
   it('creates a renderer from screens and pieces', () => {
     const renderer = createRenderer(
       [{ id: 'test', does: 'Test', root: { direction: 'row', children: [] }, overlays: [] }],
-      [{ id: 'piece-1', type: 'output' }],
+      [{ id: 'piece-1', type: 'sink' }],
     );
 
     expect(renderer).toBeDefined();

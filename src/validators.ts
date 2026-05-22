@@ -231,11 +231,11 @@ function validateItems(
 ): void {
   for (const item of items) {
     switch (item.kind) {
-      case 'output':
+      case 'sink':
         // 6. Piece references exist
         if (piecePool && !piecePool.has(item.id)) {
           errors.push({
-            message: `Output references piece "${item.id}" which does not exist in the piece pool`,
+            message: `Sink references piece "${item.id}" which does not exist in the piece pool`,
             screenId,
             pieceId: item.id,
           });
@@ -245,7 +245,7 @@ function validateItems(
           for (const inputId of item.containsInputs) {
             if (!piecePool.has(inputId)) {
               errors.push({
-                message: `Output contains-inputs references piece "${inputId}" which does not exist in the piece pool`,
+                message: `Sink contains-inputs references piece "${inputId}" which does not exist in the piece pool`,
                 screenId,
                 pieceId: inputId,
               });

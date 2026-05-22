@@ -85,8 +85,8 @@ describe('LayoutGrammar', () => {
     const grammar = new LayoutGrammar();
 
     grammar.setPiecePool([
-      { id: 'piece-1', type: 'output' },
-      { id: 'piece-2', type: 'input' },
+      { id: 'piece-1', type: 'sink' },
+      { id: 'piece-2', type: 'source' },
     ]);
 
     expect(grammar.screens).toEqual([]);

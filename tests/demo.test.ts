@@ -65,17 +65,17 @@ describe('ARA Studio Demo App', () => {
 
     // Companion grammar pieces that the layout references
     const companionPieces = [
-      { id: 'agent-chat', type: 'output' },
-      { id: 'workspace-chat', type: 'output' },
-      { id: 'workspace-output', type: 'output' },
-      { id: 'workspace-research', type: 'output' },
-      { id: 'context-info', type: 'output' },
-      { id: 'context-files', type: 'output' },
-      { id: 'activity-feed', type: 'output' },
-      { id: 'tool-chain', type: 'output' },
-      { id: 'session-browser', type: 'output' },
-      { id: 'timeline-view', type: 'output' },
-      { id: 'msg-input', type: 'input' },
+      { id: 'agent-chat', type: 'sink' },
+      { id: 'workspace-chat', type: 'sink' },
+      { id: 'workspace-output', type: 'sink' },
+      { id: 'workspace-research', type: 'sink' },
+      { id: 'context-info', type: 'sink' },
+      { id: 'context-files', type: 'sink' },
+      { id: 'activity-feed', type: 'sink' },
+      { id: 'tool-chain', type: 'sink' },
+      { id: 'session-browser', type: 'sink' },
+      { id: 'timeline-view', type: 'sink' },
+      { id: 'msg-input', type: 'source' },
     ];
 
     const entry = createLayoutEntry({ layoutYaml: yaml, companionPieces });

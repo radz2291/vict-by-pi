@@ -215,12 +215,12 @@ function mapScreenItem(raw: any): ScreenAreaItem {
   }
 
   switch (raw.type) {
-    case 'output':
+    case 'sink':
       if (!raw.id || typeof raw.id !== 'string') {
-        throw new Error('Output item must have a string "id"');
+        throw new Error('Sink item must have a string "id"');
       }
       return {
-        kind: 'output',
+        kind: 'sink',
         id: raw.id,
         ...(raw['contains-inputs'] ? { containsInputs: raw['contains-inputs'] } : {}),
         ...(raw['containsInputs'] ? { containsInputs: raw['containsInputs'] } : {}),
@@ -249,6 +249,6 @@ function mapScreenItem(raw: any): ScreenAreaItem {
       return { kind: 'overlay-trigger', overlay: raw.overlay };
 
     default:
-      throw new Error(`Unknown screen item type: "${raw.type}". Valid types: output, heading, separator, variant-switcher, overlay-trigger`);
+      throw new Error(`Unknown screen item type: "${raw.type}". Valid types: sink, heading, separator, variant-switcher, overlay-trigger`);
   }
 }

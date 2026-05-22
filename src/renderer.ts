@@ -132,10 +132,10 @@ export class Renderer {
 
   private buildRenderableItem(item: ScreenAreaItem): RenderableItem {
     switch (item.kind) {
-      case 'output': {
+      case 'sink': {
         const piece = this.pieceMap.get(item.id);
         const result: RenderableItem = {
-          kind: 'output',
+          kind: 'sink',
           pieceId: item.id,
         };
 
@@ -338,7 +338,7 @@ export class Renderer {
 
     const walkItems = (items: ScreenAreaItem[]) => {
       for (const item of items) {
-        if (item.kind === 'output') {
+        if (item.kind === 'sink') {
           if (item.containsInputs) {
             inputIds.push(...item.containsInputs);
           }

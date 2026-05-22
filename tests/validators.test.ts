@@ -18,18 +18,18 @@ describe('validateLayoutBlueprint', () => {
         root: {
           direction: 'row',
           children: [
-            { name: 'content', items: [{ kind: 'output', id: 'main-output' }] },
+            { name: 'content', items: [{ kind: 'sink', id: 'main-output' }] },
           ],
         },
         overlays: [
-          { id: 'sidebar', anchor: 'left', items: [{ kind: 'output', id: 'sidebar-output' }] },
+          { id: 'sidebar', anchor: 'left', items: [{ kind: 'sink', id: 'sidebar-output' }] },
         ],
       },
     ];
 
     const piecePool = new Map<string, any>([
-      ['main-output', { id: 'main-output', type: 'output' }],
-      ['sidebar-output', { id: 'sidebar-output', type: 'output' }],
+      ['main-output', { id: 'main-output', type: 'sink' }],
+      ['sidebar-output', { id: 'sidebar-output', type: 'sink' }],
     ]);
 
     const result = validateLayoutBlueprint(screens, piecePool);
@@ -174,7 +174,7 @@ describe('validateLayoutBlueprint', () => {
         root: {
           direction: 'column',
           children: [
-            { name: 'content', items: [{ kind: 'output', id: 'missing-piece' }] },
+            { name: 'content', items: [{ kind: 'sink', id: 'missing-piece' }] },
           ],
         },
         overlays: [],
@@ -198,7 +198,7 @@ describe('validateLayoutBlueprint', () => {
         root: {
           direction: 'column',
           children: [
-            { name: 'content', items: [{ kind: 'output', id: 'valid-output', containsInputs: ['bad-input'] }] },
+            { name: 'content', items: [{ kind: 'sink', id: 'valid-output', containsInputs: ['bad-input'] }] },
           ],
         },
         overlays: [],
@@ -222,7 +222,7 @@ describe('validateLayoutBlueprint', () => {
         root: {
           direction: 'column',
           children: [
-            { name: 'content', items: [{ kind: 'output', id: 'valid-output', itemActions: ['bad-action'] }] },
+            { name: 'content', items: [{ kind: 'sink', id: 'valid-output', itemActions: ['bad-action'] }] },
           ],
         },
         overlays: [],
@@ -246,7 +246,7 @@ describe('validateLayoutBlueprint', () => {
         root: {
           direction: 'column',
           children: [
-            { name: 'content', items: [{ kind: 'output', id: 'valid-output', itemTap: 'bad-tap' }] },
+            { name: 'content', items: [{ kind: 'sink', id: 'valid-output', itemTap: 'bad-tap' }] },
           ],
         },
         overlays: [],
@@ -318,8 +318,8 @@ describe('validateLayoutBlueprint', () => {
             {
               name: 'workspace',
               tabs: [
-                { label: 'Chat', items: [{ kind: 'output', id: 'chat-view' }] },
-                { label: 'Research', items: [{ kind: 'output', id: 'research-view' }] },
+                { label: 'Chat', items: [{ kind: 'sink', id: 'chat-view' }] },
+                { label: 'Research', items: [{ kind: 'sink', id: 'research-view' }] },
               ],
             },
           ],
