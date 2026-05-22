@@ -74,3 +74,110 @@ export interface TraceWire {
   condition: string | null;
   error: boolean;
 }
+
+// ── Operator Types ───────────────────────────────────────────
+//
+// Types for the Operator HTTP client. These represent the
+// shapes an agent sends and receives over the wire.
+// Independent of engine internals — pure wire contract.
+
+/** Definition for adding a new piece via operator */
+export interface PieceDef {
+  id: string;
+  type: string;
+  does: string;
+  input?: string;
+  output?: string;
+  handler?: string;
+  behavior?: { type: string; fields: Record<string, any> };
+  properties?: Record<string, any>;
+}
+
+/** Definition for adding a new wire via operator */
+export interface WireDef {
+  from: string;
+  to: string;
+  carries: string;
+  flow?: string;
+  error?: boolean;
+  condition?: string;
+}
+
+/** Batch edit for raw /edit access */
+export interface OperatorEditBatch {
+  addPieces?: PieceDef[];
+  addWires?: WireDef[];
+  removePieces?: string[];
+  removeWires?: { from: string; to: string }[];
+}
+
+/** Structured error from edit operations */
+export interface OperatorError {
+  message: string;
+  piece?: string;
+  wire?: string;
+}
+
+/** Result from any edit operation */
+export interface OperatorEditResult {
+  applied: boolean;
+  changes: { added: string[]; removed: string[] };
+  errors: OperatorError[];
+  state: { storesPreserved: boolean; gatesPreserved: boolean; joinsPreserved: boolean };
+}
+
+/** Result from testing a piece in isolation */
+export interface OperatorTestResult {
+  pieceId: string;
+  output: any;
+  targets: Array<{ edgeId: string; condition: string | null; payload: any }>;
+  contract: { declared: string; valid: boolean; errors?: string[] };
+  sideEffects: boolean;
+  duration: number;
+  error?: string;
+}
+
+/** Result from executing a full flow */
+export interface OperatorExecutionResult {
+  success: boolean;
+  suspended: boolean;
+  suspendedAt?: string;
+  events: Array<{ t: number; event: any }>;
+  grammarEvents: any[];
+  errors: string[];
+  duration: number;
+}
+
+/** Result from tracing a piece */
+export interface OperatorTraceResult {
+  pieceId: string;
+  nodes: Array<{ id: string; type: string; properties: Record<string, any>; contracts?: { input?: string; output?: string } }>;
+  edges: Array<{ id: string; from: string; to: string; carries?: string; error?: boolean }>;
+}
+
+/** Full app state from /state */
+export interface OperatorAppState {
+  grammar: any;
+  pieces: Array<{ id: string; type: string; does: string; [key: string]: any }>;
+  flows: Array<{ name: string; does: string; connectionCount: number }>;
+  dataStores: Record<string, any[]>;
+  eventLog: any[];
+  errors: string[];
+}
+
+/** Result from checking a blueprint */
+export interface OperatorCheckResult {
+  success: boolean;
+  errors: Array<{ message: string; nodeId?: string; edgeId?: string }>;
+  nodeCount: number;
+  edgeCount: number;
+}
+
+/** Result from resuming a gate */
+export interface OperatorResumeResult {
+  resumed: boolean;
+  gateId: string;
+  branch?: string;
+  events: any[];
+  error?: string;
+}

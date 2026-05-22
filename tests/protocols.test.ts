@@ -21,35 +21,35 @@ describe('protocols', () => {
     }
   });
 
-  it('steps reference valid endpoints', () => {
-    const validEndpoints = [
-      '/grammar', '/state', '/graph', '/edit', '/test/', '/execute',
-      '/check', '/trace/', '/event-log',
-      'PRINCIPLES.md', 'grammar.yaml',
-      'handler', 'behavior',
-      'build', 'protocol',
-      'reload', 'Repeat',
+  it('steps reference operator methods', () => {
+    const validMethods = [
+      'operator.brief', 'operator.addPiece', 'operator.addWire',
+      'operator.edit', 'operator.test', 'operator.execute',
+      'operator.readState', 'operator.readGraph', 'operator.trace',
+      'operator.resumeGate',
+      'PRINCIPLES.md', 'build', 'protocol',
+      'State preserved', 'No reload',
     ];
 
     for (const name of names) {
       for (const step of protocols[name]) {
-        const referencesEndpoint = validEndpoints.some(ep => step.includes(ep));
-        expect(referencesEndpoint).toBe(true);
+        const referencesMethod = validMethods.some(m => step.includes(m));
+        expect(referencesMethod).toBe(true);
       }
     }
   });
 
   it('build protocol describes incremental construction', () => {
     expect(protocols.build.length).toBeGreaterThanOrEqual(4);
-    const hasEdit = protocols.build.some(s => s.includes('/edit'));
-    const hasTest = protocols.build.some(s => s.includes('/test'));
-    const hasExecute = protocols.build.some(s => s.includes('/execute'));
-    expect(hasEdit && hasTest && hasExecute).toBe(true);
+    const hasAddPiece = protocols.build.some(s => s.includes('operator.addPiece'));
+    const hasTest = protocols.build.some(s => s.includes('operator.test'));
+    const hasExecute = protocols.build.some(s => s.includes('operator.execute'));
+    expect(hasAddPiece && hasTest && hasExecute).toBe(true);
   });
 
   it('debug protocol starts with trace', () => {
     const firstStep = protocols.debug[0]!;
-    expect(firstStep).toContain('/trace');
+    expect(firstStep).toContain('operator.trace');
   });
 
   it('iterate protocol mentions state preservation', () => {

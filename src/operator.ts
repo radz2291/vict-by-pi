@@ -1,0 +1,296 @@
+// ============================================================
+// OPERATOR — Typed HTTP client for every Vict endpoint
+// ============================================================
+//
+// One class. One method per endpoint. Typed inputs. Structured
+// outputs. Errors as values, never thrown.
+//
+// The agent never formats a request body. The agent never
+// parses a raw JSON response. The operator handles all of it.
+
+import type {
+  Briefing,
+  PieceDef,
+  WireDef,
+  OperatorEditBatch,
+  OperatorEditResult,
+  OperatorError,
+  OperatorTestResult,
+  OperatorExecutionResult,
+  OperatorTraceResult,
+  OperatorAppState,
+  OperatorCheckResult,
+  OperatorResumeResult,
+} from './types.js';
+
+export class Operator {
+  constructor(private baseUrl: string) {
+    // Strip trailing slash for clean URL construction
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  // ── Briefing ────────────────────────────────────────────
+  // Calls GET /grammar + GET /state and merges into a Briefing.
+
+  async brief(): Promise<Briefing> {
+    const [grammar, state] = await Promise.all([
+      this.get<any>('/grammar'),
+      this.get<OperatorAppState>('/state'),
+    ]);
+
+    // Build types from typeDefinitions (rich) or fall back to names only
+    const types: Briefing['types'] = {};
+    if (grammar.typeDefinitions) {
+      for (const t of grammar.typeDefinitions) {
+        types[t.name] = t;
+      }
+    }
+
+    const contracts: Briefing['contracts'] = {};
+    if (grammar.contracts) {
+      for (const c of grammar.contracts) {
+        contracts[c.name] = c;
+      }
+    }
+
+    const behaviors: Briefing['behaviors'] = {};
+    if (grammar.behaviors) {
+      for (const b of grammar.behaviors) {
+        behaviors[b.name] = b;
+      }
+    }
+
+    const connections: Briefing['connections'] = [];
+    if (grammar.validConnections) {
+      for (const [from, to] of grammar.validConnections) {
+        connections.push({ from, to });
+      }
+    }
+
+    return {
+      types,
+      contracts,
+      behaviors,
+      connections,
+      guide: grammar.guide ?? { procedures: undefined, rules: undefined },
+      pieces: state.pieces ?? [],
+      stores: state.dataStores ?? {},
+      events: state.eventLog ?? [],
+    };
+  }
+
+  // ── Read operations ─────────────────────────────────────
+
+  async readState(): Promise<OperatorAppState> {
+    return this.get<OperatorAppState>('/state');
+  }
+
+  async readGraph(): Promise<string> {
+    const result = await this.get<{ yaml: string }>('/graph');
+    return result.yaml;
+  }
+
+  async trace(id: string): Promise<OperatorTraceResult> {
+    return this.get<OperatorTraceResult>(`/trace/${encodeURIComponent(id)}`);
+  }
+
+  async readEventLog(): Promise<any[]> {
+    return this.get<any[]>('/event-log');
+  }
+
+  // ── Edit operations ─────────────────────────────────────
+  // Convenience methods that build the /edit batch internally.
+
+  async addPiece(piece: PieceDef): Promise<OperatorEditResult> {
+    return this.edit({ addPieces: [piece] });
+  }
+
+  async addWire(wire: WireDef): Promise<OperatorEditResult> {
+    return this.edit({ addWires: [wire] });
+  }
+
+  async removePiece(id: string): Promise<OperatorEditResult> {
+    return this.edit({ removePieces: [id] });
+  }
+
+  async removeWire(from: string, to: string): Promise<OperatorEditResult> {
+    return this.edit({ removeWires: [{ from, to }] });
+  }
+
+  /** Raw /edit access for complex batch operations */
+  async edit(batch: OperatorEditBatch): Promise<OperatorEditResult> {
+    const engineBatch = this.toEngineBatch(batch);
+    const raw = await this.post<any>('/edit', engineBatch);
+
+    // Map engine ValidationError → OperatorError
+    const errors: OperatorError[] = (raw.errors ?? []).map((e: any) => ({
+      message: e.message,
+      piece: e.nodeId,
+      wire: e.edgeId,
+    }));
+
+    return {
+      applied: raw.applied ?? false,
+      changes: raw.changes ?? { added: [], removed: [] },
+      errors,
+      state: raw.state ?? { storesPreserved: false, gatesPreserved: false, joinsPreserved: false },
+    };
+  }
+
+  // ── Test + execution ────────────────────────────────────
+
+  async test(id: string, payload: any): Promise<OperatorTestResult> {
+    const raw = await this.post<any>(`/test/${encodeURIComponent(id)}`, { payload });
+
+    // Map engine Target → operator Target (add condition)
+    const targets = (raw.targets ?? []).map((t: any) => ({
+      edgeId: t.edgeId,
+      condition: t.condition ?? null,
+      payload: t.payload,
+    }));
+
+    return {
+      pieceId: raw.pieceId ?? id,
+      output: raw.output,
+      targets,
+      contract: raw.contract ?? { declared: '', valid: true },
+      sideEffects: raw.sideEffects ?? false,
+      duration: raw.duration ?? 0,
+      error: raw.error,
+    };
+  }
+
+  async execute(nodeId: string, payload: any): Promise<OperatorExecutionResult> {
+    const raw = await this.post<any>('/execute', { nodeId, payload });
+    return {
+      success: raw.success ?? false,
+      suspended: raw.suspended ?? false,
+      suspendedAt: raw.suspendedAt,
+      events: raw.events ?? [],
+      grammarEvents: raw.grammarEvents ?? [],
+      errors: raw.errors ?? [],
+      duration: raw.duration ?? 0,
+    };
+  }
+
+  async check(blueprintYaml: string): Promise<OperatorCheckResult> {
+    const raw = await this.post<any>('/check', { yaml: blueprintYaml });
+    return {
+      success: raw.success ?? false,
+      errors: raw.errors ?? [],
+      nodeCount: raw.nodeCount ?? 0,
+      edgeCount: raw.edgeCount ?? 0,
+    };
+  }
+
+  // ── Gate resume ─────────────────────────────────────────
+
+  async resumeGate(gateId: string, payload: any, condition?: string): Promise<OperatorResumeResult> {
+    const raw = await this.post<any>(`/resume/${encodeURIComponent(gateId)}`, {
+      payload,
+      condition,
+    });
+    return {
+      resumed: raw.resumed ?? false,
+      gateId: raw.gateId ?? gateId,
+      branch: raw.branch,
+      events: raw.events ?? [],
+      error: raw.error,
+    };
+  }
+
+  // ── Event log ───────────────────────────────────────────
+
+  async clearEventLog(): Promise<void> {
+    await this.delete('/event-log');
+  }
+
+  // ── HTTP primitives ─────────────────────────────────────
+
+  private async get<T>(path: string): Promise<T> {
+    const res = await fetch(`${this.baseUrl}${path}`);
+    if (!res.ok) {
+      const body = await res.text();
+      return { _operatorError: true, status: res.status, message: body } as any;
+    }
+    return res.json() as Promise<T>;
+  }
+
+  private async post<T>(path: string, body: any): Promise<T> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      return { _operatorError: true, status: res.status, message: text } as any;
+    }
+    return res.json() as Promise<T>;
+  }
+
+  private async delete(path: string): Promise<void> {
+    await fetch(`${this.baseUrl}${path}`, { method: 'DELETE' });
+  }
+
+  // ── Batch conversion ────────────────────────────────────
+  // Converts OperatorEditBatch → engine's EditBatch format
+
+  private toEngineBatch(batch: OperatorEditBatch): any {
+    const add: any[] = [];
+    const remove: any[] = [];
+
+    if (batch.addPieces) {
+      for (const piece of batch.addPieces) {
+        const { id, type, does, input, output, handler, behavior, properties, ...rest } = piece;
+        const nodeProps: Record<string, any> = {
+          does,
+          ...properties,
+          ...rest,
+        };
+        if (input) nodeProps.input = input;
+        if (output) nodeProps.output = output;
+        if (handler) nodeProps.handler = handler;
+        if (behavior) {
+          nodeProps.behavior = behavior.type;
+          for (const [key, value] of Object.entries(behavior.fields)) {
+            nodeProps[key] = value;
+          }
+        }
+
+        add.push({ id, type, properties: nodeProps });
+      }
+    }
+
+    if (batch.addWires) {
+      for (const wire of batch.addWires) {
+        const edgeProps: Record<string, any> = {
+          carries: wire.carries,
+        };
+        if (wire.error) edgeProps.error = true;
+        if (wire.condition) edgeProps.on = wire.condition;
+
+        add.push({
+          from: wire.from,
+          to: wire.to,
+          properties: edgeProps,
+          scope: wire.flow ?? null,
+        });
+      }
+    }
+
+    if (batch.removePieces) {
+      for (const id of batch.removePieces) {
+        remove.push({ type: 'node', id });
+      }
+    }
+
+    if (batch.removeWires) {
+      for (const { from, to } of batch.removeWires) {
+        remove.push({ type: 'edge', id: `${from}->${to}` });
+      }
+    }
+
+    return { add, remove };
+  }
+}

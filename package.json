@@ -12,6 +12,8 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@vict/lang-app": "file:../lang-app",
+    "@vict/runtime": "file:../runtime",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }

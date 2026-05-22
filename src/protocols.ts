@@ -3,32 +3,33 @@
 // ============================================================
 //
 // Reference strings. An agent reads these to know the workflow.
-// They're not executed.
+// They reference operator methods, not raw endpoints.
 
 export const protocols = {
   build: [
-    '1. GET /grammar — learn types, contracts, behaviors, guide',
-    '2. POST /edit — build the graph incrementally (add pieces + wires)',
-    '3. POST /test/{id} — test each piece as you add it',
-    '4. POST /execute — run the full flow when ready',
+    '1. operator.brief() — learn the app',
+    '2. operator.addPiece() — add pieces one by one, or operator.edit() for a batch',
+    '3. operator.addWire() — connect pieces',
+    '4. operator.test(id, payload) — test each piece as you add it',
+    '5. operator.execute(sourceId, payload) — run the full flow',
   ],
   debug: [
-    '1. GET /trace/{broken-piece} — see what feeds into it and where it sends',
-    '2. GET /state — check store contents and event log',
-    '3. POST /test/{broken-piece} — test it in isolation with known input',
-    '4. Fix handler or behavior. POST /test again. Verify.',
-    '5. POST /execute — run the full flow to confirm fix',
+    '1. operator.trace(brokenId) — see what feeds in and where it goes',
+    '2. operator.readState() — check stores and event log',
+    '3. operator.test(brokenId, knownPayload) — reproduce in isolation',
+    '4. Fix with operator.addPiece/operator.edit, then operator.test again',
+    '5. operator.execute(sourceId, payload) — confirm the fix',
   ],
   iterate: [
-    '1. GET /graph — see the current live graph',
-    '2. POST /edit — add/remove pieces and wires',
-    '3. POST /test/{changed-piece} — verify the change',
-    '4. POST /execute — run the full flow',
-    '5. Repeat. No reload. State preserved.',
+    '1. operator.readGraph() — see the current live graph',
+    '2. operator.addPiece/addWire/edit — make changes',
+    '3. operator.test(changedId, payload) — verify the change',
+    '4. operator.execute(sourceId, payload) — run the full flow',
+    '5. State preserved between calls. No reload.',
   ],
   onboard: [
-    '1. GET /grammar — learn the types, contracts, behaviors, and guide',
+    '1. operator.brief() — learn everything in one call',
     '2. Read PRINCIPLES.md — understand the rules',
-    '3. Start building using the build protocol above',
+    '3. Start building — use the build protocol above',
   ],
 } as const;
