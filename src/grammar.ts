@@ -16,7 +16,7 @@ import type {
   GrammarBootData,
   BootableGrammar,
 } from '@vict/engine';
-import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent } from './types.js';
+import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent, ContractDefinition } from './types.js';
 import { validateEdge, validateGraph } from './validators.js';
 import { DataLayer } from './data-layer.js';
 import { HandlerRegistry } from './handler-registry.js';
@@ -38,6 +38,8 @@ export interface GrammarData {
   types: string[];
   validConnections: [string, string][];
   effectPhases: Map<string, string>;
+  /** Contract definitions from grammar.yaml */
+  contracts?: ContractDefinition[];
 }
 
 // ── App Grammar ─────────────────────────────────────────────
@@ -53,6 +55,9 @@ export class AppGrammar implements BootableGrammar {
   pieces = new Map<string, AppPiece>();
   flows = new Map<string, AppFlow>();
   effects = new Map<string, AppEffect[]>();
+
+  // Contract definitions
+  contracts: Map<string, ContractDefinition> = new Map();
 
   // Sub-systems
   dataLayer: DataLayer;
@@ -89,6 +94,13 @@ export class AppGrammar implements BootableGrammar {
     this.handlerRegistry = handlerRegistry ?? new HandlerRegistry();
     this.dataLayer = dataLayer ?? new DataLayer();
     this.effectRunner = new EffectRunner([], this.handlerRegistry, this.dataLayer, this.effectPhases);
+
+    // Store contracts
+    if (grammarData?.contracts) {
+      for (const contract of grammarData.contracts) {
+        this.contracts.set(contract.name, contract);
+      }
+    }
   }
 
   // ── Blueprint Loading ─────────────────────────────────────
@@ -156,7 +168,7 @@ export class AppGrammar implements BootableGrammar {
   // ── GrammarDefinition Implementation ──────────────────────
 
   validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
-    return validateEdge(edge, nodes, (id) => this.pieces.get(id), this.validConnections);
+    return validateEdge(edge, nodes, (id) => this.pieces.get(id), this.validConnections, this.contracts);
   }
 
   validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult {

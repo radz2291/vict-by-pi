@@ -21,6 +21,10 @@ export interface AppPiece {
   properties: Record<string, any>;
   contains?: string[];
   bin?: string;
+  /** Optional input contract name */
+  input?: string;
+  /** Optional output contract name */
+  output?: string;
 }
 
 // ── Connection ──────────────────────────────────────────────
@@ -189,6 +193,8 @@ export interface ParsedGrammar {
   types: GrammarTypeDefinition[];
   effectTypes: GrammarEffectDefinition[];
   validConnections: [string, string][];
+  /** Contract definitions from grammar.yaml */
+  contracts: ContractDefinition[];
 }
 
 export interface GrammarTypeDefinition {
@@ -210,6 +216,22 @@ export interface GrammarEffectDefinition {
   name: string;
   phase: 'pre' | 'wrap' | 'post';
   description?: string;
+}
+
+// ── Contract Definition ──────────────────────────────────────
+
+export interface ContractDefinition {
+  name: string;
+  extends?: string;
+  fields: ContractField[];
+}
+
+export interface ContractField {
+  name: string;
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref';
+  required: boolean;
+  values?: string[];
+  of?: string;
 }
 
 // ── Parsed Blueprint (from YAML) ────────────────────────────

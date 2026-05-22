@@ -22,6 +22,7 @@ import type {
   GrammarTypeDefinition,
   GrammarPropertyDefinition,
   GrammarEffectDefinition,
+  ContractDefinition,
 } from './types.js';
 import { validateStructure } from './blueprint-validators.js';
 
@@ -48,16 +49,33 @@ interface YamlEffect {
   description?: string;
 }
 
+interface YamlContractField {
+  name: string;
+  type: string;
+  required: boolean;
+  values?: string[];
+  of?: string;
+}
+
+interface YamlContract {
+  name: string;
+  extends?: string;
+  fields: YamlContractField[];
+}
+
 interface YamlGrammar {
   name: string;
   types: YamlType[];
   effects?: YamlEffect[];
+  contracts?: YamlContract[];
 }
 
 interface YamlPiece {
   id: string;
   type: string;
   does: string;
+  input?: string;
+  output?: string;
   [key: string]: any;       // all other fields → properties
 }
 
@@ -137,11 +155,25 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
     t.connectsTo.map(target => [t.name, target] as [string, string])
   );
 
+  // Parse contracts
+  const contracts: ContractDefinition[] = (g.contracts ?? []).map(c => ({
+    name: c.name,
+    extends: c.extends,
+    fields: (c.fields ?? []).map(f => ({
+      name: f.name,
+      type: f.type as any,
+      required: f.required ?? false,
+      values: f.values,
+      of: f.of,
+    })),
+  }));
+
   return {
     id: g.name,
     types,
     effectTypes,
     validConnections,
+    contracts,
   };
 }
 
@@ -282,13 +314,15 @@ function flattenPool(pool: YamlPool): AppPiece[] {
 /** Map a raw YAML piece to AppPiece */
 function mapPiece(raw: YamlPiece, bin?: string): AppPiece {
   // Extract known structural fields, everything else → properties
-  const { id, type, does, contains, ...rest } = raw;
+  const { id, type, does, contains, input, output, ...rest } = raw;
 
   return {
     id,
     type,
     does,
     contains: contains || undefined,
+    input,
+    output,
     properties: { ...rest },
     bin,
   };

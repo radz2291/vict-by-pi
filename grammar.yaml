@@ -93,3 +93,19 @@ grammar:
     - name: logging
       phase: post
       description: Execution logging
+
+  contracts:
+    - name: error-signal
+      fields:
+        - name: pieceId
+          type: string
+          required: true
+        - name: error
+          type: string
+          required: true
+        - name: payload
+          type: object
+          required: true
+        - name: timestamp
+          type: string
+          required: true

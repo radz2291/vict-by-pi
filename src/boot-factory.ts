@@ -76,6 +76,7 @@ export function createAppFlowEntry(config: AppFlowEntryConfig): AppFlowEntry {
     types: parsedGrammar.types.map(t => t.name),
     validConnections: parsedGrammar.validConnections,
     effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
+    contracts: parsedGrammar.contracts,
   };
 
   // 3. Create handler registry
