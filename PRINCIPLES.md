@@ -178,39 +178,3 @@ Provides handler code at boot time via boot factory config.
 **17. Events flow upward. Data flows down, results flow up.**
 > Grammar emits events via `emitEvent()` → listeners. Runtime collects via `onGrammarEvent()`. Gateway exposes to consumers. No grammar ever knows who's listening or calls a consumer's methods.
 
-
-## The Known Gaps
-
-What we believe but haven't achieved yet.
-
-### 1. pi-service depends on app-flow for shared infrastructure
-
-**Should:** Shared grammar-level infrastructure (`DataLayer`, `parseBlueprint`) available without coupling to a specific grammar package.
-
-**Today:** `pi-service/src/grammar.ts` imports `DataLayer` from `@vict/app-flow`. `pi-service/src/boot-factory.ts` imports `parseBlueprint` from `@vict/app-flow`. This is one grammar reaching into another grammar's package.
-
-**Fix options:** Extract to shared `@vict/infra` package, or accept that the first grammar to implement infrastructure becomes the de facto shared package.
-
-### 2. Boot sequence is convention, not enforcement
-
-**Should:** Impossible to get the preBoot → load → boot order wrong.
-
-**Today:** Correct in `runtime.ts` and `multi-runtime.ts`. Nothing prevents a consumer from calling `engine.load()` before `preBoot()`, which would validate against empty grammar state and pass invalid blueprints.
-
-### 3. "What is a running app" has three interfaces
-
-**Should:** One canonical interface, extended per layer.
-
-**Today:** `RunnableApp` (engine) — `engine`, `inject`, `read`, `onEvent`. `AppInstance` (runtime) — adds `execute`, `inspect`, `check`, `onGrammarEvent`, `setFlow`. `Servable` (gateway) — `engine`, `execute`, `inspect`, `check`. Three overlapping interfaces across three packages.
-
-### 4. Cross-grammar events have no type safety
-
-**Should:** The runtime can type-check events from any grammar.
-
-**Today:** `onGrammarEvent()` in `AppInstance` uses `any`. Grammar event types are hardcoded per grammar (`GrammarEventType` in app-flow, `PiChatEventType` in pi-service). A consumer listening to both needs to import both and cast manually.
-
-### 5. Runtime lists @vict/app-flow as dependency but doesn't use it in code
-
-**Should:** Runtime has no grammar dependencies.
-
-**Today:** `@vict/app-flow` appears in `runtime/package.json` but is never imported by `runtime.ts` or `multi-runtime.ts`. Likely leftover from an earlier iteration.

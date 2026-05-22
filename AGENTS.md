@@ -38,7 +38,7 @@ The root principle: **the engine delivers, the grammar decides, the app declares
 ### Directory Map
 
 ```
-05/
+Vict/
 ├── engine/              ← @vict/engine — graph storage, traversal, contracts (STABLE)
 │   └── src/
 │       ├── types.ts     ← THE shared vocabulary. Start here.

@@ -2,3 +2,12 @@ node_modules/
 dist/
 .DS_Store
 *.js.map
+
+# Each package has its own git repo — don't track them as embedded repos
+app-flow/
+ara-studio/
+engine/
+gateway/
+layout/
+pi-service/
+runtime/
