@@ -1,7 +1,7 @@
+import { GraphEngine } from '../src/engine.js';
 import { describe, it, expect } from 'vitest';
 import { NodeSystem } from '../src/node.js';
 import { EdgeSystem } from '../src/edge.js';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import { Runtime } from '../src/runtime.js';
 import type { GrammarDefinition, EngineNode, ValidationResult, ProcessResult, RuntimeEvent } from '../src/types.js';
 
@@ -57,16 +57,16 @@ function makeRoutingGrammar(edgeSystem: EdgeSystem): GrammarDefinition {
 function setup() {
   const ns = new NodeSystem();
   const es = new EdgeSystem(ns);
-  const gs = new GrammarSlot();
-  const rt = new Runtime(ns, es, gs);
-  return { ns, es, gs, rt };
+  const engine = new GraphEngine();
+  const rt = new Runtime(ns, es, engine);
+  return { ns, es, engine, rt };
 }
 
 describe('Runtime', () => {
   it('injects data at a node and processes it', async () => {
-    const { ns, gs, rt } = setup();
+    const { ns, engine, rt } = setup();
     ns.create('n1', 'source');
-    gs.register(makePassthroughGrammar());
+    engine.registerGrammar(makePassthroughGrammar());
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -81,14 +81,14 @@ describe('Runtime', () => {
   });
 
   it('data flows through a chain of nodes', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('source', 'source');
     ns.create('transform', 'transform');
     ns.create('sink', 'sink');
     es.create('e1', 'source', 'transform');
     es.create('e2', 'transform', 'sink');
 
-    gs.register(makeRoutingGrammar(es));
+    engine.registerGrammar(makeRoutingGrammar(es));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -104,14 +104,14 @@ describe('Runtime', () => {
   });
 
   it('handles fan-out: one node to multiple targets', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('a', 'sink');
     ns.create('b', 'sink');
     es.create('e1', 'src', 'a');
     es.create('e2', 'src', 'b');
 
-    gs.register(makeRoutingGrammar(es));
+    engine.registerGrammar(makeRoutingGrammar(es));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -125,8 +125,8 @@ describe('Runtime', () => {
   });
 
   it('emits error when node not found', async () => {
-    const { gs, rt } = setup();
-    gs.register(makePassthroughGrammar());
+    const { engine, rt } = setup();
+    engine.registerGrammar(makePassthroughGrammar());
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -153,7 +153,7 @@ describe('Runtime', () => {
   });
 
   it('handles processing errors via grammar error handler', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('n1', 'source');
 
     const errorGrammar: GrammarDefinition = {
@@ -167,7 +167,7 @@ describe('Runtime', () => {
         return { action: 'skip' };
       },
     };
-    gs.register(errorGrammar);
+    engine.registerGrammar(errorGrammar);
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -180,9 +180,9 @@ describe('Runtime', () => {
   });
 
   it('unsubscribes event listener', async () => {
-    const { ns, gs, rt } = setup();
+    const { ns, engine, rt } = setup();
     ns.create('n1', 'source');
-    gs.register(makePassthroughGrammar());
+    engine.registerGrammar(makePassthroughGrammar());
 
     const events: RuntimeEvent[] = [];
     const unsub = rt.onEvent(e => events.push(e));
@@ -193,9 +193,9 @@ describe('Runtime', () => {
   });
 
   it('node with no outgoing edges emits flow-done', async () => {
-    const { ns, gs, rt } = setup();
+    const { ns, engine, rt } = setup();
     ns.create('leaf', 'sink');
-    gs.register(makePassthroughGrammar());
+    engine.registerGrammar(makePassthroughGrammar());
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));

@@ -1,3 +1,4 @@
+import { GraphEngine } from '../src/engine.js';
 // ============================================================
 // ERROR WIRES TEST — Error-signal routing in the engine
 // ============================================================
@@ -13,7 +14,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { NodeSystem } from '../src/node.js';
 import { EdgeSystem } from '../src/edge.js';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import { Runtime } from '../src/runtime.js';
 import type {
   GrammarDefinition,
@@ -27,9 +27,9 @@ import type {
 function setup() {
   const ns = new NodeSystem();
   const es = new EdgeSystem(ns);
-  const gs = new GrammarSlot();
-  const rt = new Runtime(ns, es, gs);
-  return { ns, es, gs, rt };
+  const engine = new GraphEngine();
+  const rt = new Runtime(ns, es, engine);
+  return { ns, es, engine, rt };
 }
 
 /** Grammar where 'failer' node throws, everything else passes through */
@@ -105,12 +105,12 @@ function makeParallelErrorGrammar(es: EdgeSystem, failNodes: string[] = []): Gra
 
 describe('Error wires — sequential delivery', () => {
   it('piece fails, error wire exists → error-signal delivered to error handler', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('handler', 'error-handler');
     es.create('e1', 'worker', 'handler', { error: true });
 
-    gs.register(makeErrorGrammar(es, ['worker']));
+    engine.registerGrammar(makeErrorGrammar(es, ['worker']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -137,14 +137,14 @@ describe('Error wires — sequential delivery', () => {
   });
 
   it('error handler processes error-signal as normal data', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('failer', 'failer');
     ns.create('rescue', 'transform');
     ns.create('final', 'sink');
     es.create('e1', 'failer', 'rescue', { error: true });
     es.create('e2', 'rescue', 'final');
 
-    gs.register(makeErrorGrammar(es, ['failer']));
+    engine.registerGrammar(makeErrorGrammar(es, ['failer']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -165,12 +165,12 @@ describe('Error wires — sequential delivery', () => {
   });
 
   it('piece fails, no error wire → flow stops, node-error emitted', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('next', 'sink');
     es.create('e1', 'worker', 'next'); // normal wire, no error wire
 
-    gs.register(makeErrorGrammar(es, ['worker']));
+    engine.registerGrammar(makeErrorGrammar(es, ['worker']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -188,12 +188,12 @@ describe('Error wires — sequential delivery', () => {
   });
 
   it('error-signal has correct shape', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('handler', 'error-handler');
     es.create('e1', 'worker', 'handler', { error: true });
 
-    gs.register(makeErrorGrammar(es, ['worker']));
+    engine.registerGrammar(makeErrorGrammar(es, ['worker']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -214,14 +214,14 @@ describe('Error wires — sequential delivery', () => {
   });
 
   it('both normal and error wires exist → normal wire skipped on failure, error wire fires', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('happy', 'sink');
     ns.create('sad', 'error-handler');
     es.create('e1', 'worker', 'happy');           // normal wire
     es.create('e2', 'worker', 'sad', { error: true }); // error wire
 
-    gs.register(makeErrorGrammar(es, ['worker']));
+    engine.registerGrammar(makeErrorGrammar(es, ['worker']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -236,7 +236,7 @@ describe('Error wires — sequential delivery', () => {
   });
 
   it('success path: no error → error wire does NOT fire', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('happy', 'sink');
     ns.create('sad', 'error-handler');
@@ -244,7 +244,7 @@ describe('Error wires — sequential delivery', () => {
     es.create('e2', 'worker', 'sad', { error: true });
 
     // No fail nodes — worker succeeds
-    gs.register(makeErrorGrammar(es, []));
+    engine.registerGrammar(makeErrorGrammar(es, []));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -266,7 +266,7 @@ describe('Error wires — sequential delivery', () => {
 
 describe('Error wires — parallel delivery', () => {
   it('one item fails → error wire receives that item\'s error, others succeed', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('a', 'sink');
     ns.create('b', 'failer');
@@ -279,7 +279,7 @@ describe('Error wires — parallel delivery', () => {
     // Error wire is on b — the piece that can fail
     es.create('e-err', 'b', 'err-handler', { error: true });
 
-    gs.register(makeParallelErrorGrammar(es, ['b']));
+    engine.registerGrammar(makeParallelErrorGrammar(es, ['b']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -308,7 +308,7 @@ describe('Error wires — gate timeout is NOT an error', () => {
   it('timeout fires → timeout branch, error wire does NOT fire', async () => {
     vi.useFakeTimers();
 
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('gate', 'source'); // using source as gate for test
     ns.create('target', 'sink');
     es.create('e1', 'gate', 'target');
@@ -335,7 +335,7 @@ describe('Error wires — gate timeout is NOT an error', () => {
       async processError() { return { action: 'stop' }; },
     };
 
-    gs.register(gateGrammar);
+    engine.registerGrammar(gateGrammar);
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -364,14 +364,14 @@ describe('Error wires — gate timeout is NOT an error', () => {
 
 describe('Error wires — multiple error handlers', () => {
   it('two error wires → both receive error-signal', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('worker', 'transform');
     ns.create('handler1', 'error-handler');
     ns.create('handler2', 'error-handler');
     es.create('e1', 'worker', 'handler1', { error: true });
     es.create('e2', 'worker', 'handler2', { error: true });
 
-    gs.register(makeErrorGrammar(es, ['worker']));
+    engine.registerGrammar(makeErrorGrammar(es, ['worker']));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -394,7 +394,7 @@ describe('Error wires — multiple error handlers', () => {
 
 describe('Error wires — collected mode receives error-signals', () => {
   it('partial failure in collected mode → merged output has errors', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('collector', 'sink');
     ns.create('target', 'sink');
     es.create('e1', 'collector', 'target');
@@ -416,7 +416,7 @@ describe('Error wires — collected mode receives error-signals', () => {
       async processError() { return { action: 'stop' }; },
     };
 
-    gs.register(collectedGrammar);
+    engine.registerGrammar(collectedGrammar);
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));

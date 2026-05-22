@@ -10,24 +10,24 @@ import type { BlueprintDefinition, LoadResult, ValidationError } from './types.j
 import { NodeSystem } from './node.js';
 import { EdgeSystem } from './edge.js';
 import { CompositionSystem } from './composition.js';
-import type { GrammarSlot } from './grammar-slot.js';
+import type { GraphEngine } from './engine.js';
 
 export class Loader {
   private nodeSystem: NodeSystem;
   private edgeSystem: EdgeSystem;
   private compositionSystem: CompositionSystem;
-  private grammarSlot: GrammarSlot;
+  private engine: GraphEngine;
 
   constructor(
     nodeSystem: NodeSystem,
     edgeSystem: EdgeSystem,
     compositionSystem: CompositionSystem,
-    grammarSlot: GrammarSlot
+    engine: GraphEngine
   ) {
     this.nodeSystem = nodeSystem;
     this.edgeSystem = edgeSystem;
     this.compositionSystem = compositionSystem;
-    this.grammarSlot = grammarSlot;
+    this.engine = engine;
   }
 
   /** Load a blueprint into the graph. Clears existing graph first. */
@@ -37,7 +37,6 @@ export class Loader {
 
   /** Validate a proposed blueprint without modifying the loaded graph */
   check(proposed: BlueprintDefinition): LoadResult {
-    // Build temporary systems — discarded after validation
     const tempNodes = new NodeSystem();
     const tempEdges = new EdgeSystem(tempNodes);
     const tempComposition = new CompositionSystem(tempNodes);
@@ -45,7 +44,6 @@ export class Loader {
     const allNodes = [...proposed.nodes];
     const allEdges = [...proposed.edges];
 
-    // Check for duplicate node IDs
     const seenIds = new Set<string>();
     for (const nodeDef of allNodes) {
       if (seenIds.has(nodeDef.id)) {
@@ -54,12 +52,10 @@ export class Loader {
       seenIds.add(nodeDef.id);
     }
 
-    // Create all nodes in temp
     for (const nodeDef of allNodes) {
       tempNodes.create(nodeDef.id, nodeDef.type, nodeDef.properties ?? {});
     }
 
-    // Wire up composition in temp
     for (const nodeDef of allNodes) {
       if (nodeDef.children && nodeDef.children.length > 0) {
         for (const childId of nodeDef.children) {
@@ -73,7 +69,6 @@ export class Loader {
       }
     }
 
-    // Create all edges in temp + validate each via grammar
     let edgeIndex = 0;
     for (const edgeDef of allEdges) {
       const edgeId = edgeDef.id ?? `__edge_${edgeIndex}__`;
@@ -93,24 +88,21 @@ export class Loader {
         return { success: false, errors: [{ message: `Edge creation failed (${edgeDef.from} → ${edgeDef.to}): ${msg}` }], nodeCount: 0, edgeCount: 0 };
       }
 
-      // Validate against grammar (same as load())
       const nodes = tempNodes.list();
-      const validation = this.grammarSlot.validateEdge(edge, nodes);
+      const validation = this.engine.validateEdge(edge, nodes);
       if (!validation.valid) {
         return { success: false, errors: validation.errors, nodeCount: 0, edgeCount: 0 };
       }
     }
 
-    // Validate full graph
     const allCreatedNodes = tempNodes.list();
     const allCreatedEdges = tempEdges.list();
-    const graphValidation = this.grammarSlot.validateGraph(allCreatedNodes, allCreatedEdges);
+    const graphValidation = this.engine.validateGraph(allCreatedNodes, allCreatedEdges);
 
     if (!graphValidation.valid) {
       return { success: false, errors: graphValidation.errors, nodeCount: 0, edgeCount: 0 };
     }
 
-    // Success — temp systems discarded
     return {
       success: true,
       errors: [],
@@ -121,11 +113,9 @@ export class Loader {
 
   /** Load a blueprint with optional modules. Merges before validation. */
   loadWithModules(root: BlueprintDefinition, modules: BlueprintDefinition[]): LoadResult {
-    // Clear the graph
     this.edgeSystem.clear();
     this.nodeSystem.clear();
 
-    // Merge nodes and edges from root + all modules
     const allNodes = [...root.nodes];
     const allEdges = [...root.edges];
 
@@ -134,7 +124,6 @@ export class Loader {
       allEdges.push(...mod.edges);
     }
 
-    // Check for duplicate node IDs
     const seenIds = new Set<string>();
     for (const nodeDef of allNodes) {
       if (seenIds.has(nodeDef.id)) {
@@ -143,12 +132,10 @@ export class Loader {
       seenIds.add(nodeDef.id);
     }
 
-    // Create all nodes (top-level first)
     for (const nodeDef of allNodes) {
       this.nodeSystem.create(nodeDef.id, nodeDef.type, nodeDef.properties ?? {});
     }
 
-    // Wire up composition (children)
     for (const nodeDef of allNodes) {
       if (nodeDef.children && nodeDef.children.length > 0) {
         for (const childId of nodeDef.children) {
@@ -162,13 +149,11 @@ export class Loader {
       }
     }
 
-    // Create all edges — validate each one via grammar
     let edgeIndex = 0;
     for (const edgeDef of allEdges) {
       const edgeId = edgeDef.id ?? `__edge_${edgeIndex}__`;
       edgeIndex++;
 
-      // Create the edge (validates node existence)
       let edge;
       try {
         edge = this.edgeSystem.create(
@@ -183,20 +168,17 @@ export class Loader {
         return this.fail(`Edge creation failed (${edgeDef.from} → ${edgeDef.to}): ${msg}`);
       }
 
-      // Validate against grammar
       const nodes = this.nodeSystem.list();
-      const validation = this.grammarSlot.validateEdge(edge, nodes);
+      const validation = this.engine.validateEdge(edge, nodes);
       if (!validation.valid) {
         return this.failFromValidation(validation.errors);
       }
     }
 
-    // Validate the full graph
     const allCreatedNodes = this.nodeSystem.list();
     const allCreatedEdges = this.edgeSystem.list();
-    const graphValidation = this.grammarSlot.validateGraph(allCreatedNodes, allCreatedEdges);
+    const graphValidation = this.engine.validateGraph(allCreatedNodes, allCreatedEdges);
     if (!graphValidation.valid) {
-      // Clear the graph — invalid blueprints don't stay loaded
       this.edgeSystem.clear();
       this.nodeSystem.clear();
       return this.failFromValidation(graphValidation.errors);
@@ -209,8 +191,6 @@ export class Loader {
       edgeCount: allCreatedEdges.length,
     };
   }
-
-  // ── Internal ──
 
   private fail(message: string): LoadResult {
     this.edgeSystem.clear();

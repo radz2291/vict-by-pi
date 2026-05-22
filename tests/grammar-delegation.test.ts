@@ -1,5 +1,5 @@
+import { GraphEngine } from '../src/engine.js';
 import { describe, it, expect } from 'vitest';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import type { GrammarDefinition, EngineNode, EngineEdge, ValidationResult, ProcessResult } from '../src/types.js';
 
 // A simple test grammar
@@ -41,41 +41,41 @@ function makeTestGrammar(): GrammarDefinition {
   };
 }
 
-describe('GrammarSlot', () => {
+describe('Grammar Delegation (engine)', () => {
   it('registers and retrieves a grammar', () => {
-    const slot = new GrammarSlot();
+    const engine = new GraphEngine();
     const grammar = makeTestGrammar();
-    slot.register(grammar);
-    expect(slot.getGrammar()).toBe(grammar);
+    engine.registerGrammar(grammar);
+    expect(engine.getGrammar()).toBe(grammar);
   });
 
   it('registering replaces previous grammar', () => {
-    const slot = new GrammarSlot();
+    const engine = new GraphEngine();
     const g1 = makeTestGrammar();
     const g2: GrammarDefinition = { ...makeTestGrammar(), id: 'grammar-2' };
-    slot.register(g1);
-    slot.register(g2);
-    expect(slot.getGrammar()!.id).toBe('grammar-2');
+    engine.registerGrammar(g1);
+    engine.registerGrammar(g2);
+    expect(engine.getGrammar()!.id).toBe('grammar-2');
   });
 
   it('isActive checks if grammar is registered', () => {
-    const slot = new GrammarSlot();
-    expect(slot.isActive()).toBe(false);
-    slot.register(makeTestGrammar());
-    expect(slot.isActive()).toBe(true);
+    const engine = new GraphEngine();
+    expect(engine.isGrammarActive()).toBe(false);
+    engine.registerGrammar(makeTestGrammar());
+    expect(engine.isGrammarActive()).toBe(true);
   });
 
   it('unregister removes grammar', () => {
-    const slot = new GrammarSlot();
-    slot.register(makeTestGrammar());
-    slot.unregister();
-    expect(slot.isActive()).toBe(false);
-    expect(slot.getGrammar()).toBeUndefined();
+    const engine = new GraphEngine();
+    engine.registerGrammar(makeTestGrammar());
+    engine.unregisterGrammar();
+    expect(engine.isGrammarActive()).toBe(false);
+    expect(engine.getGrammar()).toBeUndefined();
   });
 
   it('validateEdge delegates to grammar', () => {
-    const slot = new GrammarSlot();
-    slot.register(makeTestGrammar());
+    const engine = new GraphEngine();
+    engine.registerGrammar(makeTestGrammar());
 
     const nodes: EngineNode[] = [
       { id: 's', type: 'source', properties: {}, children: [], parent: null },
@@ -83,12 +83,12 @@ describe('GrammarSlot', () => {
     ];
     const edge: EngineEdge = { id: 'e1', from: 's', to: 't', properties: {}, scope: null };
 
-    expect(slot.validateEdge(edge, nodes).valid).toBe(true);
+    expect(engine.validateEdge(edge, nodes).valid).toBe(true);
   });
 
   it('validateEdge rejects invalid connection', () => {
-    const slot = new GrammarSlot();
-    slot.register(makeTestGrammar());
+    const engine = new GraphEngine();
+    engine.registerGrammar(makeTestGrammar());
 
     const nodes: EngineNode[] = [
       { id: 's', type: 'sink', properties: {}, children: [], parent: null },
@@ -96,18 +96,18 @@ describe('GrammarSlot', () => {
     ];
     const edge: EngineEdge = { id: 'e1', from: 's', to: 't', properties: {}, scope: null };
 
-    expect(slot.validateEdge(edge, nodes).valid).toBe(false);
+    expect(engine.validateEdge(edge, nodes).valid).toBe(false);
   });
 
   it('validateEdge passes when no grammar registered', () => {
-    const slot = new GrammarSlot();
+    const engine = new GraphEngine();
     const edge: EngineEdge = { id: 'e1', from: 'a', to: 'b', properties: {}, scope: null };
-    expect(slot.validateEdge(edge, []).valid).toBe(true);
+    expect(engine.validateEdge(edge, []).valid).toBe(true);
   });
 
   it('processNode delegates to grammar', async () => {
-    const slot = new GrammarSlot();
-    slot.register(makeTestGrammar());
+    const engine = new GraphEngine();
+    engine.registerGrammar(makeTestGrammar());
 
     const node: EngineNode = {
       id: 't1', type: 'transform',
@@ -115,28 +115,28 @@ describe('GrammarSlot', () => {
       children: [], parent: null,
     };
 
-    const result = await slot.processNode(node, 5);
+    const result = await engine.processNode(node, 5);
     expect(result.result).toBe(10);
   });
 
   it('processNode throws when no grammar registered', async () => {
-    const slot = new GrammarSlot();
+    const engine = new GraphEngine();
     const node: EngineNode = { id: 'n', type: 'x', properties: {}, children: [], parent: null };
-    await expect(slot.processNode(node, {})).rejects.toThrow('No grammar registered');
+    await expect(engine.processNode(node, {})).rejects.toThrow('No grammar registered');
   });
 
   it('processError delegates to grammar', async () => {
-    const slot = new GrammarSlot();
-    slot.register(makeTestGrammar());
+    const engine = new GraphEngine();
+    engine.registerGrammar(makeTestGrammar());
     const node: EngineNode = { id: 'n', type: 'x', properties: {}, children: [], parent: null };
-    const result = await slot.processError(node, new Error('fail'));
+    const result = await engine.processError(node, new Error('fail'));
     expect(result.action).toBe('stop');
   });
 
   it('processError returns stop when no grammar registered', async () => {
-    const slot = new GrammarSlot();
+    const engine = new GraphEngine();
     const node: EngineNode = { id: 'n', type: 'x', properties: {}, children: [], parent: null };
-    const result = await slot.processError(node, new Error('fail'));
+    const result = await engine.processError(node, new Error('fail'));
     expect(result.action).toBe('stop');
   });
 });

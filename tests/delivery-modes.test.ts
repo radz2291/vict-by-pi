@@ -1,3 +1,4 @@
+import { GraphEngine } from '../src/engine.js';
 // ============================================================
 // DELIVERY MODES TEST — Sequential, Parallel, Suspended, Collected
 // ============================================================
@@ -5,7 +6,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { NodeSystem } from '../src/node.js';
 import { EdgeSystem } from '../src/edge.js';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import { Runtime } from '../src/runtime.js';
 import type {
   GrammarDefinition,
@@ -19,9 +19,9 @@ import type {
 function setup() {
   const ns = new NodeSystem();
   const es = new EdgeSystem(ns);
-  const gs = new GrammarSlot();
-  const rt = new Runtime(ns, es, gs);
-  return { ns, es, gs, rt };
+  const engine = new GraphEngine();
+  const rt = new Runtime(ns, es, engine);
+  return { ns, es, engine, rt };
 }
 
 function makeCollectorGrammar(es: EdgeSystem, opts: {
@@ -95,7 +95,7 @@ function makeCollectorGrammar(es: EdgeSystem, opts: {
 
 describe('Sequential delivery (default)', () => {
   it('delivers 3 targets one at a time', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('a', 'sink');
     ns.create('b', 'sink');
@@ -104,7 +104,7 @@ describe('Sequential delivery (default)', () => {
     es.create('e2', 'src', 'b');
     es.create('e3', 'src', 'c');
 
-    gs.register(makeCollectorGrammar(es));
+    engine.registerGrammar(makeCollectorGrammar(es));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -121,14 +121,14 @@ describe('Sequential delivery (default)', () => {
   });
 
   it('preserves order: source → transform → sink chain', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('mid', 'transform');
     ns.create('end', 'sink');
     es.create('e1', 'src', 'mid');
     es.create('e2', 'mid', 'end');
 
-    gs.register(makeCollectorGrammar(es));
+    engine.registerGrammar(makeCollectorGrammar(es));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -147,7 +147,7 @@ describe('Sequential delivery (default)', () => {
 
 describe('Parallel delivery', () => {
   it('fires 3 targets simultaneously', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('a', 'sink');
     ns.create('b', 'sink');
@@ -156,7 +156,7 @@ describe('Parallel delivery', () => {
     es.create('e2', 'src', 'b');
     es.create('e3', 'src', 'c');
 
-    gs.register(makeCollectorGrammar(es, { deliverMode: 'parallel' }));
+    engine.registerGrammar(makeCollectorGrammar(es, { deliverMode: 'parallel' }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -173,7 +173,7 @@ describe('Parallel delivery', () => {
   });
 
   it('one fails → other 2 succeed independently', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('src', 'source');
     ns.create('a', 'sink');
     ns.create('b', 'sink');
@@ -205,7 +205,7 @@ describe('Parallel delivery', () => {
       async processError() { return { action: 'stop' }; },
     };
 
-    gs.register(failGrammar);
+    engine.registerGrammar(failGrammar);
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -229,12 +229,12 @@ describe('Parallel delivery', () => {
 
 describe('Suspended delivery', () => {
   it('pauses on inject → external resume fires targets', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('gate', 'gate-node');
     ns.create('target', 'sink');
     es.create('e1', 'gate', 'target');
 
-    gs.register(makeCollectorGrammar(es, { gateId: 'gate' }));
+    engine.registerGrammar(makeCollectorGrammar(es, { gateId: 'gate' }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -257,12 +257,12 @@ describe('Suspended delivery', () => {
   it('timeout fires → timeout branch fires with __timedOut', async () => {
     vi.useFakeTimers();
 
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('gate', 'gate-node');
     ns.create('target', 'sink');
     es.create('e1', 'gate', 'target');
 
-    gs.register(makeCollectorGrammar(es, { gateId: 'gate', timeout: 5 }));
+    engine.registerGrammar(makeCollectorGrammar(es, { gateId: 'gate', timeout: 5 }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -289,12 +289,12 @@ describe('Suspended delivery', () => {
   it('resume clears timeout timer', async () => {
     vi.useFakeTimers();
 
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('gate', 'gate-node');
     ns.create('target', 'sink');
     es.create('e1', 'gate', 'target');
 
-    gs.register(makeCollectorGrammar(es, { gateId: 'gate', timeout: 5 }));
+    engine.registerGrammar(makeCollectorGrammar(es, { gateId: 'gate', timeout: 5 }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -318,10 +318,10 @@ describe('Suspended delivery', () => {
   });
 
   it('resume non-existent gate → does nothing', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('gate', 'gate-node');
 
-    gs.register(makeCollectorGrammar(es));
+    engine.registerGrammar(makeCollectorGrammar(es));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -338,12 +338,12 @@ describe('Suspended delivery', () => {
 
 describe('Collected delivery', () => {
   it('3 signals arrive → collected → merged result delivered', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('collector', 'collector');
     ns.create('target', 'sink');
     es.create('e1', 'collector', 'target');
 
-    gs.register(makeCollectorGrammar(es, { expectCount: 3 }));
+    engine.registerGrammar(makeCollectorGrammar(es, { expectCount: 3 }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -368,12 +368,12 @@ describe('Collected delivery', () => {
   });
 
   it('2 signals → not enough → target NOT fired', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('collector', 'collector');
     ns.create('target', 'sink');
     es.create('e1', 'collector', 'target');
 
-    gs.register(makeCollectorGrammar(es, { expectCount: 3 }));
+    engine.registerGrammar(makeCollectorGrammar(es, { expectCount: 3 }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -387,12 +387,12 @@ describe('Collected delivery', () => {
   });
 
   it('error signals go into errors array, not results', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('collector', 'collector');
     ns.create('target', 'sink');
     es.create('e1', 'collector', 'target');
 
-    gs.register(makeCollectorGrammar(es, { expectCount: 3 }));
+    engine.registerGrammar(makeCollectorGrammar(es, { expectCount: 3 }));
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -417,10 +417,10 @@ describe('Collected delivery', () => {
 
 describe('running state', () => {
   it('isRunning returns true during processing, false after', async () => {
-    const { ns, es, gs, rt } = setup();
+    const { ns, es, engine, rt } = setup();
     ns.create('n1', 'source');
 
-    gs.register(makeCollectorGrammar(es));
+    engine.registerGrammar(makeCollectorGrammar(es));
 
     expect(rt.isRunning()).toBe(false);
 

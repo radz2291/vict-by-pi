@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { GraphEngine } from '../src/engine.js';
 import { NodeSystem } from '../src/node.js';
 import { EdgeSystem } from '../src/edge.js';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import { Runtime } from '../src/runtime.js';
 import { Loader } from '../src/loader.js';
 import { CompositionSystem } from '../src/composition.js';
@@ -63,8 +62,8 @@ describe('getEventLog()', () => {
   it('returns empty log after construction', () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     expect(rt.getEventLog()).toEqual([]);
   });
@@ -72,11 +71,11 @@ describe('getEventLog()', () => {
   it('records node-processed events after inject', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('n1', 42);
 
@@ -88,10 +87,10 @@ describe('getEventLog()', () => {
   it('records node-error events', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('ghost', {});
 
@@ -102,11 +101,11 @@ describe('getEventLog()', () => {
   it('records flow-done events', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('leaf', 'sink');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('leaf', 'end');
 
@@ -117,11 +116,11 @@ describe('getEventLog()', () => {
   it('records events in chronological order with timestamps', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('n1', 1);
     await rt.inject('n1', 2);
@@ -136,11 +135,11 @@ describe('getEventLog()', () => {
   it('caps at 500 events, discarding oldest', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     // Inject 510 times — each inject generates at least 1 event
     for (let i = 0; i < 510; i++) {
@@ -154,11 +153,11 @@ describe('getEventLog()', () => {
   it('returns a copy, not a reference', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('n1', 1);
 
@@ -175,11 +174,11 @@ describe('clearEventLog()', () => {
   it('clears the log', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     await rt.inject('n1', 1);
     expect(rt.getEventLog().length).toBeGreaterThan(0);
@@ -191,11 +190,11 @@ describe('clearEventLog()', () => {
   it('does not affect onEvent listeners — events still broadcast after clear', async () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
-    const gs = new GrammarSlot();
-    const rt = new Runtime(ns, es, gs);
+    const engine = new GraphEngine();
+    const rt = new Runtime(ns, es, engine);
 
     ns.create('n1', 'source');
-    gs.register(makeTestGrammar());
+    engine.registerGrammar(makeTestGrammar());
 
     const events: RuntimeEvent[] = [];
     rt.onEvent(e => events.push(e));
@@ -242,14 +241,14 @@ describe('check()', () => {
     const ns = new NodeSystem();
     const es = new EdgeSystem(ns);
     const cs = new CompositionSystem(ns);
-    const gs = new GrammarSlot();
-    const loader = new Loader(ns, es, cs, gs);
-    return { ns, es, cs, gs, loader };
+    const engine = new GraphEngine();
+    const loader = new Loader(ns, es, cs, engine);
+    return { ns, es, cs, engine, loader };
   }
 
   it('returns success for a valid blueprint', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const result = loader.check({
       grammar: 'strict',
@@ -270,8 +269,8 @@ describe('check()', () => {
   });
 
   it('returns failure for invalid connections', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const result = loader.check({
       grammar: 'strict',
@@ -287,8 +286,8 @@ describe('check()', () => {
   });
 
   it('returns failure for duplicate node IDs', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const result = loader.check({
       grammar: 'strict',
@@ -304,8 +303,8 @@ describe('check()', () => {
   });
 
   it('returns failure for non-existent edge targets', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const result = loader.check({
       grammar: 'strict',
@@ -318,8 +317,8 @@ describe('check()', () => {
   });
 
   it('does not modify the loaded graph — nodeCount unchanged before and after', () => {
-    const { loader, ns, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, ns, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     // Load a real blueprint
     loader.load({
@@ -351,8 +350,8 @@ describe('check()', () => {
   });
 
   it('accepts same blueprints as load()', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const blueprint = {
       grammar: 'strict',
@@ -376,8 +375,8 @@ describe('check()', () => {
   });
 
   it('rejects same blueprints as load()', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const blueprint = {
       grammar: 'strict',

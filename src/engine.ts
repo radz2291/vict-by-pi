@@ -15,7 +15,6 @@
 import { NodeSystem } from './node.js';
 import { EdgeSystem } from './edge.js';
 import { CompositionSystem } from './composition.js';
-import { GrammarSlot } from './grammar-slot.js';
 import { Loader } from './loader.js';
 import { Runtime } from './runtime.js';
 import { EditorSystem } from './editor.js';
@@ -41,16 +40,21 @@ import type {
   ProposedNode,
   ProposedEdge,
   ValidationError,
+  ValidationResult,
+  ProcessResult,
+  ErrorResult,
 } from './types.js';
 
 export class GraphEngine {
   private nodes: NodeSystem;
   private edges: EdgeSystem;
   private composition: CompositionSystem;
-  private grammarSlot: GrammarSlot;
   private loader: Loader;
   private runtime: Runtime;
   private editorSystem: EditorSystem;
+
+  // Grammar registration (replaces GrammarSlot)
+  private grammar: GrammarDefinition | null = null;
 
   // Separate plugs — can be set independently of GrammarDefinition
   private validatorPlug: Validator | null = null;
@@ -61,17 +65,16 @@ export class GraphEngine {
     this.nodes = new NodeSystem();
     this.edges = new EdgeSystem(this.nodes);
     this.composition = new CompositionSystem(this.nodes);
-    this.grammarSlot = new GrammarSlot();
     this.editorSystem = new EditorSystem(this.nodes, this.edges);
-    this.loader = new Loader(this.nodes, this.edges, this.composition, this.grammarSlot);
-    this.runtime = new Runtime(this.nodes, this.edges, this.grammarSlot);
+    this.loader = new Loader(this.nodes, this.edges, this.composition, this);
+    this.runtime = new Runtime(this.nodes, this.edges, this);
   }
 
   // ── Grammar (legacy combined registration) ────────────────
 
   /** Register a grammar. Fills all three plugs. Replaces any previous grammar. */
   registerGrammar(grammar: GrammarDefinition): void {
-    this.grammarSlot.register(grammar);
+    this.grammar = grammar;
     // Also fill the separate plugs from the grammar
     this.validatorPlug = grammar;
     this.processorPlug = grammar;
@@ -79,7 +82,17 @@ export class GraphEngine {
 
   /** Get the currently active grammar */
   getGrammar(): GrammarDefinition | undefined {
-    return this.grammarSlot.getGrammar();
+    return this.grammar ?? undefined;
+  }
+
+  /** Check if a grammar is registered */
+  isGrammarActive(): boolean {
+    return this.grammar !== null;
+  }
+
+  /** Unregister the active grammar */
+  unregisterGrammar(): void {
+    this.grammar = null;
   }
 
   // ── Separate Plugs ────────────────────────────────────────
@@ -97,6 +110,40 @@ export class GraphEngine {
   /** Set the editor plug. Called by runtime during boot. */
   setEditor(editor: Editor): void {
     this.editorPlug = editor;
+  }
+
+  // ── Grammar Delegation (was GrammarSlot) ─────────────────
+
+  /** Validate an edge using the grammar's rules */
+  validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
+    if (!this.grammar) {
+      return { valid: true, errors: [] };
+    }
+    return this.grammar.validateEdge(edge, nodes);
+  }
+
+  /** Validate the full graph using the grammar's rules */
+  validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult {
+    if (!this.grammar) {
+      return { valid: true, errors: [] };
+    }
+    return this.grammar.validateGraph(nodes, edges);
+  }
+
+  /** Process a node using the grammar's processor */
+  async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
+    if (!this.grammar) {
+      throw new Error(`No grammar registered — cannot process node: ${node.id}`);
+    }
+    return this.grammar.processNode(node, payload);
+  }
+
+  /** Handle an error using the grammar's error handler */
+  async processError(node: EngineNode, error: any): Promise<ErrorResult> {
+    if (!this.grammar) {
+      return { action: 'stop' };
+    }
+    return this.grammar.processError(node, error);
   }
 
   // ── Loading ───────────────────────────────────────────────
@@ -177,12 +224,10 @@ export class GraphEngine {
     }
 
     // Apply — clean up composition + delete node
-    // Remove from parent's children list
     const node = this.nodes.read(id);
     if (node?.parent) {
       this.composition.removeChild(node.parent, id);
     }
-    // Remove any children that point to this node as parent
     for (const childId of (node?.children ?? [])) {
       const child = this.nodes.read(childId);
       if (child) child.parent = null;
@@ -253,15 +298,12 @@ export class GraphEngine {
 
     // ── Phase 1: Validate EVERYTHING first ────────────────
 
-    // Track "virtually added" nodes for cross-reference in batch
     const virtualNodes = new Set<string>(this.nodes.list().map(n => n.id));
-    // Track "virtually removed" edges so node removal validation can account for them
     const virtualRemovedEdges = new Set<string>();
 
     // Validate additions
     for (const item of batch.add) {
       if ('type' in item && item.type) {
-        // Node addition
         const nodeDef = item as NodeDefinition;
         const proposed: ProposedNode = {
           id: nodeDef.id,
@@ -281,10 +323,8 @@ export class GraphEngine {
           }
         }
 
-        // Track for batch cross-reference
         virtualNodes.add(nodeDef.id);
       } else {
-        // Edge addition
         const edgeDef = item as EdgeDefinition;
         const proposed: ProposedEdge = {
           id: edgeDef.id,
@@ -294,7 +334,6 @@ export class GraphEngine {
           scope: edgeDef.scope ?? null,
         };
 
-        // Check nodes exist (in real graph or virtually added in this batch)
         if (!virtualNodes.has(edgeDef.from)) {
           allErrors.push({ message: `Edge source node not found: ${edgeDef.from}` });
         }
@@ -302,15 +341,12 @@ export class GraphEngine {
           allErrors.push({ message: `Edge target node not found: ${edgeDef.to}` });
         }
 
-        // Skip cycle detection if nodes don't exist
         const nodesExist = virtualNodes.has(edgeDef.from) && virtualNodes.has(edgeDef.to);
         if (nodesExist) {
-          // Only check cycle if both nodes exist in the REAL graph (not just virtual)
           const fromReal = !!this.nodes.read(edgeDef.from);
           const toReal = !!this.nodes.read(edgeDef.to);
           if (fromReal && toReal) {
             const result = this.editorSystem.validateEdgeAddition(proposed, this.nodes.list());
-            // Filter out "source not found" / "target not found" errors (we already checked)
             const filtered = result.errors.filter(
               e => !e.message.includes('source node not found') && !e.message.includes('target node not found')
             );
@@ -332,7 +368,6 @@ export class GraphEngine {
     // Validate removals
     for (const item of batch.remove) {
       if (item.type === 'node') {
-        // Account for edges being removed in the same batch
         const affectedEdges = [
           ...this.edges.getOutgoing(item.id),
           ...this.edges.getIncoming(item.id),
@@ -357,7 +392,6 @@ export class GraphEngine {
       }
     }
 
-    // If anything failed, nothing applies
     if (allErrors.length > 0) {
       return {
         applied: false,
@@ -373,7 +407,6 @@ export class GraphEngine {
 
     // ── Phase 2: Apply all mutations ──────────────────────
 
-    // Apply removals first (edges before nodes)
     for (const item of batch.remove) {
       if (item.type === 'edge') {
         this.edges.delete(item.id);
@@ -382,7 +415,6 @@ export class GraphEngine {
     }
     for (const item of batch.remove) {
       if (item.type === 'node') {
-        // Clean up composition references
         const rmNode = this.nodes.read(item.id);
         if (rmNode?.parent) {
           this.composition.removeChild(rmNode.parent, item.id);
@@ -396,7 +428,6 @@ export class GraphEngine {
       }
     }
 
-    // Apply additions (nodes before edges)
     for (const item of batch.add) {
       if ('type' in item && item.type) {
         const nodeDef = item as NodeDefinition;
@@ -438,10 +469,6 @@ export class GraphEngine {
 
   // ── Piece Isolation Testing ───────────────────────────────
 
-  /**
-   * Test a piece in isolation. No graph traversal. No state mutation.
-   * No events emitted. Pure evaluation.
-   */
   async test(nodeId: string, payload: any): Promise<TestResult> {
     const start = performance.now();
 
@@ -458,8 +485,7 @@ export class GraphEngine {
       };
     }
 
-    // Get the processor — either from the plug or from grammar slot
-    const processor = this.processorPlug ?? this.grammarSlot.getGrammar();
+    const processor = this.processorPlug ?? this.grammar;
     if (!processor) {
       return {
         pieceId: nodeId,
@@ -475,7 +501,6 @@ export class GraphEngine {
     try {
       const result = await processor.processNode(node, payload);
 
-      // Check if there's contract validation available
       const contractResult = this.validateTestContract(node, result.result);
 
       return {
@@ -501,63 +526,52 @@ export class GraphEngine {
 
   // ── Query ─────────────────────────────────────────────────
 
-  /** Get a node by ID */
   getNode(id: string): EngineNode | undefined {
     return this.nodes.read(id);
   }
 
-  /** Get an edge by ID */
   getEdge(id: string): EngineEdge | undefined {
     return this.edges.read(id);
   }
 
-  /** Get all nodes, optionally filtered by type */
   getAllNodes(filter?: { type?: string }): EngineNode[] {
     return this.nodes.list(filter);
   }
 
-  /** Get all edges, optionally filtered */
   getAllEdges(filter?: { from?: string; to?: string; scope?: string | null }): EngineEdge[] {
     return this.edges.list(filter);
   }
 
-  /** Get all edges leaving a node */
   getOutgoing(nodeId: string): EngineEdge[] {
     return this.edges.getOutgoing(nodeId);
   }
 
-  /** Get all edges arriving at a node */
   getIncoming(nodeId: string): EngineEdge[] {
     return this.edges.getIncoming(nodeId);
   }
 
-  /** Get direct children of a node */
   getChildren(nodeId: string): EngineNode[] {
     return this.composition.getChildren(nodeId);
   }
 
-  /** Get the parent of a node */
   getParent(nodeId: string): EngineNode | null {
     return this.composition.getParent(nodeId);
   }
 
-  /** Get all descendants of a node (recursive) */
   flatten(nodeId: string): EngineNode[] {
     return this.composition.flatten(nodeId);
   }
 
   // ── Events ────────────────────────────────────────────────
 
-  /** Listen to runtime events */
   onEvent(listener: RuntimeEventListener): () => void {
     return this.runtime.onEvent(listener);
   }
 
   // ── Agent Queryability ────────────────────────────────────
 
-  /** Describe the registered grammar */
   describe(): GrammarSchema {
-    const grammar = this.grammarSlot.getGrammar();
+    const grammar = this.grammar;
     if (!grammar) {
       return { id: 'none', types: [], validConnections: [] };
     }
@@ -568,48 +582,36 @@ export class GraphEngine {
     };
   }
 
-  /** Get the recorded event log */
   getEventLog(): LoggedEvent[] {
     return this.runtime.getEventLog();
   }
 
-  /** Clear the event log */
   clearEventLog(): void {
     this.runtime.clearEventLog();
   }
 
-  /** Validate a proposed blueprint without loading it */
   check(proposed: BlueprintDefinition): LoadResult {
     return this.loader.check(proposed);
   }
 
   // ── Debug ─────────────────────────────────────────────────
 
-  /** Total node count */
   get nodeCount(): number {
     return this.nodes.size;
   }
 
-  /** Total edge count */
   get edgeCount(): number {
     return this.edges.size;
   }
 
   // ── Internal ──────────────────────────────────────────────
 
-  /**
-   * Validate test output against a declared contract (if any).
-   * Basic structural check — language modules do deeper enforcement.
-   */
   private validateTestContract(node: EngineNode, output: any): { valid: boolean; errors?: string[] } {
-    // If the node has no output contract declared, skip validation
     const outputName = node.properties?.output as string | undefined;
     if (!outputName) {
       return { valid: true };
     }
 
-    // If we have a validator plug with contract resolution, we could check
-    // For now, basic presence check
     if (output === undefined || output === null) {
       return { valid: false, errors: [`Output is null/undefined but piece declares output contract "${outputName}"`] };
     }

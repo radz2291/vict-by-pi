@@ -1,8 +1,8 @@
+import { GraphEngine } from '../src/engine.js';
 import { describe, it, expect } from 'vitest';
 import { NodeSystem } from '../src/node.js';
 import { EdgeSystem } from '../src/edge.js';
 import { CompositionSystem } from '../src/composition.js';
-import { GrammarSlot } from '../src/grammar-slot.js';
 import { Loader } from '../src/loader.js';
 import type { GrammarDefinition, EngineNode, EngineEdge, ValidationResult } from '../src/types.js';
 
@@ -52,9 +52,9 @@ function makeSystems() {
   const ns = new NodeSystem();
   const es = new EdgeSystem(ns);
   const cs = new CompositionSystem(ns);
-  const gs = new GrammarSlot();
-  const loader = new Loader(ns, es, cs, gs);
-  return { ns, es, cs, gs, loader };
+  const engine = new GraphEngine();
+  const loader = new Loader(ns, es, cs, engine);
+  return { ns, es, cs, engine, loader };
 }
 
 describe('Loader', () => {
@@ -105,8 +105,8 @@ describe('Loader', () => {
   });
 
   it('validates edges against grammar', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     const result = loader.load({
       grammar: 'strict',
@@ -122,8 +122,8 @@ describe('Loader', () => {
   });
 
   it('validates full graph against grammar', () => {
-    const { loader, gs } = makeSystems();
-    gs.register(makeStrictGrammar());
+    const { loader, engine } = makeSystems();
+    engine.registerGrammar(makeStrictGrammar());
 
     // No source node — graph validation fails
     const result = loader.load({

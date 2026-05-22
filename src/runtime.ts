@@ -17,7 +17,7 @@
 import type { EngineNode, RuntimeEvent, RuntimeEventListener, LoggedEvent } from './types.js';
 import type { NodeSystem } from './node.js';
 import type { EdgeSystem } from './edge.js';
-import type { GrammarSlot } from './grammar-slot.js';
+import type { GraphEngine } from './engine.js';
 
 const MAX_EVENT_LOG = 500;
 
@@ -41,7 +41,7 @@ interface Collector {
 export class Runtime {
   private nodeSystem: NodeSystem;
   private edgeSystem: EdgeSystem;
-  private grammarSlot: GrammarSlot;
+  private engine: GraphEngine;
   private listeners: RuntimeEventListener[] = [];
   private eventLog: LoggedEvent[] = [];
   private bootTime: number;
@@ -56,11 +56,11 @@ export class Runtime {
   constructor(
     nodeSystem: NodeSystem,
     edgeSystem: EdgeSystem,
-    grammarSlot: GrammarSlot
+    engine: GraphEngine
   ) {
     this.nodeSystem = nodeSystem;
     this.edgeSystem = edgeSystem;
-    this.grammarSlot = grammarSlot;
+    this.engine = engine;
     this.bootTime = Date.now();
   }
 
@@ -89,7 +89,7 @@ export class Runtime {
       return;
     }
 
-    if (!this.grammarSlot.isActive()) {
+    if (!this.engine.isGrammarActive()) {
       this.emit({ type: 'node-error', nodeId, error: 'No grammar registered' });
       return;
     }
@@ -99,28 +99,23 @@ export class Runtime {
 
   /**
    * Resume a suspended gate by injecting data into it.
-   * If the gate doesn't exist or isn't suspended, does nothing.
    */
   async resume(gateId: string, payload: any): Promise<void> {
     const suspension = this.suspensions.get(gateId);
     if (!suspension) return;
 
-    // Clear timeout timer if present
     if (suspension.timer) {
       clearTimeout(suspension.timer);
     }
 
-    // Remove suspension
     this.suspensions.delete(gateId);
 
-    // Emit resumed event
     this.emit({
       type: 'node-processed',
       nodeId: gateId,
       payload,
     });
 
-    // Deliver to targets
     await this.deliverTargets(suspension.targets);
   }
 
@@ -138,7 +133,6 @@ export class Runtime {
     collector.collected.push({ edgeId, payload });
 
     if (collector.collected.length >= collector.expected) {
-      // Build merged result
       const results: any[] = [];
       const errors: any[] = [];
 
@@ -158,14 +152,11 @@ export class Runtime {
         errorCount: errors.length,
       };
 
-      // Clear collector
       this.collectors.delete(nodeId);
 
-      // Find the node and process it with the merged result
       const node = this.nodeSystem.read(nodeId);
       if (!node) return;
 
-      // The node processes the merged result and produces its own targets
       await this.processNode(node, merged);
     }
   }
@@ -186,17 +177,14 @@ export class Runtime {
     this.activeCount++;
 
     try {
-      // Let the grammar process this node
-      const result = await this.grammarSlot.processNode(node, payload);
+      const result = await this.engine.processNode(node, payload);
 
-      // Emit processed event
       this.emit({
         type: 'node-processed',
         nodeId: node.id,
         payload: result.result,
       });
 
-      // Dispatch by delivery mode
       const mode = result.deliveryMode ?? 'sequential';
 
       switch (mode) {
@@ -213,12 +201,9 @@ export class Runtime {
           break;
 
         case 'collected':
-          // Don't deliver yet — just emit flow-done for now
-          // The caller should use collect() to buffer
           break;
       }
 
-      // If this was a leaf node with no targets flowing out, signal done
       if (result.targets.length === 0 && mode !== 'collected') {
         this.emit({ type: 'flow-done', nodeId: node.id, payload: result.result });
       }
@@ -232,7 +217,6 @@ export class Runtime {
 
   // ── Delivery Modes ────────────────────────────────────────
 
-  /** Sequential: deliver to targets one at a time */
   private async deliverSequential(targets: { edgeId: string; payload: any }[]): Promise<void> {
     for (const target of targets) {
       const edge = this.edgeSystem.read(target.edgeId);
@@ -245,7 +229,6 @@ export class Runtime {
     }
   }
 
-  /** Parallel: fire all targets simultaneously */
   private async deliverParallel(targets: { edgeId: string; payload: any }[]): Promise<void> {
     const promises = targets.map(async (target) => {
       const edge = this.edgeSystem.read(target.edgeId);
@@ -258,14 +241,12 @@ export class Runtime {
         await this.processNode(destNode, target.payload);
       } catch (error) {
         // In parallel mode, one failure doesn't stop others
-        // Error is already handled inside processNode
       }
     });
 
     await Promise.allSettled(promises);
   }
 
-  /** Suspended: register gate and wait */
   private deliverSuspended(
     node: EngineNode,
     result: { result: any; targets: { edgeId: string; payload: any }[]; gateId?: string; timeout?: number }
@@ -273,26 +254,21 @@ export class Runtime {
     const gateId = result.gateId ?? node.id;
     const timeout = result.timeout;
 
-    // Clear any existing suspension for this gate
     const existing = this.suspensions.get(gateId);
     if (existing?.timer) {
       clearTimeout(existing.timer);
     }
 
-    // Register suspension
     const suspension: Suspension = {
       node,
       targets: result.targets,
     };
 
-    // Start timeout timer if configured
     if (timeout && timeout > 0) {
       suspension.timer = setTimeout(() => {
-        // Only fire if still suspended
         if (!this.suspensions.has(gateId)) return;
         this.suspensions.delete(gateId);
 
-        // Inject timeout signal
         const timeoutPayload = { ...result.result, __timedOut: true };
 
         this.emit({
@@ -301,7 +277,6 @@ export class Runtime {
           payload: timeoutPayload,
         });
 
-        // Fire targets with timeout payload
         this.deliverTargets(result.targets.map(t => ({
           ...t,
           payload: timeoutPayload,
@@ -314,7 +289,6 @@ export class Runtime {
     this.emit({ type: 'flow-done', nodeId: node.id, payload: result.result });
   }
 
-  /** Deliver a list of targets (used by resume and timeout) */
   private async deliverTargets(targets: { edgeId: string; payload: any }[]): Promise<void> {
     for (const target of targets) {
       const edge = this.edgeSystem.read(target.edgeId);
@@ -330,12 +304,10 @@ export class Runtime {
   // ── Error Handling ────────────────────────────────────────
 
   private async handleError(node: EngineNode, payload: any, error: unknown): Promise<void> {
-    // Grammar error handler
-    const errorResult = await this.grammarSlot.processError(node, error);
+    const errorResult = await this.engine.processError(node, error);
 
     const errorMessage = error instanceof Error ? error.message : String(error);
 
-    // Construct error-signal
     const errorSignal = {
       pieceId: node.id,
       error: errorMessage,
@@ -343,15 +315,12 @@ export class Runtime {
       timestamp: new Date().toISOString(),
     };
 
-    // Find outgoing error wires
     const outgoing = this.edgeSystem.getOutgoing(node.id);
     const errorWires = outgoing.filter(
       (edge) => edge.properties?.error === true || edge.properties?.error === 'true'
     );
 
     if (errorWires.length > 0) {
-      // Deliver error-signal to error handler pieces
-      // Still emit node-error for observability
       this.emit({
         type: 'node-error',
         nodeId: node.id,
@@ -367,17 +336,15 @@ export class Runtime {
       return;
     }
 
-    // No error wires → emit event and stop the flow
     this.emit({
       type: 'node-error',
       nodeId: node.id,
       error: errorMessage,
     });
 
-    // If grammar says retry, try once more
     if (errorResult.action === 'retry') {
       try {
-        const result = await this.grammarSlot.processNode(node, payload);
+        const result = await this.engine.processNode(node, payload);
         this.emit({ type: 'node-processed', nodeId: node.id, payload: result.result });
 
         await this.deliverSequential(result.targets);
@@ -386,7 +353,6 @@ export class Runtime {
       }
     }
 
-    // If grammar provides error targets, deliver to them
     if (errorResult.targets) {
       for (const target of errorResult.targets) {
         const edge = this.edgeSystem.read(target.edgeId);
@@ -401,13 +367,11 @@ export class Runtime {
   // ── Event Emission ────────────────────────────────────────
 
   private emit(event: RuntimeEvent): void {
-    // Record before broadcast
     if (this.eventLog.length >= MAX_EVENT_LOG) {
       this.eventLog.shift();
     }
     this.eventLog.push({ t: Date.now() - this.bootTime, event });
 
-    // Broadcast
     for (const listener of this.listeners) {
       listener(event);
     }
