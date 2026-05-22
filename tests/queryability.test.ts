@@ -66,7 +66,7 @@ flows:
 
 const handlers = {
   saveMessage: async (input: any, ctx: any) => {
-    ctx.dataLayer.write('messages', input);
+    ctx.stateManager.write('messages', input);
     return input;
   },
 };

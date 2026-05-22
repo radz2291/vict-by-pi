@@ -62,8 +62,8 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
     },
 
     read(storeId: string): any[] {
-      if ('dataLayer' in grammar && (grammar as any).dataLayer) {
-        return (grammar as any).dataLayer.read(storeId);
+      if ('stateManager' in grammar && (grammar as any).stateManager) {
+        return (grammar as any).stateManager.read(storeId);
       }
       return [];
     },
@@ -163,8 +163,8 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
           name: f.name, does: f.does, connectionCount: f.connections.length,
         })) : [];
 
-      const dataStores = ('dataLayer' in grammar) ?
-        (grammar as any).dataLayer.snapshot() : {};
+      const dataStores = ('stateManager' in grammar) ?
+        (grammar as any).stateManager.snapshot() : {};
 
       const eventLog = engine.getEventLog();
       const errors = eventLog

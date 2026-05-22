@@ -11,7 +11,6 @@ export { serve } from './http.js';
 export { createAppInstance, toServable } from './app-instance.js';
 
 // Combined dispatchers
-export { CombinedGrammar } from './combined-grammar.js';
 export { CombinedValidator } from './combined-validator.js';
 export { CombinedProcessor } from './combined-processor.js';
 export { CombinedEditor } from './combined-editor.js';

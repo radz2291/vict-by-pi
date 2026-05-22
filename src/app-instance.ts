@@ -16,13 +16,13 @@ export interface AppInstanceConfig {
   checkParser?: (yaml: string) => ParsedBlueprintData;
   grammarEvents?: any[];
   // For multi-grammar: data layer keyed by grammar ID
-  dataLayerMap?: Map<string, any>;
+  stateManagerMap?: Map<string, any>;
   // For multi-grammar: all sub-grammars
   grammarDefs?: Map<string, GrammarDefinition>;
 }
 
 export function createAppInstance(config: AppInstanceConfig): AppInstance {
-  const { engine, grammar, checkParser, dataLayerMap } = config;
+  const { engine, grammar, checkParser, stateManagerMap } = config;
   const grammarEvents = config.grammarEvents ?? [];
 
   return {
@@ -34,8 +34,8 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
     },
 
     read(storeId: string): any[] {
-      if ('dataLayer' in grammar && (grammar as any).dataLayer) {
-        return (grammar as any).dataLayer.read(storeId);
+      if ('stateManager' in grammar && (grammar as any).stateManager) {
+        return (grammar as any).stateManager.read(storeId);
       }
       return [];
     },
@@ -133,8 +133,8 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
           name: f.name, does: f.does, connectionCount: f.connections.length,
         })) : [];
 
-      const dataStores = ('dataLayer' in grammar) ?
-        (grammar as any).dataLayer.snapshot() : {};
+      const dataStores = ('stateManager' in grammar) ?
+        (grammar as any).stateManager.snapshot() : {};
 
       const eventLog = engine.getEventLog();
       const errors = eventLog

@@ -10,9 +10,9 @@
 // plugged into the engine independently.
 
 import { GraphEngine } from '@vict/engine';
-import type { RuntimeEvent, GrammarDefinition, BootableGrammar, EditBatch, EditBatchResult, TestResult } from '@vict/engine';
+import type { RuntimeEvent, GrammarDefinition, EngineNode, EngineEdge, ProcessResult, ErrorResult, ValidationResult, ValidationError, BootableGrammar } from '@vict/engine';
 import { parseAppYaml } from '@vict/grammar';
-import { CombinedGrammar } from './combined-grammar.js';
+import type { CrossConnection } from '@vict/grammar';
 import { CombinedValidator } from './combined-validator.js';
 import { CombinedProcessor } from './combined-processor.js';
 import { CombinedEditor } from './combined-editor.js';
@@ -25,6 +25,96 @@ export interface GrammarEntry {
   grammar: GrammarDefinition;
   /** Pre-parsed blueprint data */
   parsedBlueprint: ParsedBlueprintData;
+}
+
+// ── Inline combined grammar ─────────────────────────────────
+//
+// Builds a GrammarDefinition that delegates to the owning
+// grammar for validation, processing, and error handling.
+// Cross-grammar connections are validated against declared
+// cross-connections from app.yaml.
+
+function buildCombinedGrammar(
+  grammarDefs: Map<string, GrammarDefinition>,
+  typeOwnership: Map<string, string>,
+  mergedValidConnections: [string, string][],
+  crossConnections: CrossConnection[]
+): GrammarDefinition {
+  const allTypes: string[] = [];
+  for (const [, grammar] of grammarDefs) {
+    allTypes.push(...grammar.types);
+  }
+
+  return {
+    id: 'combined',
+    types: allTypes,
+    validConnections: mergedValidConnections,
+
+    validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
+      const fromNode = nodes.find(n => n.id === edge.from);
+      const toNode = nodes.find(n => n.id === edge.to);
+      if (!fromNode || !toNode) return { valid: true, errors: [] };
+
+      const fromGrammarId = typeOwnership.get(fromNode.type);
+      const toGrammarId = typeOwnership.get(toNode.type);
+      if (!fromGrammarId || !toGrammarId) return { valid: true, errors: [] };
+
+      if (fromGrammarId === toGrammarId) {
+        return grammarDefs.get(fromGrammarId)!.validateEdge(edge, nodes);
+      }
+
+      const fromType = `${fromGrammarId}.${fromNode.type}`;
+      const toType = `${toGrammarId}.${toNode.type}`;
+      const allowed = crossConnections.some(
+        cc => cc.from === fromType && cc.to === toType
+      );
+
+      if (!allowed) {
+        return {
+          valid: false,
+          errors: [{ message: `Cross-grammar connection not allowed: ${fromType} → ${toType}`, edgeId: edge.id }],
+        };
+      }
+
+      return { valid: true, errors: [] };
+    },
+
+    validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult {
+      const errors: ValidationError[] = [];
+
+      for (const [grammarId, grammar] of grammarDefs) {
+        const grammarNodes = nodes.filter(n => typeOwnership.get(n.type) === grammarId);
+        const grammarNodeIds = new Set(grammarNodes.map(n => n.id));
+        const grammarEdges = edges.filter(
+          e => grammarNodeIds.has(e.from) || grammarNodeIds.has(e.to)
+        );
+
+        const result = grammar.validateGraph(grammarNodes, grammarEdges);
+        errors.push(...result.errors);
+      }
+
+      const realErrors = errors.filter(e => !e.message.includes('not used'));
+      const warnings = errors.filter(e => e.message.includes('not used'));
+
+      return { valid: realErrors.length === 0, errors: [...realErrors, ...warnings] };
+    },
+
+    async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
+      const grammarId = typeOwnership.get(node.type);
+      if (!grammarId) return { result: payload, targets: [] };
+      const grammar = grammarDefs.get(grammarId);
+      if (!grammar) return { result: payload, targets: [] };
+      return grammar.processNode(node, payload);
+    },
+
+    async processError(node: EngineNode, error: any): Promise<ErrorResult> {
+      const grammarId = typeOwnership.get(node.type);
+      if (!grammarId) return { action: 'stop' };
+      const grammar = grammarDefs.get(grammarId);
+      if (!grammar) return { action: 'stop' };
+      return grammar.processError(node, error);
+    },
+  };
 }
 
 // ── bootMulti() ─────────────────────────────────────────────
@@ -49,7 +139,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     const grammar = entry.grammar;
     const parsedBlueprint = entry.parsedBlueprint;
 
-    // Register type ownership
     for (const type of grammar.types) {
       if (typeOwnership.has(type)) {
         const existingOwner = typeOwnership.get(type);
@@ -58,7 +147,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       typeOwnership.set(type, grammarEntry.id);
     }
 
-    // Pre-load
     if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {
       (grammar as BootableGrammar).preBoot!({
         pieces: parsedBlueprint.pieces,
@@ -67,7 +155,6 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       });
     }
 
-    // Collect engine data
     mergedNodes.push(...parsedBlueprint.engine.nodes);
     mergedEdges.push(...parsedBlueprint.engine.edges);
 
@@ -86,8 +173,8 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     mergedValidConnections.push([fromType, toType]);
   }
 
-  // 4. Create combined grammar (legacy — used for describe())
-  const combinedGrammar = new CombinedGrammar(
+  // 4. Build combined grammar (delegates to owning grammar)
+  const combinedGrammar = buildCombinedGrammar(
     grammarDefs,
     typeOwnership,
     mergedValidConnections,
@@ -124,11 +211,11 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     }
   }
 
-  // 8. Build data layer map
-  const dataLayerMap = new Map<string, any>();
+  // 8. Build state manager map
+  const stateManagerMap = new Map<string, any>();
   for (const [grammarId, grammar] of grammarDefs) {
-    if ('dataLayer' in grammar) {
-      dataLayerMap.set(grammarId, (grammar as any).dataLayer);
+    if ('stateManager' in grammar) {
+      stateManagerMap.set(grammarId, (grammar as any).stateManager);
     }
   }
 
@@ -142,9 +229,9 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     },
 
     read(grammarId: string, storeId: string): any[] {
-      const dataLayer = dataLayerMap.get(grammarId);
-      if (!dataLayer) return [];
-      return dataLayer.read(storeId);
+      const stateManager = stateManagerMap.get(grammarId);
+      if (!stateManager) return [];
+      return stateManager.read(storeId);
     },
 
     onEvent(listener: (event: RuntimeEvent) => void): () => void {
@@ -229,8 +316,8 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
             });
           }
         }
-        if ('dataLayer' in grammar) {
-          const snapshot = (grammar as any).dataLayer.snapshot();
+        if ('stateManager' in grammar) {
+          const snapshot = (grammar as any).stateManager.snapshot();
           Object.assign(dataStores, snapshot);
         }
       }
