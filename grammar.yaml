@@ -222,12 +222,13 @@ grammar:
     procedures:
       add-handler:
         steps:
-          - "Create src/handlers/[name].ts"
+          - "Create <app-dir>/handlers/[name].ts"
           - "Export default async function(input, ctx)"
           - "Return value must match piece's output contract"
         pitfalls:
           - "Filename must match properties.handler value"
           - "Output validated against declared contract at runtime"
+          - "Handler files are discovered at boot — restart the server after adding or editing handlers"
       debug-flow:
         steps:
           - "GET /trace/{broken-piece} — see wires in and out"
@@ -255,6 +256,8 @@ grammar:
       - "Fan wraps each element as {[as]: element, __fanIndex, __fanTotal}"
       - "Join emits { results: [collectedResults], count: N } when all inputs arrive"
       - "Call behavior forwards incoming payload as JSON body for POST/PUT/PATCH"
+      - "Handler files live in <app-dir>/handlers/*.ts — after adding or editing handlers, restart the server for changes to take effect"
+      - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding a wire AND using write behavior may duplicate data"
     edge-properties:
       error:
         type: boolean
