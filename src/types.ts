@@ -192,6 +192,33 @@ export interface RunnableApp {
   onEvent(listener: RuntimeEventListener): () => void;
 }
 
+// ── Contract Shapes ────────────────────────────────────────
+//
+// Named schemas of typed fields. Engine defines the shapes.
+// Grammar fills them. Language modules check against them.
+
+export interface ContractShape {
+  fields: FieldShape[];
+}
+
+export interface FieldShape {
+  name: string;
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref';
+  required: boolean;
+  of?: string;        // for array and ref types
+  values?: string[];  // enum constraint
+}
+
+export interface ShapeValidationResult {
+  valid: boolean;
+  errors: ShapeError[];
+}
+
+export interface ShapeError {
+  field: string;
+  message: string;
+}
+
 // ── Grammar Boot Protocol ──────────────────────────────────
 //
 // Optional lifecycle hooks that grammars implement to receive

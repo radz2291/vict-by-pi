@@ -1,6 +1,7 @@
 // Public API — everything consumers need from the engine
 
 export { GraphEngine } from './engine.js';
+export { ShapeChecker } from './shape-checker.js';
 export type {
   EngineNode,
   EngineEdge,
@@ -22,4 +23,8 @@ export type {
   BootableGrammar,
   GrammarSchema,
   LoggedEvent,
+  ContractShape,
+  FieldShape,
+  ShapeValidationResult,
+  ShapeError,
 } from './types.js';
