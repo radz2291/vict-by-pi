@@ -1,0 +1,216 @@
+// ============================================================
+// TYPES — Shared vocabulary for @vict/grammar
+// ============================================================
+//
+// Types, Shapes, Structure, and Parsing — everything the
+// grammar package owns. Language modules import these.
+// The engine stays dumb — no types from here leak into engine.
+
+import type { EngineNode, EngineEdge, BlueprintDefinition } from '@vict/engine';
+
+// ── Grammar Types (the alphabet) ────────────────────────────
+
+export interface GrammarTypeDefinition {
+  name: string;
+  description: string;
+  connectsTo: string[];
+  properties: GrammarPropertyDefinition[];
+  processor?: string;
+}
+
+export interface GrammarPropertyDefinition {
+  name: string;
+  description?: string;
+  values?: string[];
+  type?: string;            // 'composition' | 'map' | undefined (scalar)
+}
+
+export interface GrammarEffectDefinition {
+  name: string;
+  phase: 'pre' | 'wrap' | 'post';
+  description?: string;
+}
+
+// ── Parsed Grammar (from grammar.yaml) ──────────────────────
+
+export interface ParsedGrammar {
+  id: string;
+  types: GrammarTypeDefinition[];
+  effectTypes: GrammarEffectDefinition[];
+  validConnections: [string, string][];
+}
+
+// ── Piece (the universal node declaration) ───────────────────
+
+export interface Piece {
+  id: string;
+  type: string;
+  does: string;
+  properties: Record<string, any>;
+  contains?: string[];
+  bin?: string;
+}
+
+// ── Connection ──────────────────────────────────────────────
+
+export interface Connection {
+  from: string;
+  to: string;
+  carries: string;
+  on?: string;
+}
+
+// ── Flow ────────────────────────────────────────────────────
+
+export interface Flow {
+  name: string;
+  does: string;
+  connections: Connection[];
+  config?: Record<string, Record<string, any>>;
+}
+
+// ── Effect ──────────────────────────────────────────────────
+
+export interface Effect {
+  on: string;
+  type: string;
+  handler: string;
+  rule: string;
+}
+
+// ── Parsed Blueprint (from blueprint.yaml) ──────────────────
+
+export interface ParsedBlueprint {
+  /** Engine-loadable data — feeds directly into engine.load() */
+  engine: BlueprintDefinition;
+
+  /** App metadata */
+  app: { name: string; description: string };
+
+  /** Which grammar this blueprint uses */
+  grammarId: string;
+
+  /** Full piece definitions with all properties */
+  pieces: Piece[];
+
+  /** Flow definitions with connections and config */
+  flows: Flow[];
+
+  /** Effect configurations */
+  effects: Effect[];
+
+  /** Paths to module files (if declared) */
+  modulePaths: string[];
+}
+
+// ── Parsed Module ───────────────────────────────────────────
+
+export interface ParsedModule {
+  /** Engine-loadable nodes and edges */
+  engine: {
+    nodes: import('@vict/engine').NodeDefinition[];
+    edges: import('@vict/engine').EdgeDefinition[];
+  };
+
+  /** Full piece definitions */
+  pieces: Piece[];
+
+  /** Flow definitions */
+  flows: Flow[];
+}
+
+// ── Contract (future: v4-B contracts) ───────────────────────
+
+export interface ContractDefinition {
+  name: string;
+  fields: ContractField[];
+}
+
+export interface ContractField {
+  name: string;
+  type: string;
+  required: boolean;
+  values?: string[];
+}
+
+// ── LanguageModule ──────────────────────────────────────────
+//
+// The contract between language modules and the runtime/engine.
+// Every language module (lang-app, lang-ai, lang-space) implements this.
+
+export interface LanguageModule {
+  /** Unique identifier for this language */
+  id: string;
+
+  /** Parsed grammar data (types, connections, effects) */
+  grammar: ParsedGrammar;
+
+  /** Process a node when data arrives */
+  processNode(node: EngineNode, payload: any, ctx: any): Promise<import('@vict/engine').ProcessResult>;
+
+  /** Handle an error during processing */
+  processError(node: EngineNode, error: any): Promise<import('@vict/engine').ErrorResult>;
+}
+
+// ── Validation Types ────────────────────────────────────────
+
+export interface ParserValidationError {
+  message: string;
+  pieceId?: string;
+  flowName?: string;
+}
+
+export interface ParserValidationResult {
+  valid: boolean;
+  errors: ParserValidationError[];
+}
+
+// ── App Manifest (from app.yaml) ────────────────────────────
+
+export interface ParsedApp {
+  app: {
+    name: string;
+    description: string;
+  };
+  grammars: GrammarManifestEntry[];
+  blueprints: BlueprintManifestEntry[];
+  crossConnections: CrossConnection[];
+}
+
+export interface GrammarManifestEntry {
+  id: string;
+  file: string;
+}
+
+export interface BlueprintManifestEntry {
+  grammar: string;
+  file: string;
+}
+
+export interface CrossConnection {
+  from: string;   // "grammarId.type"
+  to: string;     // "grammarId.type"
+}
+
+// ── Boot Data ───────────────────────────────────────────────
+//
+// What gets passed to language modules during boot.
+
+export interface BootData {
+  pieces?: any[];
+  flows?: any[];
+  effects?: any[];
+}
+
+// ── Type Inventory ──────────────────────────────────────────
+//
+// Merged type registry for multi-language apps.
+
+export interface TypeInventory {
+  /** Map of type name → owning language ID */
+  ownership: Map<string, string>;
+  /** All valid connections merged from all languages */
+  validConnections: [string, string][];
+  /** Cross-language connections */
+  crossConnections: CrossConnection[];
+}
