@@ -15,6 +15,7 @@ import type {
   ProcessResult,
   ErrorResult,
   ValidationResult,
+  ValidationError,
   GrammarBootData,
   BootableGrammar,
 } from '@vict/engine';
@@ -26,7 +27,7 @@ import type {
   PiChatEvent,
   PiChatProcessorContext,
 } from './types.js';
-import { validateEdge, validateGraph } from './validators.js';
+import { validateEdge, validateGraph } from '@vict/grammar';
 import { PiService } from './service.js';
 import { ChatStore } from './chat-store.js';
 import { processChatInput } from './processors/chat-input.js';
@@ -135,12 +136,34 @@ export class PiServiceGrammar implements BootableGrammar {
   }
 
   validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult {
-    return validateGraph(
+    const base = validateGraph(
       nodes, edges,
       (id) => this.pieces.get(id),
       this.validConnections,
       this.types
     );
+
+    // Language-specific: session-control must have command property
+    const extra: ValidationError[] = [];
+    for (const node of nodes) {
+      const piece = this.pieces.get(node.id);
+      if (!piece) continue;
+      if (piece.type === 'session-control' && !piece.properties?.command) {
+        extra.push({
+          message: `session-control piece "${piece.id}" missing required property "command"`,
+          nodeId: node.id,
+        });
+      }
+    }
+
+    if (extra.length === 0) return base;
+
+    const realErrors = [...base.errors.filter(e => !e.message.includes('not used')), ...extra];
+    const warnings = base.errors.filter(e => e.message.includes('not used'));
+    return {
+      valid: realErrors.length === 0,
+      errors: [...realErrors, ...warnings],
+    };
   }
 
   async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {

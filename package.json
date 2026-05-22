@@ -1,5 +1,5 @@
 {
-  "name": "@vict/pi-service",
+  "name": "@vict/lang-ai",
   "version": "0.1.0",
   "description": "Pi SDK service as a Vict grammar — AI agent nodes for graph-based apps",
   "type": "module",
@@ -12,12 +12,10 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "@vict/runtime": "file:../runtime",
-    "js-yaml": "^4.1.0",
+    "@vict/grammar": "file:../grammar",
     "@earendil-works/pi-coding-agent": "^0.74.0"
   },
   "devDependencies": {
-    "@vict/gateway": "file:../gateway",
     "typescript": "^5.7.0",
     "vitest": "^3.1.0",
     "@types/node": "^22.0.0"

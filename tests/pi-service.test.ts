@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PiServiceGrammar } from '../src/grammar.js';
 import type { PiServiceInterface, PiPromptResult } from '../src/types.js';
-import { validateEdge, validateGraph, isConnectionValid } from '../src/validators.js';
+import { validateEdge, isConnectionValid } from '@vict/grammar';
 import { GraphEngine } from '@vict/engine';
 import type { EngineNode, EngineEdge, ValidationResult } from '@vict/engine';
 import { processChatInput } from '../src/processors/chat-input.js';
@@ -149,27 +149,24 @@ describe('Validators', () => {
 
   describe('validateGraph', () => {
     it('rejects session-control without command', () => {
+      const grammar = new PiServiceGrammar();
       const nodes: EngineNode[] = [
         { id: 'ctrl', type: 'session-control', properties: {}, children: [], parent: null },
       ];
-      const pieceLookup = (id: string) => {
-        const n = nodes.find(n => n.id === id);
-        return n ? { id: n.id, type: n.type, does: 'test', properties: n.properties } as PiChatPiece : undefined;
-      };
-      const result = validateGraph(nodes, [], pieceLookup, validConnections, ['chat-input', 'agent', 'chat-store', 'session-control']);
+      // Pre-load pieces for grammar's validateGraph
+      grammar.pieces.set('ctrl', { id: 'ctrl', type: 'session-control', does: 'test', properties: {} });
+      const result = grammar.validateGraph(nodes, []);
       expect(result.valid).toBe(false);
-      expect(result.errors[0].message).toContain('missing required property "command"');
+      expect(result.errors.some(e => e.message.includes('missing required property "command"'))).toBe(true);
     });
 
     it('accepts session-control with command', () => {
+      const grammar = new PiServiceGrammar();
       const nodes: EngineNode[] = [
         { id: 'ctrl', type: 'session-control', properties: { command: 'compact' }, children: [], parent: null },
       ];
-      const pieceLookup = (id: string) => {
-        const n = nodes.find(n => n.id === id);
-        return n ? { id: n.id, type: n.type, does: 'test', properties: n.properties } as PiChatPiece : undefined;
-      };
-      const result = validateGraph(nodes, [], pieceLookup, validConnections, ['chat-input', 'agent', 'chat-store', 'session-control']);
+      grammar.pieces.set('ctrl', { id: 'ctrl', type: 'session-control', does: 'test', properties: { command: 'compact' } });
+      const result = grammar.validateGraph(nodes, []);
       // Will have an orphan warning but no real errors
       expect(result.valid).toBe(true);
     });

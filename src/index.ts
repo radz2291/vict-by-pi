@@ -1,19 +1,12 @@
 // ============================================================
-// PUBLIC API — @vict/pi-service
+// PUBLIC API — @vict/lang-ai
 // ============================================================
 
 // ── Grammar ──
 export { PiServiceGrammar } from './grammar.js';
 
-// ── Boot Factory ──
-export { createPiServiceEntry } from './boot-factory.js';
-export type { PiServiceEntryConfig, PiServiceEntry } from './boot-factory.js';
-
 // ── Service ──
 export { PiService } from './service.js';
-
-// ── Validators ──
-export { isConnectionValid, validateEdge, validateGraph } from './validators.js';
 
 // ── Types ──
 export type {
@@ -35,5 +28,5 @@ export type {
 export { ChatStore, parseWriteIntent } from './chat-store.js';
 export type { WriteIntent } from './chat-store.js';
 
-// ── Parser ──
-export { parseBlueprint } from './parser.js';
+// ── Validation (from @vict/grammar — session-control check lives in PiServiceGrammar) ──
+export { isConnectionValid, validateEdge, validateGraph } from '@vict/grammar';
