@@ -9,6 +9,7 @@ export type {
   ProcessResult,
   Target,
   ErrorResult,
+  DeliveryMode,
   ValidationResult,
   ValidationError,
   BlueprintDefinition,

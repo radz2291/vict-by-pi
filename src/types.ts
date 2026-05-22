@@ -56,9 +56,16 @@ export interface GrammarDefinition {
 
 // ── Processing Results ──────────────────────────────────────
 
+export type DeliveryMode = 'sequential' | 'parallel' | 'suspended' | 'collected';
+
 export interface ProcessResult {
   result: any;
   targets: Target[];
+  deliveryMode?: DeliveryMode;
+  // Extensions for specific modes:
+  gateId?: string;        // for suspended mode
+  timeout?: number;       // for suspended mode (seconds)
+  expectCount?: number;   // for collected mode
 }
 
 export interface Target {
