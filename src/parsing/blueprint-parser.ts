@@ -35,6 +35,7 @@ interface YamlConnection {
   to: string;
   carries: string;
   on?: string;
+  error?: boolean;
 }
 
 interface YamlFlow {
@@ -257,7 +258,15 @@ function flattenPool(pool: YamlPool): Piece[] {
 
 /** Map a raw YAML piece to Piece */
 function mapPiece(raw: YamlPiece, bin?: string): Piece {
-  const { id, type, does, contains, input, output, ...rest } = raw;
+  const { id, type, does, contains, input, output, properties: rawProperties, ...rest } = raw;
+
+  // Merge explicit properties with remaining fields
+  // If YAML has `properties: { over: items }`, use that as the base
+  // and spread any other unknown fields on top (e.g., `handler`, `behavior`)
+  const mergedProperties = {
+    ...(typeof rawProperties === 'object' && rawProperties !== null ? rawProperties : {}),
+    ...rest,
+  };
 
   return {
     id,
@@ -266,7 +275,7 @@ function mapPiece(raw: YamlPiece, bin?: string): Piece {
     contains: contains || undefined,
     input: input || undefined,
     output: output || undefined,
-    properties: { ...rest },
+    properties: mergedProperties,
     bin,
   };
 }
@@ -281,6 +290,7 @@ function mapFlow(raw: YamlFlow): Flow {
       to: c.to,
       carries: c.carries,
       on: c.on,
+      error: c.error,
     })),
     config: raw.config,
   };
@@ -305,6 +315,7 @@ function flowToEdges(flow: Flow): EdgeDefinition[] {
     properties: {
       carries: conn.carries,
       ...(conn.on ? { on: conn.on } : {}),
+      ...(conn.error ? { error: true } : {}),
     },
     scope: flow.name,
   }));

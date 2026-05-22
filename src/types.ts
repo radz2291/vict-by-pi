@@ -84,6 +84,7 @@ export interface Connection {
   to: string;
   carries: string;
   on?: string;
+  error?: boolean;
 }
 
 // ── Flow ────────────────────────────────────────────────────
