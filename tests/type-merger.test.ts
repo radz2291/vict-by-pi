@@ -23,15 +23,15 @@ function makeGrammar(id: string, types: string[], connections: [string, string][
 describe('mergeTypeInventories', () => {
   it('merges single grammar', () => {
     const grammars = new Map<string, ParsedGrammar>([
-      ['app', makeGrammar('app', ['input', 'function'], [['input', 'function']])],
+      ['app', makeGrammar('app', ['source', 'function'], [['source', 'function']])],
     ]);
 
     const result = mergeTypeInventories(grammars);
 
-    expect(result.allTypes).toEqual(['input', 'function']);
-    expect(result.ownership.get('input')).toBe('app');
+    expect(result.allTypes).toEqual(['source', 'function']);
+    expect(result.ownership.get('source')).toBe('app');
     expect(result.ownership.get('function')).toBe('app');
-    expect(result.validConnections).toEqual([['input', 'function']]);
+    expect(result.validConnections).toEqual([['source', 'function']]);
     expect(result.errors).toHaveLength(0);
   });
 

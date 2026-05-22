@@ -8,11 +8,11 @@ import type { EngineNode, EngineEdge } from '@vict/engine';
 import type { Piece } from '../src/types.js';
 
 const VALID_CONNECTIONS: [string, string][] = [
-  ['input', 'function'],
+  ['source', 'function'],
   ['function', 'function'],
-  ['function', 'output'],
-  ['function', 'data'],
-  ['data', 'function'],
+  ['function', 'sink'],
+  ['function', 'store'],
+  ['store', 'function'],
   ['function', 'external'],
   ['external', 'function'],
 ];
@@ -23,27 +23,27 @@ describe('isConnectionValid', () => {
   });
 
   it('validates all 7 allowed connections', () => {
-    expect(isConnectionValid('input', 'function', VALID_CONNECTIONS)).toBe(true);
+    expect(isConnectionValid('source', 'function', VALID_CONNECTIONS)).toBe(true);
     expect(isConnectionValid('function', 'function', VALID_CONNECTIONS)).toBe(true);
-    expect(isConnectionValid('function', 'output', VALID_CONNECTIONS)).toBe(true);
-    expect(isConnectionValid('function', 'data', VALID_CONNECTIONS)).toBe(true);
-    expect(isConnectionValid('data', 'function', VALID_CONNECTIONS)).toBe(true);
+    expect(isConnectionValid('function', 'sink', VALID_CONNECTIONS)).toBe(true);
+    expect(isConnectionValid('function', 'store', VALID_CONNECTIONS)).toBe(true);
+    expect(isConnectionValid('store', 'function', VALID_CONNECTIONS)).toBe(true);
     expect(isConnectionValid('function', 'external', VALID_CONNECTIONS)).toBe(true);
     expect(isConnectionValid('external', 'function', VALID_CONNECTIONS)).toBe(true);
   });
 
   it('rejects all invalid connections', () => {
-    expect(isConnectionValid('input', 'output', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('input', 'data', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('input', 'external', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('data', 'output', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('data', 'data', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('data', 'external', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('external', 'output', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('external', 'data', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('source', 'sink', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('source', 'store', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('source', 'external', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('store', 'sink', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('store', 'store', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('store', 'external', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('external', 'sink', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('external', 'store', VALID_CONNECTIONS)).toBe(false);
     expect(isConnectionValid('external', 'external', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('output', 'function', VALID_CONNECTIONS)).toBe(false);
-    expect(isConnectionValid('output', 'anything', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('sink', 'function', VALID_CONNECTIONS)).toBe(false);
+    expect(isConnectionValid('sink', 'anything', VALID_CONNECTIONS)).toBe(false);
   });
 
   it('works with custom grammar connections', () => {
@@ -60,15 +60,15 @@ describe('isConnectionValid', () => {
 
 describe('validateEdge', () => {
   const pieces = new Map<string, Piece>([
-    ['tap', { id: 'tap', type: 'input', does: 'Tap', properties: {} }],
+    ['tap', { id: 'tap', type: 'source', does: 'Tap', properties: {} }],
     ['process', { id: 'process', type: 'function', does: 'Process', properties: {} }],
-    ['display', { id: 'display', type: 'output', does: 'Display', properties: {} }],
+    ['display', { id: 'display', type: 'sink', does: 'Display', properties: {} }],
   ]);
 
   const nodes: EngineNode[] = [
-    { id: 'tap', type: 'input', properties: {}, children: [], parent: null },
+    { id: 'tap', type: 'source', properties: {}, children: [], parent: null },
     { id: 'process', type: 'function', properties: {}, children: [], parent: null },
-    { id: 'display', type: 'output', properties: {}, children: [], parent: null },
+    { id: 'display', type: 'sink', properties: {}, children: [], parent: null },
   ];
 
   it('accepts valid edge', () => {

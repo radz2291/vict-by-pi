@@ -22,7 +22,7 @@ grammar:
   name: ara-app
 
   types:
-    - name: input
+    - name: source
       description: Entry point for user actions
       connectsTo: [function]
       properties:
@@ -30,11 +30,11 @@ grammar:
           values: [tap, text, toggle, submit, swipe, select]
         - name: field
         - name: goesTo
-      processor: input
+      processor: source
 
     - name: function
       description: Transforms payloads
-      connectsTo: [function, output, data, external]
+      connectsTo: [function, sink, store, external]
       properties:
         - name: handler
         - name: contains
@@ -43,7 +43,7 @@ grammar:
           type: map
       processor: function
 
-    - name: output
+    - name: sink
       description: Renders data
       connectsTo: []
       properties:
@@ -52,16 +52,16 @@ grammar:
         - name: component
         - name: source
         - name: display
-      processor: output
+      processor: sink
 
-    - name: data
+    - name: store
       description: Reactive store
       connectsTo: [function]
       properties:
         - name: structure
         - name: persist
           values: [local]
-      processor: data
+      processor: store
 
     - name: external
       description: Gateway to outside systems
@@ -102,30 +102,30 @@ describe('parseGrammar', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
     const names = result.types.map(t => t.name);
 
-    expect(names).toEqual(['input', 'function', 'output', 'data', 'external']);
+    expect(names).toEqual(['source', 'function', 'sink', 'store', 'external']);
   });
 
   it('derives seven valid connections', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
 
     expect(result.validConnections).toEqual([
-      ['input', 'function'],
+      ['source', 'function'],
       ['function', 'function'],
-      ['function', 'output'],
-      ['function', 'data'],
+      ['function', 'sink'],
+      ['function', 'store'],
       ['function', 'external'],
-      ['data', 'function'],
+      ['store', 'function'],
       ['external', 'function'],
     ]);
   });
 
   it('extracts type properties', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
-    const input = result.types.find(t => t.name === 'input')!;
+    const input = result.types.find(t => t.name === 'source')!;
 
     expect(input.description).toBe('Entry point for user actions');
     expect(input.connectsTo).toEqual(['function']);
-    expect(input.processor).toBe('input');
+    expect(input.processor).toBe('source');
 
     const kindProp = input.properties.find(p => p.name === 'kind')!;
     expect(kindProp.values).toEqual(['tap', 'text', 'toggle', 'submit', 'swipe', 'select']);
@@ -195,7 +195,7 @@ grammar: ara-app
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: User taps
       kind: tap
     - id: process
@@ -203,7 +203,7 @@ fusion:
       does: Process data
       handler: echo
     - id: display
-      type: output
+      type: sink
       does: Show result
       format: list
 
@@ -235,7 +235,7 @@ describe('parseBlueprint', () => {
     expect(result.engine.nodes).toHaveLength(3);
 
     const tap = result.engine.nodes.find(n => n.id === 'tap');
-    expect(tap?.type).toBe('input');
+    expect(tap?.type).toBe('source');
     expect(tap?.properties.kind).toBe('tap');
 
     const process = result.engine.nodes.find(n => n.id === 'process');
@@ -261,14 +261,14 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
       does: Process
       handler: save
     - id: display
-      type: output
+      type: sink
       does: Result
   flows:
     - name: f
@@ -302,16 +302,16 @@ fusion:
   pool:
     Auth:
       - id: email
-        type: input
+        type: source
         does: Email input
         kind: text
       - id: password
-        type: input
+        type: source
         does: Password input
         kind: text
     Chat:
       - id: send
-        type: input
+        type: source
         does: Send
         kind: tap
       - id: process
@@ -346,7 +346,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: composite
       type: function
@@ -361,7 +361,7 @@ fusion:
       does: Step 2
       handler: s2
     - id: display
-      type: output
+      type: sink
       does: Result
   flows:
     - name: f
@@ -394,7 +394,7 @@ modules:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
@@ -421,7 +421,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
@@ -453,17 +453,17 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: decide
       type: function
       does: Decide
       handler: branch
     - id: path-a
-      type: output
+      type: sink
       does: Path A
     - id: path-b
-      type: output
+      type: sink
       does: Path B
   flows:
     - name: f
@@ -498,7 +498,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
   flows: []
 `;
     expect(() => parseBlueprint(yaml)).toThrow('missing required field: does');
@@ -512,7 +512,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: A
     - id: tap
       type: function
@@ -530,7 +530,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows:
     - name: f
@@ -553,7 +553,7 @@ modules:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows:
     - name: f
@@ -576,7 +576,7 @@ describe('parseModule', () => {
 fusion:
   pool:
     - id: login
-      type: input
+      type: source
       does: Login
       kind: tap
     - id: auth
@@ -633,7 +633,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
@@ -652,7 +652,7 @@ fusion:
 fusion:
   pool:
     - id: display
-      type: output
+      type: sink
       does: Display
   flows:
     - name: display-flow
@@ -681,7 +681,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows: []
 `;
@@ -707,13 +707,13 @@ fusion:
 
 describe('validatePieceStructure', () => {
   it('accepts valid piece', () => {
-    const piece = { id: 'tap', type: 'input', does: 'Tap', properties: {} };
+    const piece = { id: 'tap', type: 'source', does: 'Tap', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(0);
   });
 
   it('rejects missing id', () => {
-    const piece = { type: 'input', does: 'Tap', properties: {} };
+    const piece = { type: 'source', does: 'Tap', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toContain('id');
@@ -727,7 +727,7 @@ describe('validatePieceStructure', () => {
   });
 
   it('rejects missing does', () => {
-    const piece = { id: 'tap', type: 'input', properties: {} };
+    const piece = { id: 'tap', type: 'source', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toContain('does');
@@ -742,7 +742,7 @@ describe('validatePieceStructure', () => {
 describe('validateDuplicateIds', () => {
   it('accepts unique IDs', () => {
     const pieces: Piece[] = [
-      { id: 'a', type: 'input', does: 'A', properties: {} },
+      { id: 'a', type: 'source', does: 'A', properties: {} },
       { id: 'b', type: 'function', does: 'B', properties: {} },
     ];
     const errors = validateDuplicateIds(pieces);
@@ -751,7 +751,7 @@ describe('validateDuplicateIds', () => {
 
   it('rejects duplicate IDs', () => {
     const pieces: Piece[] = [
-      { id: 'a', type: 'input', does: 'A', properties: {} },
+      { id: 'a', type: 'source', does: 'A', properties: {} },
       { id: 'a', type: 'function', does: 'B', properties: {} },
     ];
     const errors = validateDuplicateIds(pieces);
@@ -811,7 +811,7 @@ describe('validateComposition', () => {
   it('rejects composition of different type', () => {
     const pieces: Piece[] = [
       { id: 'parent', type: 'function', does: 'Parent', properties: {}, contains: ['child'] },
-      { id: 'child', type: 'input', does: 'Child', properties: {} },
+      { id: 'child', type: 'source', does: 'Child', properties: {} },
     ];
     const map = new Map(pieces.map(p => [p.id, p]));
     const errors = validateComposition(pieces, map);
@@ -823,7 +823,7 @@ describe('validateComposition', () => {
 describe('validateStructure (full)', () => {
   it('accepts valid blueprint', () => {
     const pieces: Piece[] = [
-      { id: 'tap', type: 'input', does: 'Tap', properties: {} },
+      { id: 'tap', type: 'source', does: 'Tap', properties: {} },
       { id: 'process', type: 'function', does: 'Process', properties: {} },
     ];
     const flows = [{ name: 'test', connections: [{ from: 'tap', to: 'process', carries: 'data' }] }];
@@ -833,7 +833,7 @@ describe('validateStructure (full)', () => {
 
   it('skips reference checks when asked', () => {
     const pieces: Piece[] = [
-      { id: 'tap', type: 'input', does: 'Tap', properties: {} },
+      { id: 'tap', type: 'source', does: 'Tap', properties: {} },
     ];
     const flows = [{ name: 'test', connections: [{ from: 'tap', to: 'process', carries: 'data' }] }];
     const errors = validateStructure(pieces, flows, true);
