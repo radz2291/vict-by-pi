@@ -258,6 +258,8 @@ grammar:
       - "Call behavior forwards incoming payload as JSON body for POST/PUT/PATCH"
       - "Handler files live in <app-dir>/handlers/*.ts — after adding or editing handlers, restart the server for changes to take effect"
       - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding a wire AND using write behavior may duplicate data"
+      - "A function piece can have a handler OR a behavior — never both. If both are specified, the behavior takes precedence and the handler will NOT execute. Use behaviors for built-in operations (map, call, write, route, pick, default, template), handlers for custom logic. If you need both, use two function pieces in sequence."
+      - "Fan strips parent context — when a payload passes through a fan, only the array elements are preserved. Top-level fields (including gate merge fields like manager, approved) are lost. If you need context after a join, include it inside the array items before the fan, or re-attach it from a store after the join."
     edge-properties:
       error:
         type: boolean
