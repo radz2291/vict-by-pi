@@ -1,7 +1,7 @@
 {
-  "name": "@vict/app-flow",
+  "name": "@vict/lang-app",
   "version": "0.1.0",
-  "description": "App-flow grammar — Layer 2 of the Vict framework",
+  "description": "App-flow grammar \u2014 Layer 2 of the Vict framework",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "js-yaml": "^4.1.0"
+    "@vict/grammar": "file:../grammar"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

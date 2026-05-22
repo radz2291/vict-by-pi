@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { processFunction } from '../src/processors/function.js';
-import { validateEdge } from '../src/validators.js';
+import { validateEdge } from '@vict/grammar';
 import type { ProcessorContext, AppPiece, ContractDefinition } from '../src/types.js';
 import type { EngineNode, EngineEdge } from '@vict/engine';
 

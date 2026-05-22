@@ -3,8 +3,7 @@
 // ============================================================
 
 import { describe, it, expect } from 'vitest';
-import { parseGrammar, parseBlueprint } from '../src/parser.js';
-import { validateEdge } from '../src/validators.js';
+import { parseGrammar, parseBlueprint, validateEdge } from '@vict/grammar';
 import { AppGrammar } from '../src/grammar.js';
 import type { AppPiece, ContractDefinition } from '../src/types.js';
 import type { EngineNode, EngineEdge } from '@vict/engine';
@@ -111,7 +110,7 @@ grammar:
       processor: sink
 `;
     const result = parseGrammar(yaml);
-    expect(result.contracts).toEqual([]);
+    expect(result.contracts).toBeUndefined();
   });
 
   it('parses contract with enum values', () => {
@@ -175,36 +174,28 @@ grammar:
 describe('Piece contract parsing', () => {
   it('parses piece input/output contracts from blueprint', () => {
     const yaml = `
-app:
-  name: Test
-  description: Test
-grammar: test-contracts
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Entry
-      output: raw-signal
-    - id: enrich
-      type: function
-      does: Enrich
-      handler: enrich
-      input: raw-signal
-      output: enriched-signal
-    - id: display
-      type: sink
-      does: Show
-      input: enriched-signal
-  flows:
-    - name: Main
-      does: Main
-      connections:
-        - from: tap
-          to: enrich
-          carries: raw-signal
-        - from: enrich
-          to: display
-          carries: enriched-signal
+pieces:
+  - id: tap
+    type: source
+    does: Entry
+    output: raw-signal
+  - id: enrich
+    type: function
+    does: Enrich
+    handler: enrich
+    input: raw-signal
+    output: enriched-signal
+  - id: display
+    type: sink
+    does: Show
+    input: enriched-signal
+
+flows:
+  - name: Main
+    does: Main
+    connections:
+      - { from: tap, to: enrich, carries: raw-signal }
+      - { from: enrich, to: display, carries: enriched-signal }
 `;
     const result = parseBlueprint(yaml);
 
@@ -223,25 +214,19 @@ fusion:
 
   it('pieces without contracts have undefined input/output', () => {
     const yaml = `
-app:
-  name: Test
-  description: Test
-grammar: test-contracts
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Entry
-    - id: display
-      type: sink
-      does: Show
-  flows:
-    - name: Main
-      does: Main
-      connections:
-        - from: tap
-          to: display
-          carries: text
+pieces:
+  - id: tap
+    type: source
+    does: Entry
+  - id: display
+    type: sink
+    does: Show
+
+flows:
+  - name: Main
+    does: Main
+    connections:
+      - { from: tap, to: display, carries: text }
 `;
     const result = parseBlueprint(yaml);
     const tap = result.pieces.find(p => p.id === 'tap')!;

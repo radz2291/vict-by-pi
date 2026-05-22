@@ -17,7 +17,7 @@ import type {
   BootableGrammar,
 } from '@vict/engine';
 import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent, ContractDefinition } from './types.js';
-import { validateEdge, validateGraph } from './validators.js';
+import { validateEdge, validateGraph } from '@vict/grammar';
 import { DataLayer } from './data-layer.js';
 import { HandlerRegistry } from './handler-registry.js';
 import { EffectRunner } from './effects.js';

@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { GraphEngine } from '@vict/engine';
-import { parseGrammar, parseBlueprint } from '../src/parser.js';
+import { parseGrammar, parseBlueprint } from '@vict/grammar';
 import { AppGrammar } from '../src/grammar.js';
 import type { GrammarData } from '../src/grammar.js';
 import { HandlerRegistry } from '../src/handler-registry.js';
@@ -54,51 +54,43 @@ grammar:
 `;
 
 const MESSENGER_YAML = `
-app:
-  name: Test Messenger
-  description: A test messenger app
-grammar: ara-app
-fusion:
-  pool:
-    - id: send-tap
-      type: source
-      does: User taps send
-      kind: tap
-    - id: send-message
-      type: function
-      does: Send a message
-      handler: send-msg
-      contains: [validate-msg, add-timestamp, save-msg]
-    - id: validate-msg
-      type: function
-      does: Validate message
-      handler: validate
-    - id: add-timestamp
-      type: function
-      does: Add timestamp
-      handler: timestamp
-    - id: save-msg
-      type: function
-      does: Save to store
-      handler: save
-    - id: chat-output
-      type: sink
-      does: Display messages
-      format: list
-    - id: conversation-data
-      type: store
-      does: Message store
-      structure: messages
-  flows:
-    - name: Send Message
-      does: Send a text message
-      connections:
-        - from: send-tap
-          to: send-message
-          carries: message text
-        - from: send-message
-          to: chat-output
-          carries: formatted message
+pieces:
+  - id: send-tap
+    type: source
+    does: User taps send
+    kind: tap
+  - id: send-message
+    type: function
+    does: Send a message
+    handler: send-msg
+    contains: [validate-msg, add-timestamp, save-msg]
+  - id: validate-msg
+    type: function
+    does: Validate message
+    handler: validate
+  - id: add-timestamp
+    type: function
+    does: Add timestamp
+    handler: timestamp
+  - id: save-msg
+    type: function
+    does: Save to store
+    handler: save
+  - id: chat-output
+    type: sink
+    does: Display messages
+    format: list
+  - id: conversation-data
+    type: store
+    does: Message store
+    structure: messages
+
+flows:
+  - name: Send Message
+    does: Send a text message
+    connections:
+      - { from: send-tap, to: send-message, carries: message text }
+      - { from: send-message, to: chat-output, carries: formatted message }
 `;
 
 // ── Helper ──────────────────────────────────────────────────
@@ -168,7 +160,6 @@ describe('Full Stack: YAML → Parser → Engine → Grammar', () => {
     expect(loadResult.success).toBe(true);
     expect(loadResult.nodeCount).toBe(7);
     expect(loadResult.edgeCount).toBe(2);
-    expect(parsedBlueprint.app.name).toBe('Test Messenger');
     expect(parsedBlueprint.pieces).toHaveLength(7);
   });
 
@@ -219,39 +210,29 @@ grammar:
 `;
 
     const WATER_BLUEPRINT = `
-app:
-  name: Water Plant
-  description: A water treatment plant
-grammar: water-treatment
-fusion:
-  pool:
-    - id: river
-      type: source
-      does: River intake
-    - id: sediment-filter
-      type: filter
-      does: Remove sediment
-      handler: sediment
-    - id: carbon-filter
-      type: filter
-      does: Remove chemicals
-      handler: carbon
-    - id: drinking-tap
-      type: tap
-      does: Clean drinking water
-  flows:
-    - name: Treatment
-      does: Treat water
-      connections:
-        - from: river
-          to: sediment-filter
-          carries: raw water
-        - from: sediment-filter
-          to: carbon-filter
-          carries: filtered water
-        - from: carbon-filter
-          to: drinking-tap
-          carries: clean water
+pieces:
+  - id: river
+    type: source
+    does: River intake
+  - id: sediment-filter
+    type: filter
+    does: Remove sediment
+    handler: sediment
+  - id: carbon-filter
+    type: filter
+    does: Remove chemicals
+    handler: carbon
+  - id: drinking-tap
+    type: tap
+    does: Clean drinking water
+
+flows:
+  - name: Treatment
+    does: Treat water
+    connections:
+      - { from: river, to: sediment-filter, carries: raw water }
+      - { from: sediment-filter, to: carbon-filter, carries: filtered water }
+      - { from: carbon-filter, to: drinking-tap, carries: clean water }
 `;
 
     const { loadResult, parsedGrammar, grammar } = buildFromYaml(
