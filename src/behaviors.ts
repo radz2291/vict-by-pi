@@ -1,0 +1,378 @@
+// ============================================================
+// BEHAVIORS — Seven built-in transforms for function pieces
+// ============================================================
+//
+// Each behavior is a plain async function. No DSL. No special
+// syntax. They receive a behavior config, the payload, and a
+// context. They return a result.
+//
+// The function processor looks up behavior.type in BEHAVIOR_HANDLERS.
+// Same pattern as looking up a handler by name. One code path.
+
+import type { DataLayer } from './types.js';
+
+// ── Types ───────────────────────────────────────────────────
+
+export interface BehaviorConfig {
+  type: string;
+  fields: Record<string, any>;
+}
+
+export interface BehaviorContext {
+  dataLayer: DataLayer;
+  config: Record<string, string>;
+}
+
+export type BehaviorHandler = (
+  config: BehaviorConfig,
+  payload: any,
+  ctx: BehaviorContext
+) => Promise<any>;
+
+// ── Expression Resolution ───────────────────────────────────
+
+/**
+ * Resolve an expression value against a payload.
+ *
+ * Resolution rules:
+ *   - bare word → field from payload (e.g. `customer` → payload.customer)
+ *   - 'quoted text' → literal string
+ *   - expr + expr → string concatenation
+ *   - {{field}} → payload field (for template strings)
+ */
+export function resolveExpression(
+  expression: any,
+  payload: any
+): any {
+  // Non-string values pass through as-is (numbers, booleans, objects)
+  if (typeof expression !== 'string') return expression;
+
+  // Handle concatenation with +
+  if (expression.includes('+')) {
+    return resolveConcatenation(expression, payload);
+  }
+
+  // Handle template syntax {{field}}
+  const templateMatch = expression.match(/\{\{(\w+)\}\}/);
+  if (templateMatch) {
+    return resolveTemplate(expression, payload);
+  }
+
+  // Single-quoted literal: 'text'
+  const literalMatch = expression.match(/^'(.*)'$/);
+  if (literalMatch) {
+    return literalMatch[1];
+  }
+
+  // Bare word → field reference
+  if (/^\w+$/.test(expression)) {
+    return payload[expression];
+  }
+
+  // Anything else → return as literal
+  return expression;
+}
+
+/**
+ * Resolve a concatenation expression: 'prefix ' + field + ' suffix'
+ */
+function resolveConcatenation(expression: string, payload: any): string {
+  // Split on + while preserving the parts
+  const parts = splitOnPlus(expression);
+  return parts
+    .map(part => {
+      const trimmed = part.trim();
+      if (!trimmed) return '';
+
+      // Literal
+      const literalMatch = trimmed.match(/^'(.*)'$/);
+      if (literalMatch) return literalMatch[1];
+
+      // Template
+      if (trimmed.includes('{{')) {
+        return resolveTemplate(trimmed, payload);
+      }
+
+      // Bare word → field reference
+      if (/^\w+$/.test(trimmed)) {
+        const val = payload[trimmed];
+        return val !== undefined ? String(val) : '';
+      }
+
+      return trimmed;
+    })
+    .join('');
+}
+
+/**
+ * Split a string on + signs, respecting quoted sections.
+ */
+function splitOnPlus(expression: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let inQuote = false;
+
+  for (let i = 0; i < expression.length; i++) {
+    const ch = expression[i];
+
+    if (ch === "'" && !inQuote) {
+      inQuote = true;
+      current += ch;
+    } else if (ch === "'" && inQuote) {
+      inQuote = false;
+      current += ch;
+    } else if (ch === '+' && !inQuote) {
+      parts.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+
+  if (current) parts.push(current);
+  return parts;
+}
+
+/**
+ * Resolve {{field}} template references in a string.
+ */
+function resolveTemplate(template: string, payload: any): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    const val = payload[key];
+    return val !== undefined ? String(val) : '';
+  });
+}
+
+// ── Config Reference Resolution ─────────────────────────────
+
+/**
+ * Resolve {{config.X}} references in a string from runtime config.
+ */
+export function resolveConfigReferences(
+  value: string,
+  config: Record<string, string>
+): string {
+  return value.replace(/\{\{config\.(\w+)\}\}/g, (_, key) => {
+    const resolved = config[key];
+    if (resolved === undefined) {
+      throw new Error(`Config reference {{config.${key}}} not found in environment`);
+    }
+    return resolved;
+  });
+}
+
+// ── Behavior Implementations ────────────────────────────────
+
+/**
+ * 1. map — Transform fields from input to output.
+ *
+ * Each key in `fields` maps to an expression resolved against the payload.
+ */
+async function executeMap(
+  config: BehaviorConfig,
+  payload: any,
+  _ctx: BehaviorContext
+): Promise<any> {
+  const result: Record<string, any> = {};
+  for (const [key, expression] of Object.entries(config.fields)) {
+    result[key] = resolveExpression(expression, payload);
+  }
+  return result;
+}
+
+/**
+ * 2. call — HTTP request to an external service.
+ *
+ * Config references: {{config.X}} resolved from environment.
+ * Returns response body as JSON. Non-2xx throws.
+ */
+async function executeCall(
+  config: BehaviorConfig,
+  payload: any,
+  ctx: BehaviorContext
+): Promise<any> {
+  const { url, method, headers, body, timeout } = config.fields;
+
+  // Resolve config references in URL and header values
+  const resolvedUrl = typeof url === 'string'
+    ? resolveConfigReferences(url, ctx.config)
+    : url;
+
+  const resolvedHeaders: Record<string, string> = {};
+  if (headers && typeof headers === 'object') {
+    for (const [key, value] of Object.entries(headers)) {
+      const resolved = resolveExpression(value, payload);
+      const headerStr = typeof resolved === 'string'
+        ? resolveConfigReferences(resolved, ctx.config)
+        : String(resolved);
+      resolvedHeaders[key] = headerStr;
+    }
+  }
+
+  // Resolve body expression
+  const resolvedBody = body !== undefined
+    ? resolveExpression(body, payload)
+    : undefined;
+
+  const response = await fetch(resolvedUrl, {
+    method: method ?? 'GET',
+    headers: resolvedHeaders,
+    body: method !== 'GET' ? JSON.stringify(resolvedBody) : undefined,
+    signal: timeout ? AbortSignal.timeout(timeout) : undefined,
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * 3. write — Write to a store.
+ *
+ * Intent: append | replace-all | upsert | delete
+ * Output: passes input through unchanged (write is a side effect).
+ */
+async function executeWrite(
+  config: BehaviorConfig,
+  payload: any,
+  ctx: BehaviorContext
+): Promise<any> {
+  const { store, intent } = config.fields;
+
+  switch (intent) {
+    case 'append':
+      ctx.dataLayer.write(store, payload);
+      break;
+
+    case 'replace-all':
+      ctx.dataLayer.setAll(store, Array.isArray(payload) ? payload : [payload]);
+      break;
+
+    case 'upsert': {
+      // Upsert: update if item with same id exists, otherwise append
+      const existing = ctx.dataLayer.read(store);
+      const idx = existing.findIndex(item => item.id === payload.id);
+      if (idx >= 0) {
+        ctx.dataLayer.update(store, payload.id, payload);
+      } else {
+        ctx.dataLayer.write(store, payload);
+      }
+      break;
+    }
+
+    case 'delete':
+      if (payload.id) {
+        ctx.dataLayer.remove(store, payload.id);
+      }
+      break;
+
+    default:
+      throw new Error(`Unknown write intent: "${intent}". Must be: append, replace-all, upsert, or delete`);
+  }
+
+  return payload; // write passes through the data
+}
+
+/**
+ * 4. route — Branch on a field value.
+ *
+ * Returns { branch: matchedName, data: payload }.
+ * Default branch: `_` (underscore) as catch-all.
+ */
+async function executeRoute(
+  config: BehaviorConfig,
+  payload: any,
+  _ctx: BehaviorContext
+): Promise<any> {
+  const { field, branches } = config.fields;
+  const value = String(payload[field]);
+  const branch = branches[value] ?? branches['_'] ?? value;
+  return { branch, data: payload };
+}
+
+/**
+ * 5. pick — Select specific fields.
+ *
+ * Output: new object with only listed fields.
+ */
+async function executePick(
+  config: BehaviorConfig,
+  payload: any,
+  _ctx: BehaviorContext
+): Promise<any> {
+  const fields: string[] = config.fields.fields;
+  const result: Record<string, any> = {};
+  for (const field of fields) {
+    if (field in payload) {
+      result[field] = payload[field];
+    }
+  }
+  return result;
+}
+
+/**
+ * 6. default — Fill missing fields with defaults.
+ *
+ * If field exists in input, kept. If absent, default applied.
+ */
+async function executeDefault(
+  config: BehaviorConfig,
+  payload: any,
+  _ctx: BehaviorContext
+): Promise<any> {
+  const result = { ...payload };
+  const values = config.fields.values;
+  for (const [key, expression] of Object.entries(values)) {
+    if (!(key in result) || result[key] === undefined) {
+      result[key] = resolveExpression(expression, payload);
+    }
+  }
+  return result;
+}
+
+/**
+ * 7. template — Produce a string from a template.
+ *
+ * {{field}} references resolved from payload.
+ * Output: single string.
+ */
+async function executeTemplate(
+  config: BehaviorConfig,
+  payload: any,
+  _ctx: BehaviorContext
+): Promise<any> {
+  const template: string = config.fields.template;
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    const val = payload[key];
+    return val !== undefined ? String(val) : '';
+  });
+}
+
+// ── Behavior Registry ───────────────────────────────────────
+
+export const BEHAVIOR_HANDLERS: Record<string, BehaviorHandler> = {
+  map: executeMap,
+  call: executeCall,
+  write: executeWrite,
+  route: executeRoute,
+  pick: executePick,
+  default: executeDefault,
+  template: executeTemplate,
+};
+
+/**
+ * Execute a behavior by type. Looks up the handler, throws on unknown type.
+ */
+export async function executeBehavior(
+  config: BehaviorConfig,
+  payload: any,
+  ctx: BehaviorContext
+): Promise<any> {
+  const handler = BEHAVIOR_HANDLERS[config.type];
+  if (!handler) {
+    throw new Error(`Unknown behavior type: "${config.type}". Must be one of: ${Object.keys(BEHAVIOR_HANDLERS).join(', ')}`);
+  }
+  return handler(config, payload, ctx);
+}

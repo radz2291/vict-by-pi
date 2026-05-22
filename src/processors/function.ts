@@ -1,10 +1,21 @@
 // ============================================================
-// FUNCTION PROCESSOR — The brain
+// FUNCTION PROCESSOR — Behavior → Handler → Passthrough
 // ============================================================
+//
+// Priority: behavior property → handler property → passthrough.
+// If both behavior and handler are set, behavior wins.
+//
+// Contract enforcement wraps both behaviors and handlers.
+// Error path routing delivers errors to error-output wires.
 
 import type { EngineNode, ProcessResult } from '@vict/engine';
-import type { ProcessorContext } from '../types.js';
+import type { ProcessorContext, ContractDefinition } from '../types.js';
 import { resolvePieceParams } from '../params.js';
+import { executeBehavior } from '../behaviors.js';
+import type { BehaviorContext } from '../behaviors.js';
+import { ShapeChecker } from '@vict/engine';
+
+const shapeChecker = new ShapeChecker();
 
 export async function processFunction(
   node: EngineNode,
@@ -16,7 +27,7 @@ export async function processFunction(
     return { result: payload, targets: [] };
   }
 
-  // Resolve params
+  // Resolve params — merge into payload
   const flowConfig = ctx.executionFlow
     ? ctx.flows.get(ctx.executionFlow)?.config
     : undefined;
@@ -45,44 +56,58 @@ export async function processFunction(
   try {
     let result: any;
 
-    // Execute
-    const handlerCtx = { dataLayer: ctx.dataLayer };
-    const handlerName = piece.properties?.handler;
-    const contains = piece.contains;
+    // 1. Check for behavior property → execute behavior
+    const behavior = piece.properties?.behavior;
+    if (behavior) {
+      const behaviorCtx: BehaviorContext = {
+        dataLayer: ctx.dataLayer,
+        config: piece.properties?.config ?? {},
+      };
+      result = await executeBehavior(behavior, payload, behaviorCtx);
+    }
+    // 2. Check for handler property → call handler
+    else {
+      const handlerName = piece.properties?.handler;
+      const contains = piece.contains;
 
-    if (contains && contains.length > 0) {
-      // Composed function — run parent handler, then inner handlers sequentially
-      const handler = handlerName ? ctx.handlerRegistry.getHandler(handlerName) : undefined;
-      let currentPayload = payload;
+      if (contains && contains.length > 0) {
+        // Composed function — run parent handler, then inner handlers sequentially
+        const handler = handlerName ? ctx.handlerRegistry.getHandler(handlerName) : undefined;
+        let currentPayload = payload;
 
-      if (handler) {
-        result = await handler(currentPayload, handlerCtx);
-        currentPayload = result;
-      }
+        if (handler) {
+          result = await handler(currentPayload, { dataLayer: ctx.dataLayer });
+          currentPayload = result;
+        }
 
-      for (const innerId of contains) {
-        const innerPiece = ctx.pieces.get(innerId);
-        if (!innerPiece) continue;
-        const innerHandlerName = innerPiece.properties?.handler;
-        const innerHandler = innerHandlerName ? ctx.handlerRegistry.getHandler(innerHandlerName) : undefined;
-        if (innerHandler) {
-          currentPayload = await innerHandler(currentPayload, handlerCtx);
+        for (const innerId of contains) {
+          const innerPiece = ctx.pieces.get(innerId);
+          if (!innerPiece) continue;
+          const innerHandlerName = innerPiece.properties?.handler;
+          const innerHandler = innerHandlerName ? ctx.handlerRegistry.getHandler(innerHandlerName) : undefined;
+          if (innerHandler) {
+            currentPayload = await innerHandler(currentPayload, { dataLayer: ctx.dataLayer });
+          }
+        }
+
+        result = currentPayload;
+      } else {
+        // Simple function
+        const handler = handlerName
+          ? ctx.handlerRegistry.getHandler(handlerName)
+          : undefined;
+
+        if (handler) {
+          result = await handler(payload, { dataLayer: ctx.dataLayer });
+        } else {
+          // 3. No behavior, no handler → passthrough
+          result = payload;
         }
       }
-
-      result = currentPayload;
-    } else {
-      // Simple function
-      const handler = handlerName
-        ? ctx.handlerRegistry.getHandler(handlerName)
-        : undefined;
-
-      if (handler) {
-        result = await handler(payload, handlerCtx);
-      } else {
-        result = payload; // no handler → pass through
-      }
     }
+
+    // Enforce output contract (if declared)
+    enforceOutputContract(node.id, piece, result, ctx);
 
     // Store cache
     ctx.effectRunner.storeCache(node.id, result);
@@ -93,7 +118,13 @@ export async function processFunction(
     return buildTargets(node.id, result, ctx);
 
   } catch (err) {
-    // Run error effect
+    // Try error wire routing
+    const errorTargets = routeError(node.id, payload, err, ctx);
+    if (errorTargets) {
+      return errorTargets;
+    }
+
+    // No error wire → run error effect and re-throw
     await ctx.effectRunner.runErrorEffect(node.id, err);
     throw err;
 
@@ -103,6 +134,82 @@ export async function processFunction(
       ctx.emitEvent({ type: 'loading', pieceId: node.id, payload: false });
     }
   }
+}
+
+// ── Contract Enforcement ────────────────────────────────────
+
+function enforceOutputContract(
+  nodeId: string,
+  piece: import('../types.js').AppPiece,
+  result: any,
+  ctx: ProcessorContext
+): void {
+  const contractName = piece.output;
+  if (!contractName) return;
+
+  const contracts = (ctx as any).contracts as Map<string, ContractDefinition> | undefined;
+  if (!contracts || !contracts.has(contractName)) return;
+
+  const contract = contracts.get(contractName)!;
+  const contractShape = {
+    fields: contract.fields.map(f => ({
+      name: f.name,
+      type: f.type,
+      required: f.required,
+      values: f.values,
+      of: f.of,
+    })),
+  };
+
+  const validation = shapeChecker.validate(result, contractShape);
+  if (!validation.valid) {
+    const source = piece.properties?.behavior
+      ? `Behavior "${piece.properties.behavior.type}"`
+      : piece.properties?.handler
+        ? `Handler "${piece.properties.handler}"`
+        : 'Passthrough';
+
+    throw new Error(
+      `${source} on "${nodeId}" violated output contract "${contractName}": ` +
+      validation.errors.map(e => e.message).join('; ')
+    );
+  }
+}
+
+// ── Error Wire Routing ──────────────────────────────────────
+
+/**
+ * When a function throws, check for error-output wires.
+ * If found, construct error-signal and deliver to those wires.
+ * If not found, return null (caller re-throws).
+ */
+function routeError(
+  nodeId: string,
+  payload: any,
+  err: unknown,
+  ctx: ProcessorContext
+): ProcessResult | null {
+  const outgoing = ctx.getOutgoing(nodeId);
+  const errorWires = outgoing.filter(
+    (edge: any) => edge.properties?.error === true || edge.properties?.error === 'true'
+  );
+
+  if (errorWires.length === 0) return null;
+
+  const errorSignal = {
+    pieceId: nodeId,
+    error: err instanceof Error ? err.message : String(err),
+    payload: payload,
+    timestamp: new Date().toISOString(),
+  };
+
+  return {
+    result: errorSignal,
+    targets: errorWires.map((edge: any) => ({
+      edgeId: edge.id,
+      payload: errorSignal,
+    })),
+  };
 }
 
 // ── Target Builder ──────────────────────────────────────────
@@ -144,11 +251,14 @@ function buildTargets(
   // Filter edges by branch and flow scope
   const targets = [];
   for (const edge of outgoing) {
+    // Skip error wires for normal delivery
+    if (edge.properties?.error) continue;
+
     // Branch filter
     if (edge.properties?.on && edge.properties.on !== branch) continue;
 
     // Flow scope — connections only fire within their flow
-    // Exception: Data → Function is cross-flow
+    // Exception: Store → Function is cross-flow
     const fromPiece = ctx.pieces.get(edge.from);
     if (ctx.executionFlow && edge.scope && edge.scope !== ctx.executionFlow) {
       if (fromPiece?.type !== 'store') continue;

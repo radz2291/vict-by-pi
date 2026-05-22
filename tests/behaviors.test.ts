@@ -1,0 +1,931 @@
+// ============================================================
+// BEHAVIORS TEST — Seven built-in transforms
+// ============================================================
+
+import { describe, it, expect, vi } from 'vitest';
+import {
+  executeBehavior,
+  BEHAVIOR_HANDLERS,
+  resolveExpression,
+  resolveConfigReferences,
+} from '../src/behaviors.js';
+import type { BehaviorConfig, BehaviorContext } from '../src/behaviors.js';
+import type { DataLayer, IDataStore } from '../src/types.js';
+
+// ── Helpers ─────────────────────────────────────────────────
+
+function makeDataLayer(): DataLayer {
+  const stores = new Map<string, any[]>();
+  return {
+    read: (id: string) => stores.get(id) ?? [],
+    write: (id: string, data: any) => {
+      const arr = stores.get(id) ?? [];
+      arr.push(data);
+      stores.set(id, arr);
+    },
+    remove: (id: string, itemId: string) => {
+      const arr = stores.get(id) ?? [];
+      stores.set(id, arr.filter(item => item.id !== itemId));
+    },
+    clear: (id: string) => stores.set(id, []),
+    update: (id: string, itemId: string, changes: any) => {
+      const arr = stores.get(id) ?? [];
+      const idx = arr.findIndex(item => item.id === itemId);
+      if (idx >= 0) arr[idx] = { ...arr[idx], ...changes };
+    },
+    setAll: (id: string, items: any[]) => stores.set(id, items),
+    getStore: (id: string): IDataStore<any[]> | undefined => undefined,
+    init: () => {},
+    executeWriteIntent: () => {},
+  };
+}
+
+function makeCtx(overrides?: Partial<BehaviorContext>): BehaviorContext {
+  return {
+    dataLayer: makeDataLayer(),
+    config: {},
+    ...overrides,
+  };
+}
+
+// ── Expression Resolution ───────────────────────────────────
+
+describe('resolveExpression', () => {
+  it('bare word → field from payload', () => {
+    expect(resolveExpression('customer', { customer: 'Alice' })).toBe('Alice');
+  });
+
+  it('missing field → undefined', () => {
+    expect(resolveExpression('missing', { other: 1 })).toBeUndefined();
+  });
+
+  it('single-quoted literal', () => {
+    expect(resolveExpression("'hello world'", {})).toBe('hello world');
+  });
+
+  it('concatenation with +', () => {
+    const result = resolveExpression("'Order ' + orderId + ' charged $' + amount", {
+      orderId: 'ABC',
+      amount: '99',
+    });
+    expect(result).toBe('Order ABC charged $99');
+  });
+
+  it('template syntax {{field}}', () => {
+    expect(resolveExpression('{{text}} — {{sender}}', { text: 'Hello', sender: 'Alice' }))
+      .toBe('Hello — Alice');
+  });
+
+  it('non-string passes through', () => {
+    expect(resolveExpression(42, {})).toBe(42);
+    expect(resolveExpression(true, {})).toBe(true);
+    expect(resolveExpression({ key: 'val' }, {})).toEqual({ key: 'val' });
+  });
+
+  it('field reference + literal concatenation', () => {
+    expect(resolveExpression("field1 + ' and ' + field2", { field1: 'A', field2: 'B' }))
+      .toBe('A and B');
+  });
+
+  it('missing field in concatenation → empty string', () => {
+    expect(resolveExpression("'prefix: ' + missing", {})).toBe('prefix: ');
+  });
+});
+
+// ── Config Reference Resolution ─────────────────────────────
+
+describe('resolveConfigReferences', () => {
+  it('resolves {{config.X}} from config map', () => {
+    expect(resolveConfigReferences('Bearer {{config.API_KEY}}', { API_KEY: 'secret123' }))
+      .toBe('Bearer secret123');
+  });
+
+  it('throws on missing config key', () => {
+    expect(() => resolveConfigReferences('{{config.MISSING}}', {}))
+      .toThrow('Config reference {{config.MISSING}} not found');
+  });
+
+  it('no config references → returns as-is', () => {
+    expect(resolveConfigReferences('plain text', { KEY: 'val' }))
+      .toBe('plain text');
+  });
+
+  it('multiple config references', () => {
+    expect(resolveConfigReferences('{{config.A}}-{{config.B}}', { A: 'x', B: 'y' }))
+      .toBe('x-y');
+  });
+});
+
+// ── 1. map ──────────────────────────────────────────────────
+
+describe('map behavior', () => {
+  it('maps field references', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { recipient: 'customer', subject: 'topic' },
+    };
+
+    const result = await executeBehavior(config, { customer: 'Alice', topic: 'Hello' }, makeCtx());
+    expect(result).toEqual({ recipient: 'Alice', subject: 'Hello' });
+  });
+
+  it('maps with literal values', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { channel: "'email'", priority: "'high'" },
+    };
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toEqual({ channel: 'email', priority: 'high' });
+  });
+
+  it('maps with concatenation', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { message: "'Order ' + orderId + ' charged $' + amount" },
+    };
+
+    const result = await executeBehavior(config, { orderId: '123', amount: '50' }, makeCtx());
+    expect(result).toEqual({ message: 'Order 123 charged $50' });
+  });
+
+  it('maps with template syntax', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { display: '{{text}} — {{sender}}' },
+    };
+
+    const result = await executeBehavior(config, { text: 'Hi', sender: 'Bob' }, makeCtx());
+    expect(result).toEqual({ display: 'Hi — Bob' });
+  });
+
+  it('missing field returns undefined in map', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { name: 'nonexistent' },
+    };
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toEqual({ name: undefined });
+  });
+
+  it('non-string values pass through', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { count: 42, active: true },
+    };
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toEqual({ count: 42, active: true });
+  });
+});
+
+// ── 2. call ─────────────────────────────────────────────────
+
+describe('call behavior', () => {
+  it('makes successful request and returns body', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/data',
+        method: 'GET',
+      },
+    };
+
+    // Mock fetch
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ id: 1, status: 'ok' }),
+    });
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toEqual({ id: 1, status: 'ok' });
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('throws on non-2xx status', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/fail',
+        method: 'GET',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: () => Promise.resolve('Internal Server Error'),
+    });
+
+    await expect(executeBehavior(config, {}, makeCtx())).rejects.toThrow('HTTP 500');
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('resolves config references in headers', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/data',
+        method: 'POST',
+        headers: { Authorization: "'Bearer ' + {{config.API_KEY}}" },
+        body: 'payload',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ success: true }),
+    });
+
+    const ctx = makeCtx({ config: { API_KEY: 'secret123' } });
+    await executeBehavior(config, { payload: { data: 'test' } }, ctx);
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/data',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer secret123' },
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('resolves body expression from payload', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/submit',
+        method: 'POST',
+        body: 'orderData',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ ok: true }),
+    });
+
+    await executeBehavior(config, { orderData: { id: 1 } }, makeCtx());
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/submit',
+      expect.objectContaining({
+        body: JSON.stringify({ id: 1 }),
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+});
+
+// ── 3. write ────────────────────────────────────────────────
+
+describe('write behavior', () => {
+  it('append adds item to store', async () => {
+    const dataLayer = makeDataLayer();
+    dataLayer.write('messages', { id: 1, text: 'existing' });
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'messages', intent: 'append' },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { id: 2, text: 'new' },
+      makeCtx({ dataLayer })
+    );
+
+    // Returns payload unchanged (passthrough)
+    expect(result).toEqual({ id: 2, text: 'new' });
+    expect(dataLayer.read('messages')).toHaveLength(2);
+  });
+
+  it('replace-all replaces store contents', async () => {
+    const dataLayer = makeDataLayer();
+    dataLayer.write('messages', { id: 1, text: 'old' });
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'messages', intent: 'replace-all' },
+    };
+
+    await executeBehavior(
+      config,
+      [{ id: 2, text: 'new' }],
+      makeCtx({ dataLayer })
+    );
+
+    expect(dataLayer.read('messages')).toEqual([{ id: 2, text: 'new' }]);
+  });
+
+  it('upsert updates existing item', async () => {
+    const dataLayer = makeDataLayer();
+    dataLayer.write('items', { id: 'a', name: 'old' });
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'items', intent: 'upsert' },
+    };
+
+    await executeBehavior(
+      config,
+      { id: 'a', name: 'updated' },
+      makeCtx({ dataLayer })
+    );
+
+    const items = dataLayer.read('items');
+    expect(items).toHaveLength(1);
+    expect(items[0].name).toBe('updated');
+  });
+
+  it('upsert appends when item does not exist', async () => {
+    const dataLayer = makeDataLayer();
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'items', intent: 'upsert' },
+    };
+
+    await executeBehavior(
+      config,
+      { id: 'a', name: 'new' },
+      makeCtx({ dataLayer })
+    );
+
+    const items = dataLayer.read('items');
+    expect(items).toHaveLength(1);
+    expect(items[0].name).toBe('new');
+  });
+
+  it('delete removes item by id', async () => {
+    const dataLayer = makeDataLayer();
+    dataLayer.write('items', { id: 'a', name: 'keep' });
+    dataLayer.write('items', { id: 'b', name: 'delete' });
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'items', intent: 'delete' },
+    };
+
+    await executeBehavior(
+      config,
+      { id: 'b' },
+      makeCtx({ dataLayer })
+    );
+
+    const items = dataLayer.read('items');
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe('a');
+  });
+
+  it('passthrough works — write returns input unchanged', async () => {
+    const dataLayer = makeDataLayer();
+    const payload = { id: 1, text: 'hello' };
+
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'messages', intent: 'append' },
+    };
+
+    const result = await executeBehavior(config, payload, makeCtx({ dataLayer }));
+    expect(result).toBe(payload);
+  });
+
+  it('throws on unknown intent', async () => {
+    const config: BehaviorConfig = {
+      type: 'write',
+      fields: { store: 'messages', intent: 'invalid' },
+    };
+
+    await expect(executeBehavior(config, {}, makeCtx())).rejects.toThrow('Unknown write intent');
+  });
+});
+
+// ── 4. route ────────────────────────────────────────────────
+
+describe('route behavior', () => {
+  it('matching branch returns correct branch name and data', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'category',
+        branches: { billing: 'finance', technical: 'engineering', general: 'support' },
+      },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { category: 'billing', text: 'My bill is wrong' },
+      makeCtx()
+    );
+
+    expect(result).toEqual({
+      branch: 'finance',
+      data: { category: 'billing', text: 'My bill is wrong' },
+    });
+  });
+
+  it('non-matching falls to default underscore', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'category',
+        branches: { billing: 'finance', _: 'general' },
+      },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { category: 'unknown', text: 'Help' },
+      makeCtx()
+    );
+
+    expect(result.branch).toBe('general');
+  });
+
+  it('no default and no match → returns raw value as branch', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'status',
+        branches: { ok: 'success' },
+      },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { status: 'pending', text: 'Waiting' },
+      makeCtx()
+    );
+
+    expect(result.branch).toBe('pending');
+  });
+});
+
+// ── 5. pick ─────────────────────────────────────────────────
+
+describe('pick behavior', () => {
+  it('present fields included, absent fields omitted', async () => {
+    const config: BehaviorConfig = {
+      type: 'pick',
+      fields: { fields: ['id', 'status', 'customer'] },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { id: 1, status: 'ok', customer: 'Alice', extra: 'removed' },
+      makeCtx()
+    );
+
+    expect(result).toEqual({ id: 1, status: 'ok', customer: 'Alice' });
+  });
+
+  it('absent fields omitted from result', async () => {
+    const config: BehaviorConfig = {
+      type: 'pick',
+      fields: { fields: ['id', 'missing'] },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { id: 1, status: 'ok' },
+      makeCtx()
+    );
+
+    expect(result).toEqual({ id: 1 });
+  });
+
+  it('empty list returns empty object', async () => {
+    const config: BehaviorConfig = {
+      type: 'pick',
+      fields: { fields: [] },
+    };
+
+    const result = await executeBehavior(config, { id: 1 }, makeCtx());
+    expect(result).toEqual({});
+  });
+});
+
+// ── 6. default ──────────────────────────────────────────────
+
+describe('default behavior', () => {
+  it('absent field gets default', async () => {
+    const config: BehaviorConfig = {
+      type: 'default',
+      fields: { values: { page: 1, limit: 20, sort: "'created_at'" } },
+    };
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toEqual({ page: 1, limit: 20, sort: 'created_at' });
+  });
+
+  it('present field keeps its value', async () => {
+    const config: BehaviorConfig = {
+      type: 'default',
+      fields: { values: { page: 1, limit: 20 } },
+    };
+
+    const result = await executeBehavior(config, { page: 5 }, makeCtx());
+    expect(result).toEqual({ page: 5, limit: 20 });
+  });
+
+  it('undefined field gets default', async () => {
+    const config: BehaviorConfig = {
+      type: 'default',
+      fields: { values: { name: "'unknown'" } },
+    };
+
+    const result = await executeBehavior(config, { name: undefined }, makeCtx());
+    expect(result).toEqual({ name: 'unknown' });
+  });
+});
+
+// ── 7. template ─────────────────────────────────────────────
+
+describe('template behavior', () => {
+  it('field references resolve', async () => {
+    const config: BehaviorConfig = {
+      type: 'template',
+      fields: { template: 'Order {{id}}: {{status}}' },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { id: 'ABC123', status: 'shipped' },
+      makeCtx()
+    );
+
+    expect(result).toBe('Order ABC123: shipped');
+  });
+
+  it('missing fields become empty string', async () => {
+    const config: BehaviorConfig = {
+      type: 'template',
+      fields: { template: 'Hello {{name}}, your order {{id}} is ready' },
+    };
+
+    const result = await executeBehavior(config, { name: 'Alice' }, makeCtx());
+    expect(result).toBe('Hello Alice, your order  is ready');
+  });
+
+  it('no references returns literal', async () => {
+    const config: BehaviorConfig = {
+      type: 'template',
+      fields: { template: 'No variables here' },
+    };
+
+    const result = await executeBehavior(config, {}, makeCtx());
+    expect(result).toBe('No variables here');
+  });
+
+  it('numeric field resolves to string', async () => {
+    const config: BehaviorConfig = {
+      type: 'template',
+      fields: { template: 'Total: ${{amount}}' },
+    };
+
+    const result = await executeBehavior(config, { amount: 42.5 }, makeCtx());
+    expect(result).toBe('Total: $42.5');
+  });
+});
+
+// ── Unknown behavior ────────────────────────────────────────
+
+describe('unknown behavior type', () => {
+  it('throws on unknown behavior type', async () => {
+    const config: BehaviorConfig = { type: 'nonexistent', fields: {} };
+    await expect(executeBehavior(config, {}, makeCtx())).rejects.toThrow(
+      'Unknown behavior type: "nonexistent"'
+    );
+  });
+});
+
+// ── Behavior Registry ───────────────────────────────────────
+
+describe('BEHAVIOR_HANDLERS registry', () => {
+  it('has all seven behaviors', () => {
+    const names = Object.keys(BEHAVIOR_HANDLERS);
+    expect(names.sort()).toEqual(['call', 'default', 'map', 'pick', 'route', 'template', 'write']);
+  });
+
+  it('each handler is a function', () => {
+    for (const [name, handler] of Object.entries(BEHAVIOR_HANDLERS)) {
+      expect(typeof handler, `Behavior "${name}" should be a function`).toBe('function');
+    }
+  });
+});
+
+// ── Integration: Function Processor ─────────────────────────
+
+describe('function processor integration with behaviors', () => {
+  it('function piece with behavior property → behavior executes', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'transform-msg',
+      type: 'function',
+      does: 'Transform message',
+      properties: {
+        behavior: {
+          type: 'map',
+          fields: { display: "'MSG: ' + text" },
+        },
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['transform-msg', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'transform-msg', type: 'function', properties: {}, children: [], parent: null },
+      { text: 'Hello' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ display: 'MSG: Hello' });
+  });
+
+  it('function piece with handler property → handler executes, behavior NOT checked', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const handlerFn = vi.fn().mockResolvedValue({ processed: true });
+
+    const piece = {
+      id: 'run-handler',
+      type: 'function',
+      does: 'Run handler',
+      properties: { handler: 'myHandler' },
+    };
+
+    const ctx = {
+      pieces: new Map([['run-handler', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: (name: string) => name === 'myHandler' ? handlerFn : undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'run-handler', type: 'function', properties: {}, children: [], parent: null },
+      { input: 'data' },
+      ctx as any
+    );
+
+    expect(handlerFn).toHaveBeenCalledOnce();
+    expect(result.result).toEqual({ processed: true });
+  });
+
+  it('function piece with neither → passthrough', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'passthrough',
+      type: 'function',
+      does: 'Pass through',
+      properties: {},
+    };
+
+    const ctx = {
+      pieces: new Map([['passthrough', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'passthrough', type: 'function', properties: {}, children: [], parent: null },
+      { original: 'data' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ original: 'data' });
+  });
+
+  it('function piece with behavior AND handler → behavior wins', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const handlerFn = vi.fn().mockResolvedValue({ handler: 'result' });
+
+    const piece = {
+      id: 'both',
+      type: 'function',
+      does: 'Has both',
+      properties: {
+        behavior: {
+          type: 'template',
+          fields: { template: 'Behavior wins: {{value}}' },
+        },
+        handler: 'shouldNotRun',
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['both', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: (name: string) => name === 'shouldNotRun' ? handlerFn : undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'both', type: 'function', properties: {}, children: [], parent: null },
+      { value: 'yes' },
+      ctx as any
+    );
+
+    // Behavior executed, handler NOT called
+    expect(handlerFn).not.toHaveBeenCalled();
+    expect(result.result).toBe('Behavior wins: yes');
+  });
+
+  it('function piece with behavior AND output contract → contract validated', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+    const { ShapeChecker } = await import('@vict/engine');
+
+    const piece = {
+      id: 'contract-test',
+      type: 'function',
+      does: 'Test contract',
+      output: 'test-contract',
+      properties: {
+        behavior: {
+          type: 'map',
+          fields: { name: 'user' },
+        },
+      },
+    };
+
+    const contracts = new Map();
+    contracts.set('test-contract', {
+      name: 'test-contract',
+      fields: [
+        { name: 'name', type: 'string', required: true },
+      ],
+    });
+
+    const ctx = {
+      pieces: new Map([['contract-test', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+      contracts,
+    };
+
+    const result = await processFunction(
+      { id: 'contract-test', type: 'function', properties: {}, children: [], parent: null },
+      { user: 'Alice' },
+      ctx as any
+    );
+
+    // Should succeed — behavior output { name: 'Alice' } satisfies contract
+    expect(result.result).toEqual({ name: 'Alice' });
+  });
+
+  it('function piece with behavior that violates output contract → throws', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'contract-fail',
+      type: 'function',
+      does: 'Fail contract',
+      output: 'strict-contract',
+      properties: {
+        behavior: {
+          type: 'pick',
+          fields: { fields: ['onlyThis'] },
+        },
+      },
+    };
+
+    const contracts = new Map();
+    contracts.set('strict-contract', {
+      name: 'strict-contract',
+      fields: [
+        { name: 'required', type: 'string', required: true },
+      ],
+    });
+
+    const ctx = {
+      pieces: new Map([['contract-fail', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      dataLayer: makeDataLayer(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+      contracts,
+    };
+
+    await expect(
+      processFunction(
+        { id: 'contract-fail', type: 'function', properties: {}, children: [], parent: null },
+        { onlyThis: 'data' },
+        ctx as any
+      )
+    ).rejects.toThrow('violated output contract "strict-contract"');
+  });
+});
