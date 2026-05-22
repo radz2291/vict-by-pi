@@ -44,6 +44,11 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
       },
       (nodeId) => engine.getOutgoing(nodeId)
     );
+
+    // Wire getIncoming if grammar supports it
+    if ('setIncomingLookup' in grammar && typeof (grammar as any).setIncomingLookup === 'function') {
+      (grammar as any).setIncomingLookup((nodeId: string) => engine.getIncoming(nodeId));
+    }
   }
 
   // 5. Return AppInstance
