@@ -57,13 +57,31 @@ export async function processFunction(
     let result: any;
 
     // 1. Check for behavior property → execute behavior
-    const behavior = piece.properties?.behavior;
-    if (behavior) {
+    const behaviorProp = piece.properties?.behavior;
+    if (behaviorProp) {
+      // Behavior can be stored in two formats:
+      //   Object: { type: 'map', fields: { ... } } — from test setup or future API
+      //   String: 'call' with fields flattened into properties — from YAML/operator
+      let behaviorConfig: { type: string; fields: Record<string, any> };
+      if (typeof behaviorProp === 'string') {
+        // Flat format: behavior is a string, fields are sibling properties
+        const { behavior, handler, does, input, output, contains, params, logic, config: _, ...behaviorFields } = piece.properties;
+        behaviorConfig = {
+          type: behaviorProp,
+          fields: behaviorFields,
+        };
+      } else if (typeof behaviorProp === 'object' && behaviorProp.type) {
+        // Object format: behavior is already { type, fields }
+        behaviorConfig = behaviorProp;
+      } else {
+        throw new Error(`Invalid behavior definition on piece "${node.id}": expected a string or { type, fields } object`);
+      }
+
       const behaviorCtx: BehaviorContext = {
         stateManager: ctx.stateManager,
         config: piece.properties?.config ?? {},
       };
-      result = await executeBehavior(behavior, payload, behaviorCtx);
+      result = await executeBehavior(behaviorConfig, payload, behaviorCtx);
     }
     // 2. Check for handler property → call handler
     else {
@@ -173,7 +191,7 @@ function enforceOutputContract(
   const validation = shapeChecker.validate(result, contractShape);
   if (!validation.valid) {
     const source = piece.properties?.behavior
-      ? `Behavior "${piece.properties.behavior.type}"`
+      ? `Behavior "${typeof piece.properties.behavior === 'string' ? piece.properties.behavior : piece.properties.behavior.type}"`
       : piece.properties?.handler
         ? `Handler "${piece.properties.handler}"`
         : 'Passthrough';

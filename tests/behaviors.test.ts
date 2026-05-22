@@ -1042,3 +1042,347 @@ describe('function processor integration with behaviors', () => {
     ).rejects.toThrow('violated output contract "strict-contract"');
   });
 });
+
+// ── Flat-string behavior format (YAML/operator storage) ──────
+//
+// When behavior is stored as a string ("call", "write", etc.)
+// and fields are flattened into properties alongside it.
+// This is how the operator and YAML parser store behaviors.
+
+describe('function processor with flat-string behavior format', () => {
+  it('executes a function piece with flat behavior: write', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const stateManager = makeStateManager();
+
+    // Simulates YAML/operator storage: behavior is a string, fields are flat
+    const piece = {
+      id: 'log-error',
+      type: 'function',
+      does: 'Log errors',
+      properties: {
+        behavior: 'write',
+        store: 'error-store',
+        intent: 'append',
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['log-error', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager,
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'log-error', type: 'function', properties: {}, children: [], parent: null },
+      { error: 'something broke', pieceId: 'test' },
+      ctx as any
+    );
+
+    // Write behavior passes through the payload
+    expect(result.result).toEqual({ error: 'something broke', pieceId: 'test' });
+    // State was written to the store
+    expect(stateManager.read('error-store')).toHaveLength(1);
+    expect(stateManager.read('error-store')[0]).toEqual({ error: 'something broke', pieceId: 'test' });
+  });
+
+  it('executes a function piece with flat behavior: map', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    // Simulates operator storage: behavior is a string, mapping entries are flat
+    // (the operator flattens behavior.fields into top-level properties)
+    const piece = {
+      id: 'transform',
+      type: 'function',
+      does: 'Transform payload',
+      properties: {
+        behavior: 'map',
+        recipient: 'customer',
+        subject: 'topic',
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['transform', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'transform', type: 'function', properties: {}, children: [], parent: null },
+      { customer: 'Alice', topic: 'Hello' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ recipient: 'Alice', subject: 'Hello' });
+  });
+
+  it('executes a function piece with flat behavior: call (mocked)', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok' }),
+    });
+
+    const piece = {
+      id: 'call-api',
+      type: 'function',
+      does: 'Call external API',
+      properties: {
+        behavior: 'call',
+        url: 'https://api.example.com/submit',
+        method: 'POST',
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['call-api', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'call-api', type: 'function', properties: {}, children: [], parent: null },
+      { data: 'test' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ status: 'ok' });
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/submit',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('executes a function piece with flat behavior: route', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'router',
+      type: 'function',
+      does: 'Route by category',
+      properties: {
+        behavior: 'route',
+        field: 'category',
+        branches: { billing: 'finance', technical: 'engineering' },
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['router', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'router', type: 'function', properties: {}, children: [], parent: null },
+      { category: 'billing', text: 'My bill is wrong' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ category: 'billing', text: 'My bill is wrong' });
+  });
+
+  it('function piece with handler still works after behavior fix (regression)', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const handlerFn = vi.fn().mockResolvedValue({ processed: true });
+
+    const piece = {
+      id: 'handler-test',
+      type: 'function',
+      does: 'Run handler',
+      properties: { handler: 'myHandler' },
+    };
+
+    const ctx = {
+      pieces: new Map([['handler-test', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: (name: string) => name === 'myHandler' ? handlerFn : undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'handler-test', type: 'function', properties: {}, children: [], parent: null },
+      { input: 'data' },
+      ctx as any
+    );
+
+    expect(handlerFn).toHaveBeenCalledOnce();
+    expect(result.result).toEqual({ processed: true });
+  });
+
+  it('function piece with no handler and no behavior passes through (regression)', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'passthrough',
+      type: 'function',
+      does: 'Pass through',
+      properties: {},
+    };
+
+    const ctx = {
+      pieces: new Map([['passthrough', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'passthrough', type: 'function', properties: {}, children: [], parent: null },
+      { original: 'data' },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ original: 'data' });
+  });
+
+  it('throws on invalid behavior format', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'bad-behavior',
+      type: 'function',
+      does: 'Bad behavior',
+      properties: {
+        behavior: 42, // invalid: neither string nor object
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['bad-behavior', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager: makeStateManager(),
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    await expect(
+      processFunction(
+        { id: 'bad-behavior', type: 'function', properties: {}, children: [], parent: null },
+        {},
+        ctx as any
+      )
+    ).rejects.toThrow('Invalid behavior definition on piece "bad-behavior"');
+  });
+});
