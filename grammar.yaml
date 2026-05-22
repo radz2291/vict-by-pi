@@ -94,7 +94,7 @@ grammar:
         - name: expectedCount
           description: Optional. Number of inputs to collect before emitting. If omitted, uses fan metadata (__fanTotal)
           type: number
-      outputFormat: "Emits { results: [collectedResults], count: N, errors: [] } when all inputs arrive"
+      outputFormat: "Emits { results: [collectedResults], count: N, errors: [], successCount: N, errorCount: N } when all inputs arrive"
       processor: join
 
     - name: gate
@@ -254,7 +254,7 @@ grammar:
       - "Gates suspend execution — always check response.suspended after execute"
       - "Fan outputs must be collected by a join — use join after fan to merge results"
       - "Fan wraps each element as {[as]: element, __fanIndex, __fanTotal}"
-      - "Join emits { results: [collectedResults], count: N } when all inputs arrive"
+      - "Join emits { results: [collectedResults], count: N, errors: [], successCount: N, errorCount: N } when all inputs arrive"
       - "Call behavior forwards incoming payload as JSON body for POST/PUT/PATCH"
       - "Handler files live in <app-dir>/handlers/*.ts — after adding or editing handlers, restart the server for changes to take effect"
       - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding a wire AND using write behavior may duplicate data"
@@ -281,3 +281,9 @@ grammar:
           from: validate
           to: charge
           carries: validated-order
+    mapping:
+      title: Edge property mapping
+      description: |
+        The operator's WireDef uses `condition` for branch filtering.
+        This maps to the edge property `on` in the engine.
+        Both refer to the same thing: the condition value that activates a wire.
