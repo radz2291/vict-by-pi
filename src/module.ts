@@ -15,6 +15,14 @@ import type {
   ValidationResult,
   GrammarBootData,
   BootableGrammar,
+  GrammarSchema,
+  GrammarTypeDefinition as EngineTypeDefinition,
+  GrammarPropertyDefinition as EnginePropertyDefinition,
+  ContractDefinition as EngineContractDefinition,
+  ContractFieldDefinition as EngineContractFieldDefinition,
+  BehaviorDefinition as EngineBehaviorDefinition,
+  GuideDefinition as EngineGuideDefinition,
+  GuideProcedure as EngineGuideProcedure,
 } from '@vict/engine';
 import type { AppPiece, AppFlow, AppEffect, ProcessorContext, GrammarEvent, ContractDefinition } from './types.js';
 import { validateEdge, validateGraph } from '@vict/grammar';
@@ -43,6 +51,33 @@ export interface GrammarData {
   effectPhases: Map<string, string>;
   /** Contract definitions from grammar.yaml */
   contracts?: ContractDefinition[];
+  /** Rich type definitions for agent discovery */
+  typeDefinitions?: TypeDefinition[];
+  /** Behavior definitions for agent discovery */
+  behaviors?: BehaviorDefinition[];
+  /** Guide definitions for agent discovery */
+  guide?: GuideData;
+}
+
+/** Type definition from grammar.yaml for agent discovery */
+export interface TypeDefinition {
+  name: string;
+  description: string;
+  connectsTo: string[];
+  properties: { name: string; description?: string; values?: string[]; type?: string }[];
+  processor?: string;
+}
+
+/** Behavior definition for agent discovery */
+export interface BehaviorDefinition {
+  name: string;
+  description: string;
+}
+
+/** Guide data for agent discovery */
+export interface GuideData {
+  procedures?: Record<string, { steps: string[]; pitfalls?: string[] } >;
+  rules?: string[];
 }
 
 // ── App Grammar ─────────────────────────────────────────────
@@ -61,6 +96,11 @@ export class AppGrammar implements BootableGrammar {
 
   // Contract definitions
   contracts: Map<string, ContractDefinition> = new Map();
+
+  // Rich grammar data for agent discovery
+  private typeDefinitions: TypeDefinition[] = [];
+  private behaviorDefs: BehaviorDefinition[] = [];
+  private guideData: GuideData | undefined;
 
   // Sub-systems
   stateManager: StateManager;
@@ -105,6 +145,11 @@ export class AppGrammar implements BootableGrammar {
         this.contracts.set(contract.name, contract);
       }
     }
+
+    // Store rich grammar data for agent discovery
+    this.typeDefinitions = grammarData?.typeDefinitions ?? [];
+    this.behaviorDefs = grammarData?.behaviors ?? [];
+    this.guideData = grammarData?.guide;
   }
 
   // ── Blueprint Loading ─────────────────────────────────────
@@ -225,6 +270,74 @@ export class AppGrammar implements BootableGrammar {
   async processError(node: EngineNode, error: any): Promise<ErrorResult> {
     await this.effectRunner.runErrorEffect(node.id, error);
     return { action: 'stop' };
+  }
+
+  // ── Schema Data (for agent discovery) ───────────────────────
+
+  getSchemaData(): GrammarSchema {
+    // Build type information map from stored typeDefinitions
+    const typeDefs: Record<string, EngineTypeDefinition> = {};
+    for (const td of this.typeDefinitions) {
+      typeDefs[td.name] = {
+        ...td,
+        properties: td.properties.map(p => ({
+          name: p.name,
+          description: p.description,
+          values: p.values,
+          type: p.type,
+        })),
+      };
+    }
+
+    // Convert contract definitions for schema
+    const contracts: EngineContractDefinition[] | undefined = this.contracts.size > 0
+      ? [...this.contracts.values()].map(c => ({
+          name: c.name,
+          fields: c.fields.map(f => ({
+            name: f.name,
+            type: f.type,
+            required: f.required,
+            values: f.values,
+            of: f.of,
+          })),
+        }))
+      : undefined;
+
+    // Convert guide data
+    const guide: EngineGuideDefinition | undefined = this.guideData
+      ? {
+          procedures: this.guideData.procedures
+            ? Object.fromEntries(
+                Object.entries(this.guideData.procedures).map(([k, v]) => [
+                  k,
+                  { steps: v.steps, pitfalls: v.pitfalls },
+                ])
+              )
+            : undefined,
+          rules: this.guideData.rules,
+        }
+      : undefined;
+
+    return {
+      id: this.id,
+      types: this.types,
+      validConnections: this.validConnections,
+      typeDefinitions: this.typeDefinitions.map(td => ({
+        name: td.name,
+        description: td.description,
+        connectsTo: td.connectsTo,
+        properties: td.properties.map(p => ({
+          name: p.name,
+          description: p.description,
+          values: p.values,
+          type: p.type,
+        })),
+        processor: td.processor,
+      })),
+      contracts,
+      behaviors: this.behaviorDefs.length > 0 ? this.behaviorDefs : undefined,
+      guide,
+    };
   }
 
   // ── Events ────────────────────────────────────────────────

@@ -4,7 +4,7 @@ grammar:
   types:
     - name: source
       description: Entry point for user actions. Triggers flows when fired.
-      connectsTo: [function]
+      connectsTo: [function, fan, gate]
       properties:
         - name: kind
           description: Source variant
@@ -17,7 +17,7 @@ grammar:
 
     - name: function
       description: Transforms payloads. The workhorse.
-      connectsTo: [function, sink, store, external]
+      connectsTo: [function, sink, store, external, fan, gate, join]
       properties:
         - name: handler
           description: Handler function name
@@ -135,3 +135,40 @@ grammar:
         - name: timestamp
           type: string
           required: true
+
+  behaviors:
+    - name: map
+      description: "Transform payload fields: map input to output"
+    - name: call
+      description: "Make an HTTP request to an external service"
+    - name: write
+      description: "Write data to a store (side-effect passthrough)"
+    - name: route
+      description: "Branch on a field value: send payload down different paths"
+    - name: pick
+      description: "Select specific fields from payload"
+    - name: default
+      description: "Fill in missing fields with default values"
+    - name: template
+      description: "Produce a string from a template with {{field}} references"
+
+  guide:
+    procedures:
+      add-handler:
+        steps:
+          - "Create src/handlers/[name].ts"
+          - "Export default async function(input, ctx)"
+          - "Return value must match piece's output contract"
+        pitfalls:
+          - "Filename must match properties.handler value"
+          - "Output validated against declared contract at runtime"
+      debug-flow:
+        steps:
+          - "GET /trace/{broken-piece} — see wires in and out"
+          - "GET /event-log — see all processed events"
+          - "POST /test/{piece-id} — test one piece in isolation"
+          - "Fix handler or behavior, then re-test"
+    rules:
+      - "One verb per behavior. Multiple steps = write a handler."
+      - "Error paths are optional. No error wire = flow stops."
+      - "Sources have no input contract. Sinks have no output contract."
