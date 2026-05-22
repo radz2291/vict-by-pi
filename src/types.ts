@@ -32,7 +32,7 @@ export interface AppPiece {
 export interface AppConnection {
   from: string;
   to: string;
-  carries: string;
+  carries?: string;
   on?: string;
 }
 

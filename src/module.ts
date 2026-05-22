@@ -355,6 +355,39 @@ export class AppGrammar implements BootableGrammar {
     }
   }
 
+  // ── Live Edit Sync ──────────────────────────────────────
+
+  /**
+   * Sync grammar pieces with engine nodes after a live edit.
+   * Adds Piece entries for new nodes, removes entries for deleted nodes.
+   * This is called by the runtime after engine.edit() succeeds.
+   */
+  syncPieces(engineNodes: EngineNode[], addedIds: string[], removedIds: string[]): void {
+    // Remove deleted pieces
+    for (const id of removedIds) {
+      this.pieces.delete(id);
+      this.stateManager.clear(id);
+    }
+
+    // Add pieces for new nodes that aren't already in the pieces map
+    for (const node of engineNodes) {
+      if (addedIds.includes(node.id) && !this.pieces.has(node.id)) {
+        const piece: AppPiece = {
+          id: node.id,
+          type: node.type,
+          does: node.properties?.does ?? `Live-edited ${node.type}`,
+          properties: node.properties ?? {},
+        };
+        this.pieces.set(node.id, piece);
+
+        // Initialize state manager for store-type pieces
+        if (node.type === 'store') {
+          this.stateManager.init([piece]);
+        }
+      }
+    }
+  }
+
   // ── Flow Scoping ──────────────────────────────────────────
 
   /** Set the active execution flow (for scoping) */

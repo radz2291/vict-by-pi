@@ -636,3 +636,136 @@ describe('Grammar Integration', () => {
     expect(processed.some(e => e.nodeId === 'path-b')).toBe(false);
   });
 });
+
+// ── LIVE EDIT SYNC TESTS ─────────────────────────────────────
+
+describe('Live Edit Sync (syncPieces)', () => {
+  it('adds piece to grammar after live-edit adds a node', () => {
+    const { engine, grammar } = buildEngine({
+      pieces: [
+        { id: 'tap', type: 'source', does: 'Tap' },
+        { id: 'process', type: 'function', does: 'Process', handler: 'echo' },
+        { id: 'display', type: 'sink', does: 'Result' },
+      ],
+      flows: [{
+        name: 'main',
+        does: 'Test sync',
+        connections: [
+          { from: 'tap', to: 'process', carries: 'data' },
+          { from: 'process', to: 'display', carries: 'result' },
+        ],
+      }],
+      handlers: { echo: async (input) => input },
+    });
+
+    grammar.setExecutionFlow('main');
+
+    // Before edit: grammar has 3 pieces, not "my-store"
+    expect(grammar.pieces.has('my-store')).toBe(false);
+
+    // Add a store node via live edit
+    const result = engine.edit({
+      add: [
+        { id: 'my-store', type: 'store', properties: { does: 'Store data' } },
+      ],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);
+
+    // Sync grammar pieces
+    grammar.syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
+
+    // Now grammar should have the new piece
+    expect(grammar.pieces.has('my-store')).toBe(true);
+    expect(grammar.pieces.get('my-store')!.type).toBe('store');
+  });
+
+  it('removes piece from grammar after live-edit removes a node', () => {
+    const { engine, grammar } = buildEngine({
+      pieces: [
+        { id: 'tap', type: 'source', does: 'Tap' },
+        { id: 'process', type: 'function', does: 'Process', handler: 'echo' },
+        { id: 'display', type: 'sink', does: 'Result' },
+      ],
+      flows: [{
+        name: 'main',
+        does: 'Test removal',
+        connections: [
+          { from: 'tap', to: 'process', carries: 'data' },
+          { from: 'process', to: 'display', carries: 'result' },
+        ],
+      }],
+      handlers: { echo: async (input) => input },
+    });
+
+    grammar.setExecutionFlow('main');
+
+    expect(grammar.pieces.has('display')).toBe(true);
+
+    // Remove display node via live edit
+    const result = engine.edit({
+      add: [],
+      remove: [
+        // Remove the edge first, then the node
+        { type: 'edge', id: 'main:process->display:1' },
+        { type: 'node', id: 'display' },
+      ],
+    });
+
+    expect(result.applied).toBe(true);
+
+    // Sync grammar pieces
+    grammar.syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
+
+    // Now grammar should NOT have the removed piece
+    expect(grammar.pieces.has('display')).toBe(false);
+  });
+
+  it('live-added store piece processes data correctly after sync', async () => {
+    const { engine, grammar, stateManager } = buildEngine({
+      pieces: [
+        { id: 'tap', type: 'source', does: 'Tap' },
+        { id: 'process', type: 'function', does: 'Process', handler: 'echo' },
+      ],
+      flows: [{
+        name: 'main',
+        does: 'Test store sync',
+        connections: [
+          { from: 'tap', to: 'process', carries: 'data' },
+        ],
+      }],
+      handlers: { echo: async (input) => input },
+    });
+
+    grammar.setExecutionFlow('main');
+
+    // Add a store piece + wire via live edit
+    const result = engine.edit({
+      add: [
+        { id: 'my-store', type: 'store', properties: { does: 'Store data' } },
+        { id: 'main:process->my-store:1', from: 'process', to: 'my-store', properties: { carries: 'data' }, scope: 'main' },
+      ],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);
+
+    // Sync grammar pieces
+    grammar.syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
+
+    // Verify the store piece is in grammar
+    expect(grammar.pieces.has('my-store')).toBe(true);
+
+    // Inject data — should reach store and write
+    const events: any[] = [];
+    engine.onEvent(e => events.push(e));
+
+    await engine.inject('tap', { value: 42 });
+
+    // The store should have received and stored the data
+    const stored = stateManager.read('my-store');
+    expect(stored.length).toBeGreaterThanOrEqual(1);
+    expect(stored[0].value).toBe(42);
+  });
+});
