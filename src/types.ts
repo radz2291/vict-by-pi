@@ -180,6 +180,8 @@ export interface GrammarTypeDefinition {
   connectsTo: string[];
   properties: GrammarPropertyDefinition[];
   processor?: string;
+  /** Describes the output format for this type (e.g., fan, join) */
+  outputFormat?: string;
 }
 
 export interface GrammarPropertyDefinition {
@@ -205,11 +207,24 @@ export interface ContractFieldDefinition {
 export interface BehaviorDefinition {
   name: string;
   description: string;
+  /** Behavior-specific note (e.g., how payload is forwarded) */
+  body?: string;
+  /** Field schemas for this behavior */
+  fields?: BehaviorFieldDefinition[];
+}
+
+export interface BehaviorFieldDefinition {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
 }
 
 export interface GuideDefinition {
   procedures?: Record<string, GuideProcedure>;
   rules?: string[];
+  /** Edge property documentation (error, on, carries) */
+  'edge-properties'?: Record<string, any>;
 }
 
 export interface GuideProcedure {
