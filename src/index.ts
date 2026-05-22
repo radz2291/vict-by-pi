@@ -17,9 +17,6 @@ export { Renderer } from './renderer.js';
 // Layout Engine
 export { LayoutEngine } from './layout-engine.js';
 
-// Boot Factory
-export { createLayoutEntry, createRenderer, createLayoutEngine } from './boot-factory.js';
-
 // Types
 export type {
   Screen,
@@ -49,6 +46,4 @@ export type {
   ResolvedOverlay,
   ResolvedTree,
   LayoutState,
-  LayoutEntry,
-  LayoutEntryConfig,
 } from './types.js';
