@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { bootMulti } from '../src/multi-runtime.js';
 import { createAppFlowEntry } from '@vict/app-flow';
-import { parseCliBlueprint } from '../../cli/src/index.js';
 
 // ── Grammar YAMLs ───────────────────────────────────────────
 
@@ -112,34 +111,6 @@ fusion:
           carries: y
 `;
 
-// ── CLI blueprint ───────────────────────────────────────────
-
-const CLI_BLUEPRINT_YAML = `
-cli:
-  title: Test CLI
-  pool:
-    - id: main-menu
-      type: menu
-      does: Main menu
-      items:
-        - label: "Go"
-          goesTo: send
-    - id: send
-      type: action
-      does: Send
-      prompts:
-        - ask: "Value"
-          field: value
-  connections:
-    - from: main-menu
-      to: send
-      carries: selection
-      on: "1"
-    - from: send
-      to: tap
-      carries: user data
-`;
-
 // ── Helpers ─────────────────────────────────────────────────
 
 function makeAppFlowEntry(blueprintYaml: string = APP_FLOW_BLUEPRINT, handlers: Record<string, any> = { echo: async (input: any) => input }) {
@@ -150,8 +121,25 @@ function makeAppFlowEntry(blueprintYaml: string = APP_FLOW_BLUEPRINT, handlers: 
   });
 }
 
+// CLI package is dead. Build the parsed blueprint inline — the test
+// only needs 2 nodes (main-menu, send) and 2 edges for multi-grammar boot.
 function makeCliParsed() {
-  return parseCliBlueprint(CLI_BLUEPRINT_YAML);
+  return {
+    engine: {
+      grammar: 'cli',
+      nodes: [
+        { id: 'main-menu', type: 'menu', properties: { items: [{ label: 'Go', goesTo: 'send' }] } },
+        { id: 'send', type: 'action', properties: { prompts: [{ ask: 'Value', field: 'value' }] } },
+      ],
+      edges: [
+        { id: 'main:main-menu->send:0', from: 'main-menu', to: 'send', properties: { carries: 'selection', on: '1' }, scope: 'main' },
+        { id: 'main:send->tap:0', from: 'send', to: 'tap', properties: { carries: 'user data' }, scope: 'main' },
+      ],
+    },
+    pieces: [],
+    flows: [],
+    effects: [],
+  };
 }
 
 describe('bootMulti()', () => {
