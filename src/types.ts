@@ -145,6 +145,7 @@ export interface ProcessorContext {
   handlerRegistry: HandlerRegistry;
   effectRunner: EffectRunnerInterface;
   getOutgoing: (nodeId: string) => any[];
+  getIncoming: (nodeId: string) => any[];
   emitEvent: (event: GrammarEvent) => void;
   executionFlow: string | null;
 }

@@ -74,6 +74,32 @@ grammar:
           type: map
       processor: external
 
+    - name: fan
+      description: Splits signal across an array field. One output per element.
+      connectsTo: [function, sink, external, fan]
+      properties:
+        - name: over
+          description: Array field to iterate
+          type: string
+        - name: as
+          description: Name for each element
+          type: string
+      processor: fan
+
+    - name: join
+      description: Waits for all expected inputs, merges.
+      connectsTo: [function, sink, external]
+      processor: join
+
+    - name: gate
+      description: Suspends until external event or timeout.
+      connectsTo: [function, sink, external]
+      properties:
+        - name: timeout
+          description: Seconds before timeout branch
+          type: number
+      processor: gate
+
   effects:
     - name: auth
       phase: pre

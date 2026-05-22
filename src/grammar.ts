@@ -26,6 +26,9 @@ import { processFunction } from './processors/function.js';
 import { processOutput } from './processors/sink.js';
 import { processData } from './processors/store.js';
 import { processExternal } from './processors/external.js';
+import { processFan } from './processors/fan.js';
+import { processJoin } from './processors/join.js';
+import { processGate } from './processors/gate.js';
 
 export { DataLayer } from './data-layer.js';
 export { HandlerRegistry } from './handler-registry.js';
@@ -66,6 +69,7 @@ export class AppGrammar implements BootableGrammar {
 
   // Edge system reference (set during load)
   private getOutgoingFn: (nodeId: string) => EngineEdge[] = () => [];
+  private getIncomingFn: (nodeId: string) => EngineEdge[] = () => [];
 
   // Event listeners
   private eventListeners: ((event: GrammarEvent) => void)[] = [];
@@ -141,6 +145,11 @@ export class AppGrammar implements BootableGrammar {
     this.getOutgoingFn = getOutgoing;
   }
 
+  /** Store getIncoming reference (called externally when edge system is available) */
+  setIncomingLookup(fn: (nodeId: string) => EngineEdge[]): void {
+    this.getIncomingFn = fn;
+  }
+
   // ── BootableGrammar Lifecycle ─────────────────────────────
 
   /** Pre-load: populate pieces/flows for validation during engine.load() */
@@ -194,6 +203,7 @@ export class AppGrammar implements BootableGrammar {
       handlerRegistry: this.handlerRegistry,
       effectRunner: this.effectRunner,
       getOutgoing: this.getOutgoingFn,
+      getIncoming: this.getIncomingFn,
       emitEvent: (event) => this.emitEvent(event),
       executionFlow: this.executionFlow,
     };
@@ -204,6 +214,9 @@ export class AppGrammar implements BootableGrammar {
       case 'sink':     return processOutput(node, payload, ctx);
       case 'store':    return processData(node, payload, ctx);
       case 'external': return processExternal(node, payload, ctx);
+      case 'fan':      return processFan(node, payload, ctx);
+      case 'join':     return processJoin(node, payload, ctx);
+      case 'gate':     return processGate(node, payload, ctx);
       default:
         return { result: payload, targets: [] };
     }
