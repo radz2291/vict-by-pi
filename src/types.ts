@@ -38,6 +38,28 @@ export interface ParsedGrammar {
   types: GrammarTypeDefinition[];
   effectTypes: GrammarEffectDefinition[];
   validConnections: [string, string][];
+  contracts?: ContractDefinition[];
+  behaviors?: BehaviorDefinition[];
+  guide?: GuideDefinition;
+}
+
+// ── Behavior (built-in behaviors) ──────────────────────────
+
+export interface BehaviorDefinition {
+  name: string;
+  description: string;
+}
+
+// ── Guide (procedures + rules for agents) ──────────────────
+
+export interface GuideDefinition {
+  procedures?: Record<string, GuideProcedure>;
+  rules?: string[];
+}
+
+export interface GuideProcedure {
+  steps: string[];
+  pitfalls?: string[];
 }
 
 // ── Piece (the universal node declaration) ───────────────────

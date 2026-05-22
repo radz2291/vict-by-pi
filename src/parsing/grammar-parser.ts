@@ -12,6 +12,10 @@ import type {
   GrammarTypeDefinition,
   GrammarPropertyDefinition,
   GrammarEffectDefinition,
+  ContractDefinition,
+  ContractField,
+  BehaviorDefinition,
+  GuideDefinition,
 } from '../types.js';
 
 // ── YAML Shapes (what js-yaml produces) ─────────────────────
@@ -37,10 +41,39 @@ interface YamlEffect {
   description?: string;
 }
 
+interface YamlContractField {
+  name: string;
+  type: string;
+  required: boolean;
+}
+
+interface YamlContract {
+  name: string;
+  fields: YamlContractField[];
+}
+
+interface YamlBehavior {
+  name: string;
+  description: string;
+}
+
+interface YamlGuideProcedure {
+  steps: string[];
+  pitfalls?: string[];
+}
+
+interface YamlGuide {
+  procedures?: Record<string, YamlGuideProcedure>;
+  rules?: string[];
+}
+
 interface YamlGrammar {
   name: string;
   types: YamlType[];
   effects?: YamlEffect[];
+  contracts?: YamlContract[];
+  behaviors?: YamlBehavior[];
+  guide?: YamlGuide;
 }
 
 interface YamlRoot {
@@ -82,10 +115,44 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
     t.connectsTo.map(target => [t.name, target] as [string, string])
   );
 
+  const contracts: ContractDefinition[] = (g.contracts ?? []).map(c => ({
+    name: c.name,
+    fields: c.fields.map((f): ContractField => ({
+      name: f.name,
+      type: f.type,
+      required: f.required,
+    })),
+  }));
+
+  const behaviors: BehaviorDefinition[] = (g.behaviors ?? []).map(b => ({
+    name: b.name,
+    description: b.description,
+  }));
+
+  let guide: GuideDefinition | undefined;
+  if (g.guide) {
+    guide = {};
+    if (g.guide.procedures) {
+      guide.procedures = {};
+      for (const [key, proc] of Object.entries(g.guide.procedures)) {
+        guide.procedures[key] = {
+          steps: proc.steps,
+          pitfalls: proc.pitfalls,
+        };
+      }
+    }
+    if (g.guide.rules) {
+      guide.rules = g.guide.rules;
+    }
+  }
+
   return {
     id: g.name,
     types,
     effectTypes,
     validConnections,
+    contracts: contracts.length > 0 ? contracts : undefined,
+    behaviors: behaviors.length > 0 ? behaviors : undefined,
+    guide,
   };
 }
