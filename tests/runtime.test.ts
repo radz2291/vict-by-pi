@@ -208,3 +208,108 @@ describe('Runtime', () => {
     expect(done[0].payload).toBe('end');
   });
 });
+
+// ── Gate Resume Tests ──────────────────────────────────────────
+
+describe('GateResume', () => {
+  it('resumes a suspended gate', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('source', 'source');
+    ns.create('gate', 'gate');
+    ns.create('target', 'function');
+    es.create('e1', 'source', 'gate', {}, null);
+    es.create('e2', 'gate', 'target', {}, null);
+
+    // Grammar that routes through edges and suspends on 'gate' type
+    const gateGrammar: GrammarDefinition = {
+      id: 'gate-grammar',
+      types: ['source', 'gate', 'function'],
+      validConnections: [['source', 'gate'], ['gate', 'function']],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      async processNode(node, payload) {
+        if (node.type === 'gate') {
+          const outgoing = es.getOutgoing(node.id);
+          return {
+            result: payload,
+            targets: outgoing.map(e => ({ edgeId: e.id, payload })),
+            deliveryMode: 'suspended',
+            gateId: 'gate',
+          };
+        }
+        // Source and function: route through edges
+        const outgoing = es.getOutgoing(node.id);
+        return {
+          result: payload,
+          targets: outgoing.map(e => ({ edgeId: e.id, payload })),
+        };
+      },
+      async processError() { return { action: 'stop' }; },
+    };
+
+    engine.registerGrammar(gateGrammar);
+    engine.load({ grammar: 'gate-grammar', nodes: [], edges: [] });
+
+    // Inject at source — should route to gate and suspend
+    await rt.inject('source', { data: 'initial' });
+
+    // Gate should be suspended
+    expect(rt.getSuspendedGates()).toContain('gate');
+
+    // Resume the gate
+    const resumed = await rt.resume('gate', { response: 'approved' });
+    expect(resumed).toBe(true);
+
+    // Gate should no longer be suspended
+    expect(rt.getSuspendedGates()).not.toContain('gate');
+  });
+
+  it('returns false when resuming non-existent gate', async () => {
+    const { engine, rt } = setup();
+    engine.registerGrammar(makePassthroughGrammar());
+
+    const resumed = await rt.resume('non-existent', {});
+    expect(resumed).toBe(false);
+  });
+
+  it('getSuspendedGates lists all suspended gates', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('s1', 'source');
+    ns.create('g1', 'gate');
+    ns.create('t1', 'function');
+    es.create('e1', 's1', 'g1', {}, null);
+    es.create('e2', 'g1', 't1', {}, null);
+
+    const gateGrammar: GrammarDefinition = {
+      id: 'gate-grammar',
+      types: ['source', 'gate', 'function'],
+      validConnections: [['source', 'gate'], ['gate', 'function']],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      async processNode(node, payload) {
+        if (node.type === 'gate') {
+          const outgoing = es.getOutgoing(node.id);
+          return {
+            result: payload,
+            targets: outgoing.map(e => ({ edgeId: e.id, payload })),
+            deliveryMode: 'suspended',
+            gateId: 'g1',
+          };
+        }
+        const outgoing = es.getOutgoing(node.id);
+        return {
+          result: payload,
+          targets: outgoing.map(e => ({ edgeId: e.id, payload })),
+        };
+      },
+      async processError() { return { action: 'stop' }; },
+    };
+
+    engine.registerGrammar(gateGrammar);
+    engine.load({ grammar: 'gate-grammar', nodes: [], edges: [] });
+
+    await rt.inject('s1', { data: 'test' });
+
+    expect(rt.getSuspendedGates()).toEqual(['g1']);
+  });
+});

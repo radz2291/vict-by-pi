@@ -165,6 +165,16 @@ export class GraphEngine {
     return this.runtime.inject(nodeId, payload);
   }
 
+  /** Resume a suspended gate by injecting data into it. */
+  async resume(gateId: string, payload: any): Promise<boolean> {
+    return this.runtime.resume(gateId, payload);
+  }
+
+  /** Get the list of currently suspended gate IDs. */
+  getSuspendedGates(): string[] {
+    return this.runtime.getSuspendedGates();
+  }
+
   // ── Live Editing ──────────────────────────────────────────
 
   /** Add a single node to the running graph */

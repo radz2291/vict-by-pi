@@ -382,3 +382,26 @@ export interface TestResult {
   duration: number;   // milliseconds
   error?: string;
 }
+
+// ── Live Edit Sync ─────────────────────────────────────────────
+//
+// Optional interface that grammars can implement to sync
+// their internal piece maps with engine nodes after edits.
+// The runtime calls syncPieces() after successful edits.
+
+export interface LiveEditSync {
+  /** Sync grammar pieces with engine nodes after a live edit batch */
+  syncPieces(engineNodes: EngineNode[], addedIds: string[], removedIds: string[]): void;
+}
+
+// ── Gate Resume ────────────────────────────────────────────────
+//
+// Result returned by resumeGate on the AppInstance/Servable.
+
+export interface ResumeResult {
+  resumed: boolean;
+  gateId: string;
+  branch?: string;
+  events: LoggedEvent[];
+  error?: string;
+}

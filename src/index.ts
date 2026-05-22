@@ -45,4 +45,6 @@ export type {
   EditBatch,
   EditBatchResult,
   TestResult,
+  LiveEditSync,
+  ResumeResult,
 } from './types.js';

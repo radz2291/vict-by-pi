@@ -99,10 +99,11 @@ export class Runtime {
 
   /**
    * Resume a suspended gate by injecting data into it.
+   * Returns true if the gate was found and resumed, false otherwise.
    */
-  async resume(gateId: string, payload: any): Promise<void> {
+  async resume(gateId: string, payload: any): Promise<boolean> {
     const suspension = this.suspensions.get(gateId);
-    if (!suspension) return;
+    if (!suspension) return false;
 
     if (suspension.timer) {
       clearTimeout(suspension.timer);
@@ -117,6 +118,14 @@ export class Runtime {
     });
 
     await this.deliverTargets(suspension.targets);
+    return true;
+  }
+
+  /**
+   * Get the list of currently suspended gate IDs.
+   */
+  getSuspendedGates(): string[] {
+    return [...this.suspensions.keys()];
   }
 
   /**
