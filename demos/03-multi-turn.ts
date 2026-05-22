@@ -37,7 +37,7 @@ async function main() {
   for (const p of blueprint.pieces) grammar.pieces.set(p.id, p);
   for (const piece of blueprint.pieces) {
     if (piece.type === 'chat-store') {
-      grammar.dataLayer.init([{ ...piece, type: 'data' }]);
+      grammar.dataLayer.init([{ ...piece, type: 'store' }]);
     }
   }
 

@@ -56,7 +56,7 @@ async function main() {
   // Init data layer
   for (const piece of blueprint.pieces) {
     if (piece.type === 'chat-store') {
-      grammar.dataLayer.init([{ ...piece, type: 'data' }]);
+      grammar.dataLayer.init([{ ...piece, type: 'store' }]);
     }
   }
 

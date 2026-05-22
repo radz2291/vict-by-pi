@@ -122,7 +122,7 @@ async function main() {
   // Initialize data layer
   for (const piece of parsed.pieces) {
     if (piece.type === 'chat-store') {
-      grammar.dataLayer.init([{ ...piece, type: 'data' }]);
+      grammar.dataLayer.init([{ ...piece, type: 'store' }]);
     }
   }
 
