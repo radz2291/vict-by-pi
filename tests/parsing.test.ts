@@ -1003,3 +1003,50 @@ cross-connections:
     expect(() => parseAppYaml(yaml)).toThrow('unknown grammar "b"');
   });
 });
+
+// ── Optional Carries ──────────────────────────────────────────
+
+describe('Optional carries on connections', () => {
+  it('generates default carries from from-to when missing', () => {
+    const yaml = `
+pieces:
+  - id: in
+    type: source
+    does: Input
+  - id: out
+    type: sink
+    does: Output
+flows:
+  - name: main
+    does: Main flow
+    connections:
+      - from: in
+        to: out
+`;
+    const result = parseBlueprint(yaml);
+    expect(result.flows[0].connections[0].carries).toBe('in-out');
+    expect(result.engine.edges[0].properties.carries).toBe('in-out');
+  });
+
+  it('uses explicit carries when provided', () => {
+    const yaml = `
+pieces:
+  - id: in
+    type: source
+    does: Input
+  - id: out
+    type: sink
+    does: Output
+flows:
+  - name: main
+    does: Main flow
+    connections:
+      - from: in
+        to: out
+        carries: user-data
+`;
+    const result = parseBlueprint(yaml);
+    expect(result.flows[0].connections[0].carries).toBe('user-data');
+    expect(result.engine.edges[0].properties.carries).toBe('user-data');
+  });
+});

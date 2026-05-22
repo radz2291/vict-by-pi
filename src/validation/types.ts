@@ -154,7 +154,9 @@ function validateWireContracts(
       nodeId: fromPiece.id,
     });
   }
-  if (wireCarries && !contracts.has(wireCarries)) {
+  // Only validate carries as a contract when pieces declare contracts
+  // If neither piece declares input/output, carries is just a label
+  if (wireCarries && (sourceOutputName || targetInputName) && !contracts.has(wireCarries)) {
     errors.push({
       message: `Wire ${edge.from} → ${edge.to} references unknown carries contract "${wireCarries}"`,
       edgeId: edge.id,

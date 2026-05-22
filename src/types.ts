@@ -82,7 +82,7 @@ export interface Piece {
 export interface Connection {
   from: string;
   to: string;
-  carries: string;
+  carries?: string;
   on?: string;
   error?: boolean;
 }

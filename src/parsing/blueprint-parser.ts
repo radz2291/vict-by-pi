@@ -33,7 +33,7 @@ interface YamlPiece {
 interface YamlConnection {
   from: string;
   to: string;
-  carries: string;
+  carries?: string;
   on?: string;
   error?: boolean;
 }
@@ -288,7 +288,7 @@ function mapFlow(raw: YamlFlow): Flow {
     connections: (raw.connections ?? []).map((c): Connection => ({
       from: c.from,
       to: c.to,
-      carries: c.carries,
+      carries: c.carries ?? `${c.from}-${c.to}`,
       on: c.on,
       error: c.error,
     })),
