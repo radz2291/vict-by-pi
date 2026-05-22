@@ -158,7 +158,7 @@ Declares cross-grammar connections.
 > `loader.ts` clears everything on validation failure. `check()` builds temporary systems that are discarded after validation. No partial state. No half-built graphs.
 
 **6. The engine has three plugs. Validator, Processor, Editor. Each is independently swappable.**
-> `GrammarSlot` holds three slots. `setValidator()`, `setProcessor()`, `setEditor()` can be called independently. The old `registerGrammar()` still works as a convenience (sets all three from the grammar).
+> `GraphEngine` holds three plug slots. `setValidator()`, `setProcessor()`, `setEditor()` can be called independently. The old `registerGrammar()` still works as a convenience (sets validator + processor from the grammar). Grammar delegation (validateEdge, validateGraph, processNode, processError) lives directly on `GraphEngine` — no separate GrammarSlot class.
 
 ### Grammar (shared)
 
@@ -196,7 +196,7 @@ Declares cross-grammar connections.
 > `grammar.yaml` defines a type graph — types connecting to types. `blueprint.yaml` defines an instance graph — pieces connecting to pieces. `app.yaml` defines a grammar graph — grammars connecting to grammars. All produce the same shapes. The engine walks them all the same way.
 
 **16. The engine runs one grammar. Multi-grammar is a runtime pattern.**
-> The 3-plug system is per-engine. `CombinedGrammar` is a dispatcher that routes to sub-language modules. The engine never knows it's running multiple languages.
+> The 3-plug system is per-engine. `buildCombinedGrammar()` (in multi-boot.ts) creates a `GrammarDefinition` that routes to sub-language modules. The engine never knows it's running multiple languages.
 
 **17. Boot is a fixed lifecycle: preBoot → load → boot. Populate state, validate, activate. Always in that order.**
 > `boot.ts` calls `preBoot()` to populate pieces for validation, then `engine.load()` to validate and build the graph, then `boot()` to activate with edge access. Same sequence in `multi-boot.ts`.

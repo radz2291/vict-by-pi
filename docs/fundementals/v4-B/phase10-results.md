@@ -160,3 +160,46 @@ ls gateway/ ara-studio/ app-flow/ pi-service/ layout/ 2>/dev/null
 for pkg in engine grammar lang-app lang-ai lang-space runtime agent; do cd $pkg && npm test; done
 # → 544 passed, 0 failed ✅
 ```
+---
+
+## Gap Closure (post-verification)
+
+After verifying Phase 10 against the original spec, four naming/structural gaps were identified and closed:
+
+### Files Renamed
+
+| Old Name | New Name | Package |
+|---|---|---|
+| `lang-app/src/data-layer.ts` | `lang-app/src/state.ts` | @vict/lang-app |
+| `lang-app/tests/data-layer.test.ts` | `lang-app/tests/state.test.ts` | @vict/lang-app |
+| `lang-app/src/grammar.ts` | `lang-app/src/module.ts` | @vict/lang-app |
+| `lang-app/tests/grammar.test.ts` | `lang-app/tests/module.test.ts` | @vict/lang-app |
+| `engine/tests/grammar-slot.test.ts` | `engine/tests/grammar-delegation.test.ts` | @vict/engine |
+
+### Classes Renamed
+
+| Old Name | New Name | Package |
+|---|---|---|
+| `DataLayer` | `StateManager` | @vict/lang-app |
+| `DataLayer` (interface) | `StateManager` (interface) | @vict/lang-app |
+
+### Classes Deleted (logic inlined)
+
+| Class | Where Logic Went |
+|---|---|
+| `GrammarSlot` (engine) | Inline on `GraphEngine` — `validateEdge()`, `validateGraph()`, `processNode()`, `processError()`, `isGrammarActive()`, `unregisterGrammar()` |
+| `CombinedGrammar` (runtime) | `buildCombinedGrammar()` function in `multi-boot.ts` — creates inline `GrammarDefinition` object |
+
+### Property Renames
+
+| Old Name | New Name | Scope |
+|---|---|---|
+| `dataLayer` | `stateManager` | All lang-app sources, processors, tests, runtime boot code |
+| `ProcessorContext.dataLayer` | `ProcessorContext.stateManager` | lang-app types |
+| `HandlerContext.dataLayer` | `HandlerContext.stateManager` | lang-app types |
+| `BehaviorContext.dataLayer` | `BehaviorContext.stateManager` | lang-app behaviors |
+
+### Test Count Change
+
+- Before gap closure: 544 (included 9 tests for CombinedGrammar)
+- After gap closure: 535 (CombinedGrammar tests deleted — logic covered by combined-dispatchers.test.ts)
