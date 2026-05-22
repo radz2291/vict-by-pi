@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { bootMulti } from '../src/multi-runtime.js';
-import { createAppFlowEntry } from '@vict/app-flow';
+import { createTestEntry } from './helpers.js';
 
 // ── Grammar YAMLs ───────────────────────────────────────────
 
@@ -53,68 +53,53 @@ cross-connections:
 // ── App-flow blueprints ─────────────────────────────────────
 
 const APP_FLOW_BLUEPRINT = `
-app:
-  name: Test App
-  description: Test
-grammar: test-app-flow
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap button
-      kind: tap
-    - id: process
-      type: function
-      does: Process data
-      handler: echo
-    - id: display
-      type: sink
-      does: Show result
-      format: single
-  flows:
-    - name: Main
-      does: Main flow
-      connections:
-        - from: tap
-          to: process
-          carries: input
-        - from: process
-          to: display
-          carries: result
+pieces:
+  - id: tap
+    type: source
+    does: Tap button
+    kind: tap
+  - id: process
+    type: function
+    does: Process data
+    handler: echo
+  - id: display
+    type: sink
+    does: Show result
+    format: single
+
+flows:
+  - name: Main
+    does: Main flow
+    connections:
+      - { from: tap, to: process, carries: input }
+      - { from: process, to: display, carries: result }
 `;
 
 const DATA_BLUEPRINT = `
-app:
-  name: Data Test
-grammar: test-app-flow
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap
-    - id: save
-      type: function
-      does: Save
-      handler: save-it
-    - id: items
-      type: store
-      does: Items store
-  flows:
-    - name: Save
-      does: Save
-      connections:
-        - from: tap
-          to: save
-          carries: x
-        - from: save
-          to: items
-          carries: y
+pieces:
+  - id: tap
+    type: source
+    does: Tap
+  - id: save
+    type: function
+    does: Save
+    handler: save-it
+  - id: items
+    type: store
+    does: Items store
+
+flows:
+  - name: Save
+    does: Save
+    connections:
+      - { from: tap, to: save, carries: x }
+      - { from: save, to: items, carries: y }
 `;
 
 // ── Helpers ─────────────────────────────────────────────────
 
 function makeAppFlowEntry(blueprintYaml: string = APP_FLOW_BLUEPRINT, handlers: Record<string, any> = { echo: async (input: any) => input }) {
-  return createAppFlowEntry({
+  return createTestEntry({
     grammarYaml: APP_FLOW_GRAMMAR,
     blueprintYaml: blueprintYaml,
     handlers,

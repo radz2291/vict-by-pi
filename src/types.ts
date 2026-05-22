@@ -4,7 +4,7 @@
 //
 // Merged types from:
 // - @vict/runtime (boot config, app instances, execution, inspection)
-// - @vict/gateway (Servable, GatewayOptions, GatewayInstance)
+// - @vict/runtime (Servable, GatewayOptions, GatewayInstance)
 //
 // Plus new v4-B types for live editing, testing, tracing.
 

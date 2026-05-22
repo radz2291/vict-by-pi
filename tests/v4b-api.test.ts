@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { boot } from '../src/boot.js';
-import { createAppFlowEntry } from '@vict/app-flow';
+import { createTestEntry } from './helpers.js';
 
 const GRAMMAR_YAML = `
 grammar:
@@ -36,43 +36,32 @@ grammar:
 `;
 
 const BLUEPRINT_YAML = `
-app:
-  name: test-app
-  description: Test app
+pieces:
+  - id: msg-input
+    type: source
+    does: Message input
+    kind: text
 
-grammar: test-app
+  - id: save-msg
+    type: function
+    does: Save message to store
+    handler: echo
 
-fusion:
-  pool:
-    - id: msg-input
-      type: source
-      does: Message input
-      kind: text
+  - id: messages
+    type: store
+    does: Message store
+    structure: list
 
-    - id: save-msg
-      type: function
-      does: Save message to store
-      handler: echo
-
-    - id: messages
-      type: store
-      does: Message store
-      structure: list
-
-  flows:
-    - name: send-message
-      does: Send a message
-      connections:
-        - from: msg-input
-          to: save-msg
-          carries: text
-        - from: save-msg
-          to: messages
-          carries: data
+flows:
+  - name: send-message
+    does: Send a message
+    connections:
+      - { from: msg-input, to: save-msg, carries: text }
+      - { from: save-msg, to: messages, carries: data }
 `;
 
 function bootApp(handlers: Record<string, any> = { echo: async (input: any) => input }) {
-  const entry = createAppFlowEntry({
+  const entry = createTestEntry({
     grammarYaml: GRAMMAR_YAML,
     blueprintYaml: BLUEPRINT_YAML,
     handlers,

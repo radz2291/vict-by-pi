@@ -16,8 +16,8 @@ export { CombinedValidator } from './combined-validator.js';
 export { CombinedProcessor } from './combined-processor.js';
 export { CombinedEditor } from './combined-editor.js';
 
-// Parser
-export { parseAppYaml } from './app-parser.js';
+// Parser (from @vict/grammar)
+export { parseAppYaml } from '@vict/grammar';
 
 // Types
 export type { GrammarEntry as MultiGrammarEntry } from './multi-boot.js';
@@ -36,9 +36,4 @@ export type {
   HttpInstance,
 } from './types.js';
 
-export type {
-  ParsedApp,
-  GrammarEntry as ParsedGrammarEntry,
-  BlueprintEntry,
-  CrossConnection,
-} from './app-parser.js';
+export type { ParsedApp, CrossConnection } from '@vict/grammar';

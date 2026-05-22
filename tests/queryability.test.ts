@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { boot } from '../src/runtime.js';
-import { createAppFlowEntry } from '@vict/app-flow';
+import { boot } from '../src/boot.js';
+import { createTestEntry } from './helpers.js';
 
 const GRAMMAR_YAML = `
 grammar:
@@ -40,39 +40,28 @@ grammar:
 `;
 
 const BLUEPRINT_YAML = `
-app:
-  name: test-app
-  description: Test app
+pieces:
+  - id: msg-input
+    type: source
+    does: Message input
+    kind: text
 
-grammar: test-app
+  - id: save-msg
+    type: function
+    does: Save message to store
+    handler: saveMessage
 
-fusion:
-  pool:
-    - id: msg-input
-      type: source
-      does: Message input
-      kind: text
+  - id: messages
+    type: store
+    does: Message store
+    structure: list
 
-    - id: save-msg
-      type: function
-      does: Save message to store
-      handler: saveMessage
-
-    - id: messages
-      type: store
-      does: Message store
-      structure: list
-
-  flows:
-    - name: send-message
-      does: Send a message
-      connections:
-        - from: msg-input
-          to: save-msg
-          carries: text
-        - from: save-msg
-          to: messages
-          carries: data
+flows:
+  - name: send-message
+    does: Send a message
+    connections:
+      - { from: msg-input, to: save-msg, carries: text }
+      - { from: save-msg, to: messages, carries: data }
 `;
 
 const handlers = {
@@ -85,7 +74,7 @@ const handlers = {
 // ── Helper ──────────────────────────────────────────────────
 
 function bootApp() {
-  const entry = createAppFlowEntry({
+  const entry = createTestEntry({
     grammarYaml: GRAMMAR_YAML,
     blueprintYaml: BLUEPRINT_YAML,
     handlers,
@@ -214,7 +203,7 @@ describe('inspect()', () => {
 
 describe('check()', () => {
   it('throws when checkParser not provided', async () => {
-    const entry = createAppFlowEntry({
+    const entry = createTestEntry({
       grammarYaml: GRAMMAR_YAML,
       blueprintYaml: BLUEPRINT_YAML,
       handlers,
@@ -228,19 +217,12 @@ describe('check()', () => {
     const app = await bootApp();
 
     const proposedYaml = `
-app:
-  name: proposed
-  description: Proposed
-
-grammar: test-app
-
-fusion:
-  pool:
-    - id: new-input
-      type: source
-      does: New input
-      kind: text
-  flows: []
+pieces:
+  - id: new-input
+    type: source
+    does: New input
+    kind: text
+flows: []
 `;
 
     const result = app.check(proposedYaml);

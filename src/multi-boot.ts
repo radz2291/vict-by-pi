@@ -11,7 +11,7 @@
 
 import { GraphEngine } from '@vict/engine';
 import type { RuntimeEvent, GrammarDefinition, BootableGrammar, EditBatch, EditBatchResult, TestResult } from '@vict/engine';
-import { parseAppYaml } from './app-parser.js';
+import { parseAppYaml } from '@vict/grammar';
 import { CombinedGrammar } from './combined-grammar.js';
 import { CombinedValidator } from './combined-validator.js';
 import { CombinedProcessor } from './combined-processor.js';

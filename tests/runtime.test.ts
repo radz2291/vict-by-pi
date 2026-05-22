@@ -3,8 +3,8 @@
 // ============================================================
 
 import { describe, it, expect } from 'vitest';
-import { boot } from '../src/runtime.js';
-import { createAppFlowEntry } from '@vict/app-flow';
+import { boot } from '../src/boot.js';
+import { createTestEntry } from './helpers.js';
 
 // ── Minimal grammar for testing ─────────────────────────────
 
@@ -30,43 +30,34 @@ grammar:
       processor: store
 `;
 
-// ── Minimal blueprint for testing ───────────────────────────
+// ── Minimal blueprint (v4-B flat format) ─────────────────────
 
 const MINIMAL_YAML = `
-app:
-  name: Test App
-  description: Minimal test
-grammar: test-grammar
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap button
-      kind: tap
-    - id: process
-      type: function
-      does: Process data
-      handler: echo
-    - id: display
-      type: sink
-      does: Show result
-      format: single
-  flows:
-    - name: Main
-      does: Main flow
-      connections:
-        - from: tap
-          to: process
-          carries: input
-        - from: process
-          to: display
-          carries: result
+pieces:
+  - id: tap
+    type: source
+    does: Tap button
+    kind: tap
+  - id: process
+    type: function
+    does: Process data
+    handler: echo
+  - id: display
+    type: sink
+    does: Show result
+    format: single
+flows:
+  - name: Main
+    does: Main flow
+    connections:
+      - { from: tap, to: process, carries: input }
+      - { from: process, to: display, carries: result }
 `;
 
 // ── Helper ──────────────────────────────────────────────────
 
 function bootApp(handlers: Record<string, any> = {}) {
-  const entry = createAppFlowEntry({
+  const entry = createTestEntry({
     grammarYaml: GRAMMAR_YAML,
     blueprintYaml: MINIMAL_YAML,
     handlers,
@@ -104,33 +95,25 @@ describe('Runtime boot()', () => {
 
   it('reads data from stores', async () => {
     const yaml = `
-app:
-  name: Data Test
-  description: Test
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap
-    - id: save
-      type: function
-      does: Save data
-      handler: save-it
-    - id: items
-      type: store
-      does: Items store
-  flows:
-    - name: Save
-      does: Save flow
-      connections:
-        - from: tap
-          to: save
-          carries: item
-        - from: save
-          to: items
-          carries: data
+pieces:
+  - id: tap
+    type: source
+    does: Tap
+  - id: save
+    type: function
+    does: Save data
+    handler: save-it
+  - id: items
+    type: store
+    does: Items store
+flows:
+  - name: Save
+    does: Save flow
+    connections:
+      - { from: tap, to: save, carries: item }
+      - { from: save, to: items, carries: data }
 `;
-    const entry = createAppFlowEntry({
+    const entry = createTestEntry({
       grammarYaml: GRAMMAR_YAML,
       blueprintYaml: yaml,
       handlers: {
@@ -149,33 +132,25 @@ fusion:
 
   it('receives grammar events', async () => {
     const yaml = `
-app:
-  name: Event Test
-  description: Test
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap
-    - id: save
-      type: function
-      does: Save
-      handler: save-it
-    - id: items
-      type: store
-      does: Items
-  flows:
-    - name: Save
-      does: Save flow
-      connections:
-        - from: tap
-          to: save
-          carries: x
-        - from: save
-          to: items
-          carries: y
+pieces:
+  - id: tap
+    type: source
+    does: Tap
+  - id: save
+    type: function
+    does: Save
+    handler: save-it
+  - id: items
+    type: store
+    does: Items
+flows:
+  - name: Save
+    does: Save flow
+    connections:
+      - { from: tap, to: save, carries: x }
+      - { from: save, to: items, carries: y }
 `;
-    const entry = createAppFlowEntry({
+    const entry = createTestEntry({
       grammarYaml: GRAMMAR_YAML,
       blueprintYaml: yaml,
       handlers: { 'save-it': async (input) => ({ id: '1', v: input }) },
@@ -194,24 +169,18 @@ fusion:
 
   it('rejects invalid blueprint', async () => {
     const badYaml = `
-app:
-  name: Bad
-  description: Bad
-fusion:
-  pool:
-    - id: tap
-      type: source
-      does: Tap
-  flows:
-    - name: bad
-      does: bad
-      connections:
-        - from: tap
-          to: nonexistent
-          carries: x
+pieces:
+  - id: tap
+    type: source
+    does: Tap
+flows:
+  - name: bad
+    does: bad
+    connections:
+      - { from: tap, to: nonexistent, carries: x }
 `;
-    // parseBlueprint inside createAppFlowEntry will throw for bad references
-    expect(() => createAppFlowEntry({
+    // parseBlueprint will throw for bad references
+    expect(() => createTestEntry({
       grammarYaml: GRAMMAR_YAML,
       blueprintYaml: badYaml,
     })).toThrow();

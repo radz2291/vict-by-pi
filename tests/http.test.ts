@@ -9,7 +9,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { serve } from '../src/http.js';
 import { boot } from '../src/boot.js';
-import { createAppFlowEntry } from '@vict/app-flow';
+import { createTestEntry } from './helpers.js';
 import { toServable } from '../src/app-instance.js';
 import type { HttpInstance, AppInstance } from '../src/types.js';
 
@@ -44,39 +44,28 @@ grammar:
 `;
 
 const BLUEPRINT_YAML = `
-app:
-  name: test-app
-  description: Test app
+pieces:
+  - id: msg-input
+    type: source
+    does: Message input
+    kind: text
 
-grammar: test-app
+  - id: save-msg
+    type: function
+    does: Save message to store
+    handler: saveMessage
 
-fusion:
-  pool:
-    - id: msg-input
-      type: source
-      does: Message input
-      kind: text
+  - id: messages
+    type: store
+    does: Message store
+    structure: list
 
-    - id: save-msg
-      type: function
-      does: Save message to store
-      handler: saveMessage
-
-    - id: messages
-      type: store
-      does: Message store
-      structure: list
-
-  flows:
-    - name: send-message
-      does: Send a message
-      connections:
-        - from: msg-input
-          to: save-msg
-          carries: text
-        - from: save-msg
-          to: messages
-          carries: data
+flows:
+  - name: send-message
+    does: Send a message
+    connections:
+      - { from: msg-input, to: save-msg, carries: text }
+      - { from: save-msg, to: messages, carries: data }
 `;
 
 const handlers = {
@@ -98,7 +87,7 @@ afterEach(() => {
 });
 
 async function setupApp(): Promise<{ url: string; app: AppInstance }> {
-  const entry = createAppFlowEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml: BLUEPRINT_YAML, handlers });
+  const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml: BLUEPRINT_YAML, handlers });
   const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
   app.setFlow('send-message');
   const servable = toServable(app);
@@ -182,19 +171,12 @@ describe('HTTP — legacy gateway endpoints', () => {
     const { url } = await setupApp();
     const result = await post(`${url}/check`, {
       yaml: `
-app:
-  name: proposed
-  description: Proposed
-
-grammar: test-app
-
-fusion:
-  pool:
-    - id: new-input
-      type: source
-      does: New input
-      kind: text
-  flows: []
+pieces:
+  - id: new-input
+    type: source
+    does: New input
+    kind: text
+flows: []
 `,
     });
 
@@ -217,7 +199,7 @@ fusion:
   });
 
   it('POST /check returns error when app does not support check', async () => {
-    const entry = createAppFlowEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml: BLUEPRINT_YAML, handlers });
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml: BLUEPRINT_YAML, handlers });
     const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
     const servable = toServable(app);
     server = await serve(servable, { port: 0 });

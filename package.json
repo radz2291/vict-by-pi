@@ -1,7 +1,7 @@
 {
   "name": "@vict/runtime",
   "version": "0.1.0",
-  "description": "Shared runtime — boots any Vict app from YAML",
+  "description": "Shared runtime \u2014 boots any Vict app from YAML",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -15,11 +15,10 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "js-yaml": "^4.1.0"
+    "@vict/grammar": "file:../grammar"
   },
   "devDependencies": {
     "@types/node": "^25.9.1",
-    "@vict/app-flow": "file:../app-flow",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   }

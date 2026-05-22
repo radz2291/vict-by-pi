@@ -14,7 +14,7 @@ import type {
   ValidationError,
   Validator,
 } from '@vict/engine';
-import type { CrossConnection } from './app-parser.js';
+import type { CrossConnection } from '@vict/grammar';
 
 export class CombinedValidator implements Validator {
   private typeOwnership = new Map<string, string>();

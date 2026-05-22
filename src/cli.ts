@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // ============================================================
-// VICT CLI — Boots app-flow apps and exposes them over HTTP
+// VICT CLI — Boots lang-app apps and exposes them over HTTP
 // ============================================================
 //
 // Usage:
 //   npx tsx runtime/src/cli.ts ./my-app --port=4321
 //
-// Convention-based discovery for app-flow apps:
+// Convention-based discovery for lang-app apps:
 //   blueprint.yaml     — required
-//   grammar.yaml        — optional (falls back to ../app-flow/grammar.yaml)
+//   grammar.yaml        — optional (falls back to ../lang-app/grammar.yaml)
 //   handlers/*.ts       — each file's `handler` export, keyed by filename
 //   effects/*.ts        — each file's `handler` export, keyed by filename
 
@@ -16,9 +16,12 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join, parse as parsePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { boot } from './boot.js';
-import { createAppFlowEntry } from '@vict/app-flow';
 import { serve } from './http.js';
 import { toServable } from './app-instance.js';
+import { parseGrammar, parseBlueprint } from '@vict/grammar';
+import { AppGrammar } from '@vict/lang-app';
+import type { GrammarData } from '@vict/lang-app';
+import type { ParsedBlueprintData } from '@vict/engine';
 
 // ── Args ────────────────────────────────────────────────────
 
@@ -56,7 +59,7 @@ if (!existsSync(blueprintPath)) {
 
 let grammarPath = join(appDir, 'grammar.yaml');
 if (!existsSync(grammarPath)) {
-  grammarPath = join(appDir, '..', 'app-flow', 'grammar.yaml');
+  grammarPath = join(appDir, '..', 'lang-app', 'grammar.yaml');
 }
 grammarPath = resolve(grammarPath);
 
@@ -113,8 +116,37 @@ console.log(`  Grammar:   ${grammarPath}`);
 console.log(`  Handlers:  ${handlerCount} (${Object.keys(handlers).join(', ')})`);
 console.log(`  Effects:   ${effectCount} (${Object.keys(effectHandlers).join(', ')})`);
 
-const entry = createAppFlowEntry({ grammarYaml, blueprintYaml, handlers, effectHandlers });
-const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+// Build grammar + parse blueprint directly (no boot factory)
+const parsedGrammar = parseGrammar(grammarYaml);
+const grammarData: GrammarData = {
+  id: parsedGrammar.id,
+  types: parsedGrammar.types.map(t => t.name),
+  validConnections: parsedGrammar.validConnections,
+  effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
+  contracts: parsedGrammar.contracts,
+};
+const grammar = new AppGrammar(grammarData);
+
+for (const [name, handler] of Object.entries(handlers)) {
+  grammar.handlerRegistry.registerHandler(name, handler);
+}
+for (const [name, handler] of Object.entries(effectHandlers)) {
+  grammar.handlerRegistry.registerEffectHandler(name, handler);
+}
+
+const parsed = parseBlueprint(blueprintYaml);
+const parsedBlueprint: ParsedBlueprintData = {
+  engine: parsed.engine,
+  pieces: parsed.pieces,
+  flows: parsed.flows,
+  effects: parsed.effects,
+};
+const checkParser = (yaml: string): ParsedBlueprintData => {
+  const p = parseBlueprint(yaml);
+  return { engine: p.engine, pieces: p.pieces, flows: p.flows, effects: p.effects };
+};
+
+const app = await boot({ grammar, parsedBlueprint, checkParser });
 
 // ── Serve ───────────────────────────────────────────────────
 

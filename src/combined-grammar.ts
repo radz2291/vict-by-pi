@@ -15,7 +15,7 @@ import type {
   ValidationResult,
   ValidationError,
 } from '@vict/engine';
-import type { CrossConnection } from './app-parser.js';
+import type { CrossConnection } from '@vict/grammar';
 
 export class CombinedGrammar implements GrammarDefinition {
   readonly id: string = 'combined';
