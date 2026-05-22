@@ -168,7 +168,21 @@ grammar:
           - "GET /event-log — see all processed events"
           - "POST /test/{piece-id} — test one piece in isolation"
           - "Fix handler or behavior, then re-test"
+      resume-gate:
+        steps:
+          - "Execute the flow normally — it will suspend at the gate"
+          - "Check the response for suspended: true and suspendedAt: <gateId>"
+          - "POST /resume/<gateId> with { payload: { ... }, condition: '<branch>' }"
+          - "The condition must match one of the gate's outgoing edge conditions (e.g., 'responded', 'timeout')"
+          - "Only the matching branch will fire"
+          - "The resume payload is merged with the original payload and forwarded to downstream pieces"
+        pitfalls:
+          - "The condition field is required — without it, all branches fire"
+          - "The gate must be in a suspended state — resuming a non-suspended gate returns an error"
+          - "The resume payload merges with the original — if both have the same field, resume wins"
     rules:
       - "One verb per behavior. Multiple steps = write a handler."
       - "Error paths are optional. No error wire = flow stops."
       - "Sources have no input contract. Sinks have no output contract."
+      - "Gates suspend execution — always check response.suspended after execute"
+      - "Fan outputs must be collected by a join — use join after fan to merge results"

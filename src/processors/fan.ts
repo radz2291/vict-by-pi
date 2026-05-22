@@ -47,12 +47,14 @@ export async function processFan(
   }
 
   // Each item gets sent to all outgoing edges
+  // Annotate each payload with fan metadata for downstream join detection
+  const totalItems = items.length;
   const targets = [];
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
     for (const edge of outgoing) {
       targets.push({
         edgeId: edge.id,
-        payload: { ...rest, [asName]: item },
+        payload: { ...rest, [asName]: items[i], __fanIndex: i, __fanTotal: totalItems },
       });
     }
   }

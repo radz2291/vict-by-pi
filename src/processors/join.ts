@@ -21,9 +21,24 @@ export async function processJoin(
     return { result: payload, targets: [] };
   }
 
-  // Count incoming wires
+  // If payload is already a merged result from the collector, pass through
+  if (payload && typeof payload === 'object' && 'results' in payload && 'count' in payload) {
+    const outgoing = ctx.getOutgoing(node.id);
+    const targets = outgoing.map(edge => ({
+      edgeId: edge.id,
+      payload,
+    }));
+    return { result: payload, targets };
+  }
+
+  // Determine expected count from:
+  // 1. Explicit piece property
+  // 2. Fan metadata in payload (__fanTotal)
+  // 3. Incoming wire count
+  const explicitCount = piece.properties?.expectedCount;
+  const fanTotal = payload?.__fanTotal;
   const incoming = ctx.getIncoming(node.id);
-  const expectCount = incoming.length;
+  const expectCount = explicitCount ?? fanTotal ?? incoming.length;
 
   if (expectCount <= 1) {
     // Only one incoming wire (or none) — just pass through
