@@ -1,0 +1,395 @@
+#!/usr/bin/env node
+// ============================================================
+// VICT CLI — Thin shell over the Operator for bash interaction
+// ============================================================
+//
+// One command per operator method. No logic, no validation,
+// no transformation. Argument parsing → operator call → print.
+//
+// Usage:
+//   npx tsx agent/src/cli.ts brief --port=4321
+//   npx tsx agent/src/cli.ts add-piece my-src source --does "Entry" --port=4321
+//   echo '{"q":"hi"}' | npx tsx agent/src/cli.ts execute my-src --port=4321
+
+import { Operator } from './operator.js';
+
+// ── Global state (populated during arg parsing) ───────────
+
+let port = 4321;
+let host = 'localhost';
+let format = 'json';
+
+// ── Parse global args and extract command ──────────────────
+
+const rawArgs = process.argv.slice(2);
+let command: string | null = null;
+const commandArgs: string[] = [];
+
+for (let i = 0; i < rawArgs.length; i++) {
+  const arg = rawArgs[i];
+  if (arg === '--port') { port = parseInt(rawArgs[++i], 10); continue; }
+  if (arg.startsWith('--port=')) { port = parseInt(arg.split('=')[1], 10); continue; }
+  if (arg === '--host') { host = rawArgs[++i]; continue; }
+  if (arg.startsWith('--host=')) { host = arg.split('=')[1]; continue; }
+  if (arg === '--format') { format = rawArgs[++i]; continue; }
+  if (arg.startsWith('--format=')) { format = arg.split('=')[1]; continue; }
+  if (arg === '--help' || arg === '-h') { printHelp(); process.exit(0); }
+  if (!arg.startsWith('-') && !command) { command = arg; continue; }
+  commandArgs.push(arg);
+}
+
+if (!command) { printHelp(); process.exit(1); }
+
+// ── Create operator and run ────────────────────────────────
+
+const baseUrl = `http://${host}:${port}`;
+const op = new Operator(baseUrl);
+
+runCommand(command, commandArgs).catch(err => {
+  console.error(JSON.stringify({ error: err.message }));
+  process.exit(1);
+});
+
+// ── Command router ─────────────────────────────────────────
+
+async function runCommand(cmd: string, args: string[]): Promise<void> {
+  switch (cmd) {
+    case 'brief':       return cmdBrief(args);
+    case 'state':       return cmdState(args);
+    case 'graph':       return cmdGraph(args);
+    case 'trace':       return cmdTrace(args);
+    case 'add-piece':   return cmdAddPiece(args);
+    case 'add-wire':    return cmdAddWire(args);
+    case 'remove-piece': return cmdRemovePiece(args);
+    case 'remove-wire': return cmdRemoveWire(args);
+    case 'test':        return cmdTest(args);
+    case 'execute':     return cmdExecute(args);
+    case 'check':       return cmdCheck(args);
+    case 'resume-gate': return cmdResumeGate(args);
+    case 'event-log':   return cmdEventLog(args);
+    case 'clear-log':   return cmdClearLog(args);
+    default:
+      console.error(JSON.stringify({ error: `Unknown command: ${cmd}` }));
+      process.exit(1);
+  }
+}
+
+// ── Arg parsing helper ─────────────────────────────────────
+
+interface ParsedArgs {
+  _positional: string[];
+  [key: string]: string | boolean | string[];
+}
+
+function parseArgs(args: string[]): ParsedArgs {
+  const result: ParsedArgs = { _positional: [] };
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith('--')) {
+      const eqIdx = arg.indexOf('=');
+      if (eqIdx !== -1) {
+        const key = arg.slice(2, eqIdx);
+        const val = arg.slice(eqIdx + 1);
+        result[key] = val;
+      } else {
+        const key = arg.slice(2);
+        if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
+          result[key] = args[++i];
+        } else {
+          result[key] = true;
+        }
+      }
+    } else {
+      result._positional.push(arg);
+    }
+  }
+
+  return result;
+}
+
+// ── Payload reading (flag or stdin) ────────────────────────
+
+function readStdin(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    // Set a short deadline so we don't hang if stdin is a pipe with no data
+    const timeout = setTimeout(() => {
+      process.stdin.destroy();
+      resolve('');
+    }, 100);
+
+    process.stdin.on('data', (c: Buffer) => chunks.push(c));
+    process.stdin.on('end', () => {
+      clearTimeout(timeout);
+      resolve(Buffer.concat(chunks).toString().trim());
+    });
+    process.stdin.on('error', (err) => {
+      clearTimeout(timeout);
+      reject(err);
+    });
+
+    // If stdin is a TTY, resume it so 'end' fires
+    if (process.stdin.isTTY) {
+      clearTimeout(timeout);
+      resolve('');
+    } else {
+      process.stdin.resume();
+    }
+  });
+}
+
+async function readPayload(parsed: ParsedArgs): Promise<any> {
+  if (parsed.payload) {
+    try {
+      return JSON.parse(parsed.payload as string);
+    } catch {
+      console.error(JSON.stringify({ error: 'Invalid JSON in --payload' }));
+      process.exit(1);
+    }
+  }
+  // Only try stdin if it looks like there's data piped in
+  if (!process.stdin.isTTY) {
+    const input = await readStdin();
+    if (input) {
+      try {
+        return JSON.parse(input);
+      } catch {
+        console.error(JSON.stringify({ error: 'Invalid JSON from stdin' }));
+        process.exit(1);
+      }
+    }
+  }
+  return {};
+}
+
+/** Read raw string from --yaml flag or stdin */
+async function readYamlOrStdin(parsed: ParsedArgs): Promise<string | null> {
+  if (parsed.yaml) return parsed.yaml as string;
+  if (!process.stdin.isTTY) {
+    const input = await readStdin();
+    if (input) return input;
+  }
+  return null;
+}
+
+// ── Output formatting ──────────────────────────────────────
+
+function print(result: any): void {
+  if (format === 'compact') {
+    if (typeof result !== 'object' || result === null) {
+      console.log(result);
+      return;
+    }
+    for (const [key, value] of Object.entries(result)) {
+      console.log(`${key}: ${typeof value === 'object' ? JSON.stringify(value) : value}`);
+    }
+  } else {
+    console.log(JSON.stringify(result, null, 2));
+  }
+}
+
+// ── Command implementations ────────────────────────────────
+
+async function cmdBrief(_args: string[]): Promise<void> {
+  print(await op.brief());
+}
+
+async function cmdState(_args: string[]): Promise<void> {
+  print(await op.readState());
+}
+
+async function cmdGraph(_args: string[]): Promise<void> {
+  const yaml = await op.readGraph();
+  console.log(yaml);
+}
+
+async function cmdTrace(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict trace <id>' }));
+    process.exit(1);
+  }
+  print(await op.trace(id));
+}
+
+async function cmdAddPiece(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id, type] = parsed._positional;
+
+  if (!id || !type) {
+    console.error(JSON.stringify({ error: 'Usage: vict add-piece <id> <type> [--does <desc>] [--handler <name>] [--behavior <json>] [--input <contract>] [--output <contract>]' }));
+    process.exit(1);
+  }
+
+  const piece: any = { id, type, does: (parsed.does as string) || '' };
+  if (parsed.handler) piece.handler = parsed.handler;
+  if (parsed.input) piece.input = parsed.input;
+  if (parsed.output) piece.output = parsed.output;
+  if (parsed.behavior) {
+    try {
+      piece.behavior = JSON.parse(parsed.behavior as string);
+    } catch {
+      console.error(JSON.stringify({ error: 'Invalid JSON in --behavior' }));
+      process.exit(1);
+    }
+  }
+  if (parsed.kind) piece.kind = parsed.kind;
+  if (parsed.field) piece.field = parsed.field;
+  if (parsed.over) piece.over = parsed.over;
+  if (parsed.as) piece.as = parsed.as;
+
+  print(await op.addPiece(piece));
+}
+
+async function cmdAddWire(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [from, to] = parsed._positional;
+
+  if (!from || !to) {
+    console.error(JSON.stringify({ error: 'Usage: vict add-wire <from> <to> [--carries <name>] [--flow <name>] [--error] [--condition <value>]' }));
+    process.exit(1);
+  }
+
+  print(await op.addWire({
+    from,
+    to,
+    carries: (parsed.carries as string) || 'data',
+    flow: parsed.flow as string | undefined,
+    error: parsed.error === true,
+    condition: parsed.condition as string | undefined,
+  }));
+}
+
+async function cmdRemovePiece(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict remove-piece <id>' }));
+    process.exit(1);
+  }
+  print(await op.removePiece(id));
+}
+
+async function cmdRemoveWire(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [from, to] = parsed._positional;
+  if (!from || !to) {
+    console.error(JSON.stringify({ error: 'Usage: vict remove-wire <from> <to>' }));
+    process.exit(1);
+  }
+  print(await op.removeWire(from, to));
+}
+
+async function cmdTest(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict test <id> [--payload <json>]' }));
+    process.exit(1);
+  }
+  const payload = await readPayload(parsed);
+  print(await op.test(id, payload));
+}
+
+async function cmdExecute(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict execute <id> [--payload <json>]' }));
+    process.exit(1);
+  }
+  const payload = await readPayload(parsed);
+  print(await op.execute(id, payload));
+}
+
+async function cmdCheck(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const yaml = await readYamlOrStdin(parsed);
+  if (!yaml) {
+    console.error(JSON.stringify({ error: 'Usage: vict check [--yaml <yaml>]' }));
+    process.exit(1);
+  }
+  print(await op.check(yaml));
+}
+
+async function cmdResumeGate(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict resume-gate <id> [--payload <json>] [--condition <value>]' }));
+    process.exit(1);
+  }
+  const payload = await readPayload(parsed);
+  print(await op.resumeGate(id, payload, parsed.condition as string | undefined));
+}
+
+async function cmdEventLog(_args: string[]): Promise<void> {
+  print(await op.readEventLog());
+}
+
+async function cmdClearLog(_args: string[]): Promise<void> {
+  await op.clearEventLog();
+  print({ cleared: true });
+}
+
+// ── Help text ──────────────────────────────────────────────
+
+function printHelp(): void {
+  console.log(`Usage: vict <command> [options]
+
+Commands:
+  brief                          Learn the app (types, behaviors, connections, guide)
+  state                          Full app state (pieces, stores, events)
+  graph                          Current graph as YAML
+  trace <id>                     Trace graph from a piece
+  add-piece <id> <type>          Add a new piece
+  add-wire <from> <to>           Connect two pieces
+  remove-piece <id>              Remove a piece
+  remove-wire <from> <to>        Remove a wire
+  test <id> [--payload <json>]   Test a piece in isolation
+  execute <id> [--payload <json>] Run a full flow
+  check [--yaml <yaml>]          Validate a blueprint
+  resume-gate <id> [--condition <val>]  Resume a suspended gate
+  event-log                      Read the event log
+  clear-log                      Clear the event log
+
+Global options:
+  --port <number>                Server port (default: 4321)
+  --host <string>                Server host (default: localhost)
+  --format <json|compact>        Output format (default: json)
+  --help                         Show this help
+
+Add-piece options:
+  --does <desc>                  Description
+  --handler <name>               Handler name
+  --behavior <json>              Behavior config as JSON object
+  --input <contract>             Input contract name
+  --output <contract>            Output contract name
+  --kind <value>                 Source kind (tap, etc.)
+  --field <value>                Source field
+  --over <value>                 Fan over field
+  --as <value>                   Fan as field
+
+Add-wire options:
+  --carries <name>               Wire carries name (default: data)
+  --flow <name>                  Flow scope
+  --error                        Mark as error wire
+  --condition <value>            Gate condition
+
+Payload:
+  --payload <json>               JSON payload for test/execute/resume-gate
+  stdin                          Read JSON payload from stdin if not a TTY
+
+Examples:
+  vict brief
+  vict add-piece search-input source --does "Search input" --kind tap --field query
+  vict add-wire search-input run-search --carries data
+  vict test search-input --payload '{"query":"hello"}'
+  vict execute search-input --payload '{"query":"hello"}'
+  vict trace run-search
+  vict resume-gate wait-for-manager --condition approved --payload '{"approved":true}'
+  echo '{"query":"test"}' | vict execute search-input
+`);
+}
