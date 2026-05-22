@@ -31,6 +31,12 @@ export interface ExecutionResult {
   /** Whether the flow completed without errors */
   success: boolean;
 
+  /** Whether the flow was suspended at a gate */
+  suspended: boolean;
+
+  /** The gate node ID where the flow was suspended (only when suspended=true) */
+  suspendedAt?: string;
+
   /** All engine events that occurred during execution */
   events: LoggedEvent[];
 
@@ -99,6 +105,9 @@ export interface BootConfig {
 
   /** Optional YAML parser for check() support */
   checkParser?: (yaml: string) => ParsedBlueprintData;
+
+  /** Path to blueprint file for edit persistence */
+  blueprintPath?: string;
 }
 
 // ── App Instance ────────────────────────────────────────────
@@ -160,7 +169,7 @@ export interface AppInstance {
   getGraph(): string;
 
   /** Resume a suspended gate by ID. Returns events from the continuation. */
-  resumeGate(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult>;
+  resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult>;
 }
 
 // ── Multi-Grammar Boot Configuration ───────────────────────
@@ -242,7 +251,7 @@ export interface Servable {
   trace?(pieceId: string): TraceResult;
 
   /** Resume a suspended gate */
-  resumeGate?(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult>;
+  resumeGate?(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult>;
 }
 
 // ── HTTP Server Options ─────────────────────────────────────

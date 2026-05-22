@@ -124,8 +124,8 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
     if (!app.resumeGate) throw new Error('resumeGate not supported by this app');
     const gateId = decodeURIComponent(path.slice(8)); // "/resume/" = 8 chars
     const body = await readBody(req);
-    const { payload } = JSON.parse(body);
-    return app.resumeGate(gateId, payload ?? {});
+    const { payload, condition } = JSON.parse(body);
+    return app.resumeGate(gateId, payload ?? {}, condition);
   }
 
   // ── Trace endpoint ────────────────────────────────────────

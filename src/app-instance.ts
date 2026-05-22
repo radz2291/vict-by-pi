@@ -111,8 +111,15 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
 
+      // Detect suspension: check if any gate is now suspended
+      const suspendedGates = engine.getSuspendedGates();
+      const suspended = suspendedGates.length > 0;
+      const suspendedAt = suspended ? suspendedGates[suspendedGates.length - 1] : undefined;
+
       return {
         success: errors.length === 0,
+        suspended,
+        suspendedAt,
         events: engineEvents,
         grammarEvents: capturedGrammarEvents,
         errors,
@@ -177,7 +184,7 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
       return buildGraphYaml(engine);
     },
 
-    async resumeGate(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult> {
+    async resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult> {
       const start = Date.now();
       const events: LoggedEvent[] = [];
 
@@ -187,7 +194,10 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
       }));
 
       try {
-        const resumed = await engine.resume(gateId, payload);
+        const resumed = await engine.resume(gateId, payload, {
+          condition,
+          mergeOriginal: true,
+        });
 
         if (!resumed) {
           return {
@@ -216,7 +226,7 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
         if (p?.__timedOut) {
           branch = 'timeout';
         } else {
-          branch = 'responded';
+          branch = condition ?? 'responded';
         }
       }
 
@@ -243,7 +253,7 @@ export function toServable(app: AppInstance): Servable {
     test: (pieceId, payload) => app.test(pieceId, payload),
     getGraph: () => app.getGraph(),
     trace: (pieceId) => buildTrace(app, pieceId),
-    resumeGate: (gateId, payload) => app.resumeGate(gateId, payload),
+    resumeGate: (gateId, payload, condition?) => app.resumeGate(gateId, payload, condition),
   };
 }
 

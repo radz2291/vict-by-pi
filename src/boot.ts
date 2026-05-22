@@ -7,13 +7,14 @@
 // No grammar-specific imports. Fully agnostic.
 
 import { GraphEngine } from '@vict/engine';
+import { writeFileSync } from 'node:fs';
 import type { RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult } from '@vict/engine';
 import type { BootConfig, AppInstance, ExecutionResult, InspectionResult, TraceResult } from './types.js';
 
 // ── boot() ──────────────────────────────────────────────────
 
 export async function boot(config: BootConfig): Promise<AppInstance> {
-  const { grammar, parsedBlueprint } = config;
+  const { grammar, parsedBlueprint, blueprintPath } = config;
 
   // 1. Pre-load pieces/flows into grammar (for validation during engine.load())
   if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {
@@ -141,8 +142,15 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
 
+      // Detect suspension: check if any gate is now suspended
+      const suspendedGates = engine.getSuspendedGates();
+      const suspended = suspendedGates.length > 0;
+      const suspendedAt = suspended ? suspendedGates[suspendedGates.length - 1] : undefined;
+
       return {
         success: errors.length === 0,
+        suspended,
+        suspendedAt,
         events: engineEvents,
         grammarEvents: capturedGrammarEvents,
         errors,
@@ -199,6 +207,16 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
         (grammar as any).syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
       }
 
+      // Persist successful edits to blueprint file
+      if (result.applied && blueprintPath) {
+        try {
+          const yaml = buildGraphYaml(engine);
+          writeFileSync(blueprintPath, yaml, 'utf-8');
+        } catch {
+          // Persistence failure shouldn't fail the edit
+        }
+      }
+
       return result;
     },
 
@@ -210,7 +228,7 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
       return buildGraphYaml(engine);
     },
 
-    async resumeGate(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult> {
+    async resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult> {
       const start = Date.now();
       const events: LoggedEvent[] = [];
 
@@ -220,7 +238,10 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
       }));
 
       try {
-        const resumed = await engine.resume(gateId, payload);
+        const resumed = await engine.resume(gateId, payload, {
+          condition,
+          mergeOriginal: true,
+        });
 
         if (!resumed) {
           return {
@@ -246,11 +267,11 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
       let branch: string | undefined;
       if (processedEvents.length > 0) {
         const lastGateEvent = processedEvents.find(e => e.event.nodeId === gateId);
-        const payload = lastGateEvent?.event.payload;
-        if (payload?.__timedOut) {
+        const p = lastGateEvent?.event.payload;
+        if (p?.__timedOut) {
           branch = 'timeout';
         } else {
-          branch = 'responded';
+          branch = condition ?? 'responded';
         }
       }
 

@@ -75,7 +75,7 @@ const grammarYaml = readFileSync(grammarPath, 'utf-8');
 
 // ── Discover handlers ───────────────────────────────────────
 
-async function discoverHandlers(dir: string): Promise<Record<string, any>> {
+async function discoverHandlers(dir: string, pattern?: string): Promise<Record<string, any>> {
   const result: Record<string, any> = {};
   const fullDir = join(appDir, dir);
 
@@ -102,8 +102,29 @@ async function discoverHandlers(dir: string): Promise<Record<string, any>> {
   return result;
 }
 
-const handlers = await discoverHandlers('handlers');
-const effectHandlers = await discoverHandlers('effects');
+// Read app.yaml for handler config
+let appConfig: Record<string, any> = {};
+const appYamlPath = join(appDir, 'app.yaml');
+if (existsSync(appYamlPath)) {
+  try {
+    const appYamlContent = readFileSync(appYamlPath, 'utf-8');
+    const { load: loadYaml } = await import('js-yaml');
+    appConfig = loadYaml(appYamlContent) as Record<string, any>;
+  } catch (err) {
+    console.warn(`Warning: Could not parse app.yaml: ${err instanceof Error ? err.message : err}`);
+  }
+}
+
+// Determine handler and effect directories from config or defaults
+const handlerDir = appConfig.config?.handlers
+  ? String(appConfig.config.handlers).replace(/\/\*\{1,2\}\.ts$/, '').replace(/\/$/, '')
+  : 'handlers';
+const effectDir = appConfig.config?.effects
+  ? String(appConfig.config.effects).replace(/\/\*\{1,2\}\.ts$/, '').replace(/\/$/, '')
+  : 'effects';
+
+const handlers = await discoverHandlers(handlerDir);
+const effectHandlers = await discoverHandlers(effectDir);
 
 // ── Boot ────────────────────────────────────────────────────
 
