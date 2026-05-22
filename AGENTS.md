@@ -23,6 +23,43 @@ The framework is organized as a monorepo of independent packages. Three are stab
 
 ---
 
+## Git Setup
+
+**Each package has its own independent git repo.** The root directory also has a git repo for docs, specs, and top-level files.
+
+```
+Vict/                    ← git repo: docs, specs, AGENTS.md, PRINCIPLES.md
+├── engine/              ← git repo: @vict/engine source + tests
+├── app-flow/            ← git repo: @vict/app-flow source + tests
+├── pi-service/          ← git repo: @vict/pi-service source + tests
+├── layout/              ← git repo: @vict/layout source + tests
+├── runtime/             ← git repo: @vict/runtime source + tests
+├── gateway/             ← git repo: @vict/gateway source + tests
+├── ara-studio/          ← git repo: demo app (not a framework package)
+└── docs/                ← tracked in root repo only
+```
+
+**What to commit where:**
+
+| What | Where to commit |
+|---|---|
+| Package source code, tests, package.json | `cd <package> && git add && git commit` |
+| Spec docs (v4-B, v4-A, etc.) | `cd Vict && git add docs/ && git commit` |
+| Migration map, phase prompts | `cd Vict && git add docs/fundementals/v4-B/ && git commit` |
+| AGENTS.md, PRINCIPLES.md | `cd Vict && git commit` |
+
+**Before starting any phase:** commit all changes in every repo so you have a clean baseline.
+
+```bash
+# Quick check
+for d in engine app-flow pi-service layout runtime gateway; do
+  echo "=== $d ===" && cd Vict/$d && git status --short && cd ..
+done
+cd Vict && git status --short
+```
+
+---
+
 ## Architecture
 
 ### The Three Layers
