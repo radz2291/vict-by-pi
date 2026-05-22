@@ -16,6 +16,7 @@ export interface GrammarTypeDefinition {
   connectsTo: string[];
   properties: GrammarPropertyDefinition[];
   processor?: string;
+  outputFormat?: string;
 }
 
 export interface GrammarPropertyDefinition {
@@ -48,6 +49,15 @@ export interface ParsedGrammar {
 export interface BehaviorDefinition {
   name: string;
   description: string;
+  body?: string;
+  fields?: BehaviorFieldDefinition[];
+}
+
+export interface BehaviorFieldDefinition {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
 }
 
 // ── Guide (procedures + rules for agents) ──────────────────
@@ -55,6 +65,15 @@ export interface BehaviorDefinition {
 export interface GuideDefinition {
   procedures?: Record<string, GuideProcedure>;
   rules?: string[];
+  /** Edge property documentation (error, on, carries) */
+  'edge-properties'?: Record<string, EdgePropertyDefinition>;
+}
+
+export interface EdgePropertyDefinition {
+  type: string;
+  values?: string[];
+  description: string;
+  example?: Record<string, any>;
 }
 
 export interface GuideProcedure {

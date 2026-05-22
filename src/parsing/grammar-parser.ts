@@ -33,6 +33,7 @@ interface YamlType {
   connectsTo: string[];
   properties?: YamlProperty[];
   processor?: string;
+  outputFormat?: string;
 }
 
 interface YamlEffect {
@@ -54,9 +55,18 @@ interface YamlContract {
   fields: YamlContractField[];
 }
 
+interface YamlBehaviorField {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+}
+
 interface YamlBehavior {
   name: string;
   description: string;
+  body?: string;
+  fields?: YamlBehaviorField[];
 }
 
 interface YamlGuideProcedure {
@@ -64,9 +74,17 @@ interface YamlGuideProcedure {
   pitfalls?: string[];
 }
 
+interface YamlEdgeProperty {
+  type: string;
+  values?: string[];
+  description: string;
+  example?: Record<string, any>;
+}
+
 interface YamlGuide {
   procedures?: Record<string, YamlGuideProcedure>;
   rules?: string[];
+  'edge-properties'?: Record<string, YamlEdgeProperty>;
 }
 
 interface YamlGrammar {
@@ -104,6 +122,7 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
       type: p.type,
     })),
     processor: t.processor,
+    outputFormat: t.outputFormat,
   }));
 
   const effectTypes: GrammarEffectDefinition[] = (g.effects ?? []).map(e => ({
@@ -131,6 +150,8 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
   const behaviors: BehaviorDefinition[] = (g.behaviors ?? []).map(b => ({
     name: b.name,
     description: b.description,
+    body: b.body,
+    fields: b.fields,
   }));
 
   let guide: GuideDefinition | undefined;
@@ -147,6 +168,9 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
     }
     if (g.guide.rules) {
       guide.rules = g.guide.rules;
+    }
+    if ((g.guide as any)['edge-properties']) {
+      (guide as any)['edge-properties'] = (g.guide as any)['edge-properties'];
     }
   }
 
