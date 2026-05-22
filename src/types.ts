@@ -52,6 +52,9 @@ export interface GrammarDefinition {
 
   /** Handle an error during processing */
   processError(node: EngineNode, error: any): Promise<ErrorResult>;
+
+  /** Optional: return rich grammar schema data for agent discovery */
+  getSchemaData?(): GrammarSchema;
 }
 
 // ── Processing Results ──────────────────────────────────────
@@ -156,6 +159,62 @@ export interface GrammarSchema {
 
   /** Valid type-to-type connection pairs */
   validConnections: [string, string][];
+
+  /** Type definitions with descriptions and properties */
+  typeDefinitions?: GrammarTypeDefinition[];
+
+  /** Contract definitions */
+  contracts?: ContractDefinition[];
+
+  /** Behavior definitions */
+  behaviors?: BehaviorDefinition[];
+
+  /** Guide for agents (procedures + rules) */
+  guide?: GuideDefinition;
+}
+
+/** Rich type definition from grammar.yaml */
+export interface GrammarTypeDefinition {
+  name: string;
+  description: string;
+  connectsTo: string[];
+  properties: GrammarPropertyDefinition[];
+  processor?: string;
+}
+
+export interface GrammarPropertyDefinition {
+  name: string;
+  description?: string;
+  values?: string[];
+  type?: string;
+}
+
+export interface ContractDefinition {
+  name: string;
+  fields: ContractFieldDefinition[];
+}
+
+export interface ContractFieldDefinition {
+  name: string;
+  type: string;
+  required: boolean;
+  values?: string[];
+  of?: string;
+}
+
+export interface BehaviorDefinition {
+  name: string;
+  description: string;
+}
+
+export interface GuideDefinition {
+  procedures?: Record<string, GuideProcedure>;
+  rules?: string[];
+}
+
+export interface GuideProcedure {
+  steps: string[];
+  pitfalls?: string[];
 }
 
 // ── Event Log (Recall) ─────────────────────────────────────

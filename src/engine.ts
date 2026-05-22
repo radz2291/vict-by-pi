@@ -575,6 +575,13 @@ export class GraphEngine {
     if (!grammar) {
       return { id: 'none', types: [], validConnections: [] };
     }
+
+    // If the grammar provides rich schema data, use it
+    if (grammar.getSchemaData) {
+      return grammar.getSchemaData();
+    }
+
+    // Fallback: basic schema from grammar identity
     return {
       id: grammar.id,
       types: grammar.types,
