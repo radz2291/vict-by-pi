@@ -28,4 +28,14 @@ export type {
   FieldShape,
   ShapeValidationResult,
   ShapeError,
+  // Live editing plugs and types
+  Validator,
+  Processor,
+  Editor,
+  ProposedNode,
+  ProposedEdge,
+  EditResult,
+  EditBatch,
+  EditBatchResult,
+  TestResult,
 } from './types.js';

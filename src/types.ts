@@ -246,3 +246,80 @@ export interface BootableGrammar extends GrammarDefinition {
   /** Post-load: full initialization with engine edge access */
   boot?(data: GrammarBootData, getOutgoing: (nodeId: string) => EngineEdge[]): void;
 }
+
+// ── Live Editing ───────────────────────────────────────────
+//
+// The three plugs that higher layers fill to give the engine
+// validation, processing, and editing behavior.
+// GrammarDefinition remains the legacy combined interface;
+// these separate plugs allow targeted wiring.
+
+/** Plug 1: Validator — asked during loading and live edits */
+export interface Validator {
+  validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult;
+  validateGraph(nodes: EngineNode[], edges: EngineEdge[]): ValidationResult;
+}
+
+/** Plug 2: Processor — asked during execution */
+export interface Processor {
+  processNode(node: EngineNode, payload: any): Promise<ProcessResult>;
+  processError(node: EngineNode, error: any): Promise<ErrorResult>;
+}
+
+/** Plug 3: Editor — asked during live edits */
+export interface Editor {
+  validateNodeAddition(node: ProposedNode): ValidationResult;
+  validateEdgeAddition(edge: ProposedEdge, nodes: EngineNode[]): ValidationResult;
+  validateNodeRemoval(id: string, affectedEdges: EngineEdge[]): ValidationResult;
+}
+
+/** A proposed node for live addition */
+export interface ProposedNode {
+  id: string;
+  type: string;
+  properties: Record<string, any>;
+}
+
+/** A proposed edge for live addition */
+export interface ProposedEdge {
+  id?: string;
+  from: string;
+  to: string;
+  properties: Record<string, any>;
+  scope: string | null;
+}
+
+/** Result of a single edit operation */
+export interface EditResult {
+  applied: boolean;
+  errors: ValidationError[];
+}
+
+/** A batch of edits to apply atomically */
+export interface EditBatch {
+  add: (NodeDefinition | EdgeDefinition)[];
+  remove: { type: 'node' | 'edge'; id: string }[];
+}
+
+/** Result of a batch edit */
+export interface EditBatchResult {
+  applied: boolean;
+  changes: { added: string[]; removed: string[] };
+  errors: ValidationError[];
+  state: {
+    storesPreserved: boolean;
+    gatesPreserved: boolean;
+    joinsPreserved: boolean;
+  };
+}
+
+/** Result of piece isolation testing */
+export interface TestResult {
+  pieceId: string;
+  output: any;
+  targets: Target[];
+  contract: { valid: boolean; errors?: string[] };
+  sideEffects: false; // always false — no state mutation
+  duration: number;   // milliseconds
+  error?: string;
+}
