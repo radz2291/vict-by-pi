@@ -40,8 +40,8 @@ export async function processJoin(
   const incoming = ctx.getIncoming(node.id);
   const expectCount = explicitCount ?? fanTotal ?? incoming.length;
 
-  if (expectCount <= 1) {
-    // Only one incoming wire (or none) — just pass through
+  if (expectCount <= 1 && !fanTotal) {
+    // Only one incoming wire and no fan metadata — just pass through
     const outgoing = ctx.getOutgoing(node.id);
     const targets = outgoing.map(edge => ({
       edgeId: edge.id,

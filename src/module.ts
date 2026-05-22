@@ -66,11 +66,22 @@ export interface TypeDefinition {
   connectsTo: string[];
   properties: { name: string; description?: string; values?: string[]; type?: string }[];
   processor?: string;
+  outputFormat?: string;
 }
 
 /** Behavior definition for agent discovery */
 export interface BehaviorDefinition {
   name: string;
+  description: string;
+  body?: string;
+  fields?: BehaviorFieldDefinition[];
+}
+
+/** Behavior field schema */
+export interface BehaviorFieldDefinition {
+  name: string;
+  type: string;
+  required: boolean;
   description: string;
 }
 
@@ -78,6 +89,8 @@ export interface BehaviorDefinition {
 export interface GuideData {
   procedures?: Record<string, { steps: string[]; pitfalls?: string[] } >;
   rules?: string[];
+  /** Edge property documentation (error, on, carries) */
+  'edge-properties'?: Record<string, any>;
 }
 
 // ── App Grammar ─────────────────────────────────────────────
@@ -315,6 +328,7 @@ export class AppGrammar implements BootableGrammar {
               )
             : undefined,
           rules: this.guideData.rules,
+          'edge-properties': (this.guideData as any)['edge-properties'],
         }
       : undefined;
 
@@ -333,6 +347,7 @@ export class AppGrammar implements BootableGrammar {
           type: p.type,
         })),
         processor: td.processor,
+        outputFormat: (td as any).outputFormat,
       })),
       contracts,
       behaviors: this.behaviorDefs.length > 0 ? this.behaviorDefs : undefined,

@@ -106,6 +106,15 @@ export async function processFunction(
       }
     }
 
+    // Preserve fan metadata through the chain so downstream join nodes
+    // can detect how many items to collect
+    if (payload?.__fanTotal !== undefined && result && typeof result === 'object') {
+      if (result.__fanTotal === undefined) {
+        result.__fanTotal = payload.__fanTotal;
+        result.__fanIndex = payload.__fanIndex;
+      }
+    }
+
     // Enforce output contract (if declared)
     enforceOutputContract(node.id, piece, result, ctx);
 

@@ -209,15 +209,21 @@ async function executeCall(
     }
   }
 
-  // Resolve body expression
+  // Set Content-Type for JSON bodies
+  const methodUpper = (method ?? 'GET').toUpperCase();
+  if (methodUpper !== 'GET' && methodUpper !== 'DELETE' && !resolvedHeaders['Content-Type']) {
+    resolvedHeaders['Content-Type'] = 'application/json';
+  }
+
+  // Resolve body — if no explicit body field, forward the entire payload
   const resolvedBody = body !== undefined
     ? resolveExpression(body, payload)
-    : undefined;
+    : payload;
 
   const response = await fetch(resolvedUrl, {
-    method: method ?? 'GET',
+    method: methodUpper,
     headers: resolvedHeaders,
-    body: method !== 'GET' ? JSON.stringify(resolvedBody) : undefined,
+    body: methodUpper !== 'GET' && methodUpper !== 'DELETE' ? JSON.stringify(resolvedBody) : undefined,
     signal: timeout ? AbortSignal.timeout(timeout) : undefined,
   });
 

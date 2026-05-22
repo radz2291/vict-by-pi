@@ -250,7 +250,7 @@ describe('call behavior', () => {
       'https://api.example.com/data',
       expect.objectContaining({
         method: 'POST',
-        headers: { Authorization: 'Bearer secret123' },
+        headers: expect.objectContaining({ Authorization: 'Bearer secret123' }),
       })
     );
 
@@ -284,9 +284,122 @@ describe('call behavior', () => {
 
     globalThis.fetch = originalFetch;
   });
-});
 
-// ── 3. write ────────────────────────────────────────────────
+  it('forwards entire payload as JSON body when no body field configured', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/submit',
+        method: 'POST',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ ok: true }),
+    });
+
+    const payload = { name: 'Alice', action: 'create' };
+    await executeBehavior(config, payload, makeCtx());
+
+    // Payload should be forwarded as JSON body
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/submit',
+      expect.objectContaining({
+        body: JSON.stringify(payload),
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('sets Content-Type: application/json for POST requests', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/submit',
+        method: 'POST',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ ok: true }),
+    });
+
+    await executeBehavior(config, { data: 'test' }, makeCtx());
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/submit',
+      expect.objectContaining({
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('merges configured headers with default Content-Type', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/submit',
+        method: 'POST',
+        headers: { Authorization: 'Bearer token123' },
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ ok: true }),
+    });
+
+    await executeBehavior(config, { data: 'test' }, makeCtx());
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/submit',
+      expect.objectContaining({
+        headers: {
+          Authorization: 'Bearer token123',
+          'Content-Type': 'application/json',
+        },
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+
+  it('does not send body for GET requests', async () => {
+    const config: BehaviorConfig = {
+      type: 'call',
+      fields: {
+        url: 'https://api.example.com/data',
+        method: 'GET',
+      },
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ ok: true }),
+    });
+
+    await executeBehavior(config, { name: 'Alice' }, makeCtx());
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.com/data',
+      expect.objectContaining({
+        method: 'GET',
+        body: undefined,
+      })
+    );
+
+    globalThis.fetch = originalFetch;
+  });
+});
 
 describe('write behavior', () => {
   it('append adds item to store', async () => {

@@ -75,20 +75,26 @@ grammar:
       processor: external
 
     - name: fan
-      description: Splits signal across an array field. One output per element.
+      description: Split an array into individual items for parallel processing
       connectsTo: [function, sink, external, fan]
       properties:
         - name: over
-          description: Array field to iterate
+          description: Name of the input field containing the array to split
           type: string
         - name: as
-          description: Name for each element
+          description: Name to wrap each element under in the output
           type: string
+      outputFormat: "Each element is wrapped as {[as]: element, __fanIndex: number, __fanTotal: number}"
       processor: fan
 
     - name: join
-      description: Waits for all expected inputs, merges.
+      description: Collect all fan outputs and emit a single merged result
       connectsTo: [function, sink, external]
+      properties:
+        - name: expectedCount
+          description: Optional. Number of inputs to collect before emitting. If omitted, uses fan metadata (__fanTotal)
+          type: number
+      outputFormat: "Emits { results: [collectedResults], count: N, errors: [] } when all inputs arrive"
       processor: join
 
     - name: gate
@@ -139,18 +145,78 @@ grammar:
   behaviors:
     - name: map
       description: "Transform payload fields: map input to output"
+      fields:
+        - name: mapping
+          type: object
+          required: true
+          description: "Key-value pairs. Keys are output field names, values use {{inputField}} templates or bare field references"
     - name: call
       description: "Make an HTTP request to an external service"
+      body: "Incoming payload is forwarded as the request body (POST/PUT/PATCH) automatically"
+      fields:
+        - name: url
+          type: string
+          required: true
+          description: "The URL to call"
+        - name: method
+          type: string
+          required: true
+          description: "HTTP method: GET, POST, PUT, PATCH, DELETE"
+        - name: headers
+          type: object
+          required: false
+          description: "HTTP headers. Values can use {{config.VAR}} for environment variables"
+        - name: body
+          type: string
+          required: false
+          description: "Expression for request body. If omitted, entire payload is sent as JSON body"
+        - name: timeout
+          type: number
+          required: false
+          description: "Request timeout in milliseconds"
     - name: write
       description: "Write data to a store (side-effect passthrough)"
+      fields:
+        - name: store
+          type: string
+          required: true
+          description: "Name of the store piece to write to"
+        - name: intent
+          type: string
+          required: true
+          description: "Write mode: append (add to array), replace-all (overwrite entire store), upsert (update or add by id), delete (remove by id)"
     - name: route
       description: "Branch on a field value: send payload down different paths"
+      fields:
+        - name: field
+          type: string
+          required: true
+          description: "Input field name to branch on"
+        - name: branches
+          type: object
+          required: true
+          description: "Map of field values to branch names. Use '_' as default fallback"
     - name: pick
       description: "Select specific fields from payload"
+      fields:
+        - name: fields
+          type: array
+          required: true
+          description: "List of field names to keep from input"
     - name: default
       description: "Fill in missing fields with default values"
+      fields:
+        - name: values
+          type: object
+          required: true
+          description: "Default values for missing fields. Existing fields are not overwritten"
     - name: template
       description: "Produce a string from a template with {{field}} references"
+      fields:
+        - name: template
+          type: string
+          required: true
+          description: "Template string with {{field}} references from input payload"
 
   guide:
     procedures:
@@ -182,7 +248,33 @@ grammar:
           - "The resume payload merges with the original — if both have the same field, resume wins"
     rules:
       - "One verb per behavior. Multiple steps = write a handler."
-      - "Error paths are optional. No error wire = flow stops."
+      - "Error paths are optional. No error wire = flow stops on error."
       - "Sources have no input contract. Sinks have no output contract."
       - "Gates suspend execution — always check response.suspended after execute"
       - "Fan outputs must be collected by a join — use join after fan to merge results"
+      - "Fan wraps each element as {[as]: element, __fanIndex, __fanTotal}"
+      - "Join emits { results: [collectedResults], count: N } when all inputs arrive"
+      - "Call behavior forwards incoming payload as JSON body for POST/PUT/PATCH"
+    edge-properties:
+      error:
+        type: boolean
+        values: [true]
+        description: "Marks this wire as an error path. When the source piece throws, the error signal flows here instead of crashing the flow. Only function and external pieces can produce errors."
+        example:
+          from: run-search
+          to: log-error
+          error: true
+      on:
+        type: string
+        description: "Makes this wire conditional. Only fires when the condition matches. Used with gates (on: responded, on: timeout) and route behavior (on: branch-name)."
+        example:
+          from: wait-for-agent
+          to: apply-response
+          on: responded
+      carries:
+        type: string
+        description: "The contract name carried by this wire. Informational. Used for documentation."
+        example:
+          from: validate
+          to: charge
+          carries: validated-order
