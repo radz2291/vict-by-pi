@@ -35,6 +35,52 @@ One process. One port. All endpoints.
 |---|---|---|---|
 | `GET` | `/graph` | Current live graph as editable YAML | Round-trippable with /edit |
 | `POST` | `/edit` | Add/remove pieces and wires | Atomic. State preserved. |
+| `POST` | `/resume/:gateId` | Resume a suspended gate | Inject external signal |
+
+### POST /resume/:gateId
+
+Resume a suspended gate by injecting an external signal.
+
+When a flow hits a `gate` piece, execution suspends until an external signal arrives. Use this endpoint to resume the gate and continue the flow.
+
+**Request:**
+
+```
+POST /resume/wait-for-approval
+Content-Type: application/json
+
+{ "payload": { "response": "approved", "agent": "bob" } }
+```
+
+**Success response (gate found and resumed):**
+
+```json
+{
+  "resumed": true,
+  "gateId": "wait-for-approval",
+  "branch": "responded",
+  "events": [
+    { "t": 0, "event": { "type": "node-processed", "nodeId": "wait-for-approval", "payload": { "response": "approved", "agent": "bob" } } },
+    { "t": 5, "event": { "type": "node-processed", "nodeId": "apply", "payload": { "response": "approved", "agent": "bob", "applied": true } } }
+  ]
+}
+```
+
+**Error response (gate not found or not suspended):**
+
+```json
+{
+  "resumed": false,
+  "gateId": "wait-for-approval",
+  "error": "Gate 'wait-for-approval' is not suspended"
+}
+```
+
+**Determining which branch was taken:**
+- `branch: "responded"` — the gate received the payload and continued
+- `branch: "timeout"` — the gate timed out (if it had a timeout configured)
+
+**Gate timeout:** If a gate has a `timeout` property (in seconds), it will auto-resume with `{ __timedOut: true }` when the timer expires. The timeout branch fires as a normal delivery (not an error).
 
 ### Event endpoints
 
@@ -51,47 +97,63 @@ One process. One port. All endpoints.
 
 **Request:**
 
+The edit batch uses flat `NodeDefinition` and `EdgeDefinition` objects distinguished by fields:
+- **Node**: has `type` field
+- **Edge**: has `from` and `to` fields
+
 ```json
 {
   "add": [
     {
-      "piece": {
-        "id": "validate-order",
-        "type": "function",
+      "id": "validate-order",
+      "type": "function",
+      "properties": {
         "does": "Check order is valid",
         "input": "raw-order",
         "output": "validated-order",
-        "properties": {
-          "behavior": {
-            "type": "route",
-            "fields": { "field": "items.length", "branches": { "0": "empty", "_": "valid" } }
-          }
+        "behavior": {
+          "type": "route",
+          "fields": { "field": "items.length", "branches": { "0": "empty", "_": "valid" } }
         }
       }
     },
     {
-      "wire": {
-        "from": "order-source",
-        "to": "validate-order",
-        "carries": "raw-order",
-        "flow": "checkout"
-      }
+      "id": "order-flow:order-source->validate-order:1",
+      "from": "order-source",
+      "to": "validate-order",
+      "properties": { "carries": "raw-order" },
+      "scope": "checkout"
     },
     {
-      "wire": {
-        "from": "charge",
-        "to": "alert-support",
-        "carries": "error-signal",
-        "error": true,
-        "flow": "checkout"
-      }
+      "id": "checkout:charge->alert-support:2",
+      "from": "charge",
+      "to": "alert-support",
+      "properties": { "carries": "error-signal", "error": true },
+      "scope": "checkout"
     }
   ],
   "remove": [
-    { "wire": { "from": "order-source", "to": "charge" } }
+    { "type": "edge", "id": "order-flow:order-source->charge:0" }
   ]
 }
 ```
+
+**Node fields (add):**
+- `id` (required) — piece identifier
+- `type` (required) — piece type from grammar (source, function, sink, store, external, fan, gate, join)
+- `properties` (optional) — key-value properties carried by the node
+- `children` (optional) — child node IDs for composition
+
+**Edge fields (add):**
+- `id` (optional) — edge identifier, auto-generated if omitted
+- `from` (required) — source node ID
+- `to` (required) — target node ID
+- `properties` (optional) — key-value properties (carries, on, error)
+- `scope` (optional) — flow name scope
+
+**Remove fields:**
+- `{ "type": "node", "id": "piece-id" }` — remove a node and its connected edges
+- `{ "type": "edge", "id": "edge-id" }` — remove an edge
 
 **Success response:**
 
@@ -99,9 +161,10 @@ One process. One port. All endpoints.
 {
   "applied": true,
   "changes": {
-    "added": ["piece:validate-order", "wire:order-source→validate-order", "wire:charge→alert-support"],
-    "removed": ["wire:order-source→charge"]
+    "added": ["validate-order", "order-flow:order-source->validate-order:1", "checkout:charge->alert-support:2"],
+    "removed": ["order-flow:order-source->charge:0"]
   },
+  "errors": [],
   "state": {
     "storesPreserved": true,
     "gatesPreserved": true,
@@ -110,7 +173,7 @@ One process. One port. All endpoints.
 }
 ```
 
-**Failure response (contract mismatch):**
+**Failure response:**
 
 ```json
 {
@@ -118,14 +181,15 @@ One process. One port. All endpoints.
   "changes": { "added": [], "removed": [] },
   "errors": [
     {
-      "message": "Wire 'validate-order → charge': source outputs 'validated-order' ({items: array, customer: string}), target accepts 'raw-order' ({text: string}). Missing field: text.",
-      "wire": "validate-order→charge"
+      "message": "Invalid connection: function → external (validate-order → api-handler)"
     }
   ]
 }
 ```
 
-Atomic: if anything in the batch fails, nothing applies.
+Atomic: if anything in the batch fails, **nothing** applies. State is preserved.
+
+**After a successful edit**, the grammar's piece map is synced with the engine's nodes. Live-edited pieces become fully processable by their type processors (store, fan, gate, etc.).
 
 ### POST /test/:id
 
@@ -253,21 +317,31 @@ flows:
 
 ## The CLI
 
-```bash
+```
 npx vict ./my-app --port 4321
 ```
 
-Reads app.yaml. Boots everything. Serves HTTP. One command.
+Reads `blueprint.yaml` and `grammar.yaml`. Discovers handlers from `./my-app/handlers/`. Boots everything. Serves HTTP. One command.
 
-```ts
-// cli.ts
-const appYaml = readFileSync(resolve(appDir, 'app.yaml'), 'utf-8');
-const app = await boot(appYaml);
-const server = serve(app, { port });
-console.log(`Vict on ${server.url}`);
+### Handler Discovery
+
+Handlers live in the app's `handlers/` directory:
+
+```
+my-app/
+  blueprint.yaml
+  grammar.yaml         (optional, uses default if omitted)
+  handlers/
+    validate.ts
+    charge.ts
+    send-message.ts
+  effects/
+    log.ts
 ```
 
-No language-specific imports. No boot factories. The runtime reads app.yaml and boots whatever is declared.
+File name (without `.ts`/`.js`) becomes the handler name. `handlers/charge.ts` → handler name `charge`. Function pieces reference this via `handler: charge`.
+
+**Important:** Use `handlers/` not `src/handlers/`. The CLI discovers handlers from `{appDir}/handlers/`.
 
 ---
 

@@ -35,6 +35,7 @@ The work is organized into 17 phases. Each phase:
 | 9 | Agent package | Yes | ~10 | Low — thin read layer |
 | 10 | Clean up | No | 0 | Low — deletions, renames, test rewrites |
 | 11 | Agent acceptance test | No | ~0 (scenario-based) | Medium — validates actual consumer experience |
+| 11.5 | Fix critical gaps from Phase 11 | No | ~10 | High — live edit processors, gate resume, edit format |
 | 12 | Agent operator | No | ~15 | Low — typed HTTP wrappers |
 | 13 | Agent planner | No | ~15 | Medium — task → graph reasoning |
 | 14 | Agent healer | No | ~15 | Medium — diagnose + fix broken flows |
@@ -81,6 +82,9 @@ Phase 4 (behaviors)    Phase 5 (fan/join/gate)       │
          Phase 11 (agent acceptance test)
                │
                ▼
+         Phase 11.5 (fix critical gaps)
+               │
+               ▼
          Phase 12 (agent operator)
                │
                ▼
@@ -120,6 +124,7 @@ Each phase has a separate document with the full prompt for the implementing age
 | `09-PHASE-9.md` | Agent package |
 | `09-PHASE-10.md` | Clean up — delete dead code, rename packages, rewrite test YAML, update docs |
 | `09-PHASE-11.md` | Agent acceptance test — 4 scenarios validating agent can build, debug, iterate, use hard patterns via HTTP API |
+| `09-PHASE-11.5.md` | Fix critical gaps from Phase 11 — live edit processors, gate resume, edit format |
 | `09-PHASE-12.md` | Agent operator — typed HTTP wrappers, repeat Phase 11 with operator |
 | `09-PHASE-13.md` | Agent planner — task → graph plan, planner + operator build without manual design |
 | `09-PHASE-14.md` | Agent healer — diagnose + fix broken flows, healer + operator automate debugging |
@@ -141,6 +146,8 @@ Each phase has a separate document with the full prompt for the implementing age
 **Never skip Phase 10.** It deletes dead code, renames packages, rewrites test YAML to v4-B format, and removes ara-studio. Without it, the codebase has both old and new files coexisting indefinitely.
 
 **Never skip Phase 11.** It is the only phase that tests the framework from its intended consumer's perspective. Every other phase tests internals. Phase 11 tests whether an agent can actually build, debug, and iterate on a graph app using only the HTTP API. If the agent can't do it, the framework has a design problem that no unit test will catch.
+
+**Never skip Phase 11.5.** It fixes 3 critical gaps that Phase 11 found: live-edited pieces not processing, no gate resume API, and edit format mismatch between spec and engine. Without these fixes, the operator in Phase 12 will build graphs that don't work.
 
 **Phases 12-16 are gated by evaluation.** Each phase has a self-evaluation with a PASS/RETRY verdict. Do NOT proceed to the next phase until the current phase's verdict is PASS. If the eval fails, fix the code and loop back. This is non-negotiable — the agent package grows one verified capability at a time.
 
