@@ -145,7 +145,19 @@ export class Runtime {
         })
       : suspension.targets;
 
-    await this.deliverTargets(targets.map(t => ({ ...t, payload: effectivePayload })));
+    // Wrap delivery in try/catch — errors in downstream processing
+    // should not crash the server or propagate as unhandled rejections.
+    // The resume itself succeeded; downstream errors are emitted as node-error events.
+    try {
+      await this.deliverTargets(targets.map(t => ({ ...t, payload: effectivePayload })));
+    } catch (err) {
+      this.emit({
+        type: 'node-error',
+        nodeId: gateId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     return true;
   }
 
@@ -343,6 +355,20 @@ export class Runtime {
   // ── Error Handling ────────────────────────────────────────
 
   private async handleError(node: EngineNode, payload: any, error: unknown): Promise<void> {
+    try {
+      await this.handleErrorInner(node, payload, error);
+    } catch (secondaryError) {
+      // Error during error handling — emit but don't throw.
+      // Prevents unhandled rejections from crashing the server.
+      this.emit({
+        type: 'node-error',
+        nodeId: node.id,
+        error: `Error handler failed: ${secondaryError instanceof Error ? secondaryError.message : String(secondaryError)}`,
+      });
+    }
+  }
+
+  private async handleErrorInner(node: EngineNode, payload: any, error: unknown): Promise<void> {
     const errorResult = await this.engine.processError(node, error);
 
     const errorMessage = error instanceof Error ? error.message : String(error);

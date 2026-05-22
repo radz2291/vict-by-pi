@@ -266,3 +266,139 @@ describe('Gate resume — payload forwarding', () => {
     expect(applyEvent?.payload).toEqual({ newData: 'only' });
   });
 });
+
+// ── Resume Error Handling ──────────────────────────────────
+
+// Regression tests for: server crash on gate resume when downstream
+// processing throws. The resume itself should succeed and errors
+// should appear as node-error events, not as unhandled rejections.
+
+describe('Gate resume — error handling', () => {
+  it('resume does not throw when downstream handler throws', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('source', 'source');
+    ns.create('gate', 'gate');
+    ns.create('bad-handler', 'function');
+    es.create('e-src', 'source', 'gate');
+    es.create('e-approved', 'gate', 'bad-handler', { on: 'approved' });
+
+    // Grammar that throws when processing "bad-handler"
+    const grammar: GrammarDefinition = {
+      id: 'error-test',
+      types: ['source', 'gate', 'function'],
+      validConnections: [['source', 'gate'], ['gate', 'function']],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
+        if (node.type === 'gate') {
+          const outgoing = es.getOutgoing(node.id);
+          return {
+            result: payload,
+            targets: outgoing.map(edge => ({ edgeId: edge.id, payload })),
+            deliveryMode: 'suspended',
+            gateId: node.id,
+          };
+        }
+        if (node.id === 'bad-handler') {
+          throw new Error('Handler intentionally failed!');
+        }
+        const outgoing = es.getOutgoing(node.id);
+        return {
+          result: payload,
+          targets: outgoing.map(edge => ({ edgeId: edge.id, payload })),
+        };
+      },
+      async processError() { return { action: 'stop' }; },
+    };
+    engine.registerGrammar(grammar);
+
+    const events: RuntimeEvent[] = [];
+    rt.onEvent(e => events.push(e));
+
+    // Execute → suspend
+    await rt.inject('source', { data: 'test' });
+    events.length = 0;
+
+    // Resume — the downstream handler will throw, but resume should NOT throw
+    const resumed = await rt.resume('gate', { approved: true }, { condition: 'approved' });
+    expect(resumed).toBe(true);
+
+    // The error should be in the events as a node-error
+    const errorEvents = events.filter(e => e.type === 'node-error');
+    expect(errorEvents.length).toBeGreaterThan(0);
+    expect(errorEvents[0].error).toContain('Handler intentionally failed');
+  });
+
+  it('resume with rejected condition completes without crash', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('source', 'source');
+    ns.create('gate', 'gate');
+    ns.create('approve', 'function');
+    ns.create('reject', 'function');
+    es.create('e-src', 'source', 'gate');
+    es.create('e-approved', 'gate', 'approve', { on: 'approved' });
+    es.create('e-rejected', 'gate', 'reject', { on: 'rejected' });
+
+    engine.registerGrammar(makeGateGrammar(es));
+
+    const events: RuntimeEvent[] = [];
+    rt.onEvent(e => events.push(e));
+
+    // Execute → suspend
+    await rt.inject('source', { data: 'test' });
+    events.length = 0;
+
+    // Resume with rejected
+    const resumed = await rt.resume('gate', { reason: 'denied' }, { condition: 'rejected' });
+    expect(resumed).toBe(true);
+
+    // Only reject should fire, not approve
+    const processed = events.filter(e => e.type === 'node-processed');
+    const approveEvents = processed.filter(e => e.nodeId === 'approve');
+    const rejectEvents = processed.filter(e => e.nodeId === 'reject');
+
+    expect(approveEvents.length).toBe(0);
+    expect(rejectEvents.length).toBe(1);
+  });
+
+  it('can resume the same gate multiple times across different executions', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('source', 'source');
+    ns.create('gate', 'gate');
+    ns.create('approve', 'function');
+    ns.create('reject', 'function');
+    es.create('e-src', 'source', 'gate');
+    es.create('e-approved', 'gate', 'approve', { on: 'approved' });
+    es.create('e-rejected', 'gate', 'reject', { on: 'rejected' });
+
+    engine.registerGrammar(makeGateGrammar(es));
+
+    // Execution 1 → suspend → resume approved
+    await rt.inject('source', { id: 1 });
+    const resumed1 = await rt.resume('gate', { approved: true }, { condition: 'approved' });
+    expect(resumed1).toBe(true);
+
+    // Execution 2 → suspend → resume rejected
+    await rt.inject('source', { id: 2 });
+    const resumed2 = await rt.resume('gate', { reason: 'denied' }, { condition: 'rejected' });
+    expect(resumed2).toBe(true);
+
+    // Both should work without crashes
+  });
+
+  it('resume of non-existent gate returns false without crashing', async () => {
+    const { ns, es, engine, rt } = setup();
+    ns.create('source', 'source');
+    engine.registerGrammar(makeGateGrammar(es));
+
+    // Resume a gate that doesn't exist
+    const resumed = await rt.resume('nonexistent-gate', {}, { condition: 'approved' });
+    expect(resumed).toBe(false);
+
+    // Runtime should still work
+    const events: RuntimeEvent[] = [];
+    rt.onEvent(e => events.push(e));
+    await rt.inject('source', { data: 'test' });
+    expect(events.length).toBeGreaterThan(0);
+  });
+});
