@@ -166,8 +166,8 @@ export class GraphEngine {
   }
 
   /** Resume a suspended gate by injecting data into it. */
-  async resume(gateId: string, payload: any): Promise<boolean> {
-    return this.runtime.resume(gateId, payload);
+  async resume(gateId: string, payload: any, options?: { condition?: string; mergeOriginal?: boolean }): Promise<boolean> {
+    return this.runtime.resume(gateId, payload, options);
   }
 
   /** Get the list of currently suspended gate IDs. */

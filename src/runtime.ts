@@ -27,6 +27,7 @@ interface Suspension {
   node: EngineNode;
   timer?: ReturnType<typeof setTimeout>;
   targets: { edgeId: string; payload: any }[];
+  originalPayload?: any;
 }
 
 // ── Collector registry ──────────────────────────────────────
@@ -100,8 +101,12 @@ export class Runtime {
   /**
    * Resume a suspended gate by injecting data into it.
    * Returns true if the gate was found and resumed, false otherwise.
+   *
+   * Options:
+   *   condition — only fire edges whose properties.on match this value
+   *   mergeOriginal — merge resume payload with original pre-suspension payload
    */
-  async resume(gateId: string, payload: any): Promise<boolean> {
+  async resume(gateId: string, payload: any, options?: { condition?: string; mergeOriginal?: boolean }): Promise<boolean> {
     const suspension = this.suspensions.get(gateId);
     if (!suspension) return false;
 
@@ -111,13 +116,36 @@ export class Runtime {
 
     this.suspensions.delete(gateId);
 
+    // Optionally merge resume payload with original pre-suspension payload
+    const effectivePayload = options?.mergeOriginal !== false && suspension.originalPayload
+      ? { ...suspension.originalPayload, ...payload }
+      : payload;
+
     this.emit({
       type: 'node-processed',
       nodeId: gateId,
-      payload,
+      payload: effectivePayload,
     });
 
-    await this.deliverTargets(suspension.targets);
+    // Filter targets by condition if specified
+    const targets = options?.condition
+      ? suspension.targets.filter(t => {
+          const edge = this.edgeSystem.read(t.edgeId);
+          if (!edge) return false;
+          const on = edge.properties?.on;
+          if (on === undefined || on === null) {
+            // Default branch — fires when no specific condition matches
+            const hasMatchingEdge = suspension.targets.some(other => {
+              const otherEdge = this.edgeSystem.read(other.edgeId);
+              return otherEdge?.properties?.on === options.condition;
+            });
+            return !hasMatchingEdge;
+          }
+          return on === options.condition;
+        })
+      : suspension.targets;
+
+    await this.deliverTargets(targets.map(t => ({ ...t, payload: effectivePayload })));
     return true;
   }
 
@@ -210,6 +238,7 @@ export class Runtime {
           break;
 
         case 'collected':
+          await this.collect(node.id, result.result, result.targets[0]?.edgeId ?? '', result.expectCount ?? 2);
           break;
       }
 
@@ -271,6 +300,7 @@ export class Runtime {
     const suspension: Suspension = {
       node,
       targets: result.targets,
+      originalPayload: result.result,
     };
 
     if (timeout && timeout > 0) {

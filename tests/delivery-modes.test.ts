@@ -367,6 +367,76 @@ describe('Collected delivery', () => {
     expect(collectorEvent?.payload.errorCount).toBe(0);
   });
 
+  it('collected mode auto-buffers via processNode', async () => {
+    // Test that processNode with deliveryMode 'collected' auto-buffers
+    const { ns, es, engine, rt } = setup();
+    ns.create('fan', 'source');
+    ns.create('join', 'collector');
+    ns.create('sink', 'sink');
+    es.create('e-fan-join', 'fan', 'join');
+    es.create('e-join-sink', 'join', 'sink');
+
+    // Grammar: fan sends 3 parallel targets to join, join collects
+    let joinCallCount = 0;
+    const grammar: GrammarDefinition = {
+      id: 'fan-join-test',
+      types: ['source', 'collector', 'sink'],
+      validConnections: [['source', 'collector'], ['collector', 'sink']],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
+        if (node.id === 'fan') {
+          // Simulate fan splitting into 3 parallel deliveries
+          return {
+            result: payload,
+            targets: [
+              { edgeId: 'e-fan-join', payload: { item: 'A' } },
+              { edgeId: 'e-fan-join', payload: { item: 'B' } },
+              { edgeId: 'e-fan-join', payload: { item: 'C' } },
+            ],
+            deliveryMode: 'parallel',
+          };
+        }
+        if (node.id === 'join') {
+          joinCallCount++;
+          // If already merged (from collector), pass through
+          if (payload && payload.results) {
+            const outgoing = es.getOutgoing(node.id);
+            return {
+              result: payload,
+              targets: outgoing.map(e => ({ edgeId: e.id, payload })),
+            };
+          }
+          // Otherwise, collect
+          return {
+            result: payload,
+            targets: [],
+            deliveryMode: 'collected',
+            expectCount: 3,
+          };
+        }
+        return { result: payload, targets: [] };
+      },
+      async processError() { return { action: 'stop' }; },
+    };
+
+    engine.registerGrammar(grammar);
+
+    const events: RuntimeEvent[] = [];
+    rt.onEvent(e => events.push(e));
+
+    await rt.inject('fan', { items: ['A', 'B', 'C'] });
+
+    // Join should be called 4 times: 3 for individual items + 1 for merged result
+    expect(joinCallCount).toBe(4);
+
+    // Sink should be processed exactly once with the merged result
+    const sinkEvents = events.filter(e => e.type === 'node-processed' && e.nodeId === 'sink');
+    expect(sinkEvents).toHaveLength(1);
+    expect(sinkEvents[0].payload.results).toHaveLength(3);
+    expect(sinkEvents[0].payload.count).toBe(3);
+  });
+
   it('2 signals → not enough → target NOT fired', async () => {
     const { ns, es, engine, rt } = setup();
     ns.create('collector', 'collector');
