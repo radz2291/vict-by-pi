@@ -123,7 +123,10 @@ const grammarData: GrammarData = {
   types: parsedGrammar.types.map(t => t.name),
   validConnections: parsedGrammar.validConnections,
   effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
-  contracts: parsedGrammar.contracts,
+  contracts: parsedGrammar.contracts as any,
+  typeDefinitions: parsedGrammar.types,
+  behaviors: parsedGrammar.behaviors,
+  guide: parsedGrammar.guide as any,
 };
 const grammar = new AppGrammar(grammarData);
 

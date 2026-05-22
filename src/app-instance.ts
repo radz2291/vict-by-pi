@@ -123,10 +123,17 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
     inspect(): InspectionResult {
       const grammarSchema = engine.describe();
 
-      const pieces = ('pieces' in grammar) ?
+      // Merge pieces from grammar (populated at boot) AND engine (added via edits)
+      const grammarPieces = ('pieces' in grammar) ?
         [...(grammar as any).pieces.values()].map((p: any) => ({
           id: p.id, type: p.type, does: p.does, ...p.properties,
         })) : [];
+      const engineNodes = engine.getAllNodes();
+      const grammarPieceIds = new Set(grammarPieces.map((p: any) => p.id));
+      const editPieces = engineNodes
+        .filter(n => !grammarPieceIds.has(n.id))
+        .map(n => ({ id: n.id, type: n.type, ...n.properties }));
+      const pieces = [...grammarPieces, ...editPieces];
 
       const flows = ('flows' in grammar) ?
         [...(grammar as any).flows.values()].map((f: any) => ({
@@ -192,8 +199,12 @@ function buildGraphYaml(engine: GraphEngine): string {
   ).join('\n');
 
   const wires = edges.map(e => {
-    const carries = e.properties?.carries ?? e.properties?.on ?? '';
-    return `  - { from: ${e.from}, to: ${e.to}${carries ? `, carries: ${carries}` : ''} }`;
+    const parts: string[] = [`from: ${e.from}`, `to: ${e.to}`];
+    const carries = e.properties?.carries ?? e.properties?.on;
+    if (carries) parts.push(`carries: ${carries}`);
+    const isError = e.properties?.error === true || e.properties?.error === 'true' || e.properties?.error === true;
+    if (isError) parts.push('error: true');
+    return `  - { ${parts.join(', ')} }`;
   }).join('\n');
 
   return `pieces:\n${pieces}\n\nwires:\n${wires}`;
