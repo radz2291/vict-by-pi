@@ -185,4 +185,50 @@ flows:
       blueprintYaml: badYaml,
     })).toThrow();
   });
+
+  // ── Live Edit Sync Integration ──────────────────────────────
+
+  it('live-edited store piece receives data after syncPieces', async () => {
+    const yaml = `
+pieces:
+  - id: tap
+    type: source
+    does: Tap
+  - id: process
+    type: function
+    does: Process
+    handler: echo
+flows:
+  - name: main
+    does: Main flow
+    connections:
+      - { from: tap, to: process, carries: data }
+`;
+    const entry = createTestEntry({
+      grammarYaml: GRAMMAR_YAML,
+      blueprintYaml: yaml,
+      handlers: { echo: async (input) => input },
+    });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint, checkParser: entry.checkParser });
+
+    // Add store + wire via /edit
+    const result = app.edit({
+      add: [
+        { id: 'my-store', type: 'store', properties: { does: 'Store data' } },
+        { id: 'main:process->my-store:1', from: 'process', to: 'my-store', properties: { carries: 'data' }, scope: 'main' },
+      ],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);
+
+    // The store should now be processable (syncPieces called by edit)
+    const exec = await app.execute('tap', { value: 42 });
+    expect(exec.success).toBe(true);
+
+    // Verify the store has data
+    const stored = app.read('my-store');
+    expect(stored.length).toBeGreaterThanOrEqual(1);
+    expect(stored[0].value).toBe(42);
+  });
 });

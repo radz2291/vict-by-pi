@@ -159,7 +159,14 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
     },
 
     edit(batch: EditBatch): EditBatchResult {
-      return engine.edit(batch);
+      const result = engine.edit(batch);
+
+      // Sync grammar pieces with engine nodes after successful edits
+      if (result.applied && 'syncPieces' in grammar && typeof (grammar as any).syncPieces === 'function') {
+        (grammar as any).syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
+      }
+
+      return result;
     },
 
     async test(pieceId: string, payload: any): Promise<TestResult> {
@@ -168,6 +175,57 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
 
     getGraph(): string {
       return buildGraphYaml(engine);
+    },
+
+    async resumeGate(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult> {
+      const start = Date.now();
+      const events: LoggedEvent[] = [];
+
+      const unsub = engine.onEvent(e => events.push({
+        t: Date.now() - start,
+        event: e,
+      }));
+
+      try {
+        const resumed = await engine.resume(gateId, payload);
+
+        if (!resumed) {
+          return {
+            resumed: false,
+            gateId,
+            events: [],
+            error: `Gate '${gateId}' is not suspended`,
+          };
+        }
+      } catch (err) {
+        return {
+          resumed: false,
+          gateId,
+          events: [],
+          error: err instanceof Error ? err.message : String(err),
+        };
+      } finally {
+        unsub();
+      }
+
+      const processedEvents = events.filter(e => e.event.type === 'node-processed');
+      let branch: string | undefined;
+      if (processedEvents.length > 0) {
+        const lastGateEvent = processedEvents.find(e => e.event.nodeId === gateId);
+        const p = lastGateEvent?.event.payload;
+        if (p?.__timedOut) {
+          branch = 'timeout';
+        } else {
+          branch = 'responded';
+        }
+      }
+
+      return {
+        resumed: true,
+        gateId,
+        branch,
+        events,
+      };
     },
   };
 }
@@ -185,6 +243,7 @@ export function toServable(app: AppInstance): Servable {
     test: (pieceId, payload) => app.test(pieceId, payload),
     getGraph: () => app.getGraph(),
     trace: (pieceId) => buildTrace(app, pieceId),
+    resumeGate: (gateId, payload) => app.resumeGate(gateId, payload),
   };
 }
 

@@ -158,6 +158,9 @@ export interface AppInstance {
 
   /** Get the live graph as YAML */
   getGraph(): string;
+
+  /** Resume a suspended gate by ID. Returns events from the continuation. */
+  resumeGate(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult>;
 }
 
 // ── Multi-Grammar Boot Configuration ───────────────────────
@@ -237,6 +240,9 @@ export interface Servable {
 
   /** Trace graph from a piece */
   trace?(pieceId: string): TraceResult;
+
+  /** Resume a suspended gate */
+  resumeGate?(gateId: string, payload: any): Promise<import('@vict/engine').ResumeResult>;
 }
 
 // ── HTTP Server Options ─────────────────────────────────────

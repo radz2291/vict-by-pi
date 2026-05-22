@@ -157,4 +157,4 @@ const servable = toServable(app);
 const server = await serve(servable, { port });
 
 console.log(`\nVict listening on ${server.url}`);
-console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | GET /trace/:id | GET /event-log | DELETE /event-log`);
+console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | POST /resume/:gateId | GET /trace/:id | GET /event-log | DELETE /event-log`);
