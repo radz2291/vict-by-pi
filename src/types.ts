@@ -1,8 +1,29 @@
 // ============================================================
 // TYPES — The runtime's vocabulary
 // ============================================================
+//
+// Merged types from:
+// - @vict/runtime (boot config, app instances, execution, inspection)
+// - @vict/gateway (Servable, GatewayOptions, GatewayInstance)
+//
+// Plus new v4-B types for live editing, testing, tracing.
 
-import type { GraphEngine, RuntimeEvent, LoggedEvent, GrammarSchema, LoadResult, BlueprintDefinition, GrammarDefinition, ParsedBlueprintData } from '@vict/engine';
+import type {
+  GraphEngine,
+  RuntimeEvent,
+  LoggedEvent,
+  GrammarSchema,
+  LoadResult,
+  BlueprintDefinition,
+  GrammarDefinition,
+  ParsedBlueprintData,
+  EditBatch,
+  EditBatchResult,
+  TestResult,
+  ValidationResult,
+  EngineNode,
+  EngineEdge,
+} from '@vict/engine';
 
 // ── Execution Result ────────────────────────────────────────
 
@@ -29,10 +50,10 @@ export interface InspectionResult {
   /** Grammar schema (from engine) */
   grammar: GrammarSchema;
 
-  /** Detailed type definitions from parsed grammar.yaml (optional — only for YAML grammars) */
+  /** Detailed type definitions from parsed grammar.yaml (optional) */
   typeDetails?: any[];
 
-  /** Effect definitions from parsed grammar.yaml (optional — only for YAML grammars) */
+  /** Effect definitions from parsed grammar.yaml (optional) */
   effects?: any[];
 
   /** All loaded pieces */
@@ -51,10 +72,23 @@ export interface InspectionResult {
   errors: string[];
 }
 
+// ── Trace Result ────────────────────────────────────────────
+
+export interface TraceResult {
+  /** Starting piece ID */
+  pieceId: string;
+
+  /** Nodes reachable from this piece */
+  nodes: { id: string; type: string; properties: Record<string, any>; contracts?: { input?: string; output?: string } }[];
+
+  /** Edges from this piece */
+  edges: { id: string; from: string; to: string; carries?: string; error?: boolean }[];
+}
+
 // Re-export ParsedBlueprintData from engine (canonical location)
 export type { ParsedBlueprintData } from '@vict/engine';
 
-// ── Boot Configuration ──────────────────────────────────────
+// ── Boot Configuration (legacy) ─────────────────────────────
 
 export interface BootConfig {
   /** Pre-built grammar instance */
@@ -63,7 +97,7 @@ export interface BootConfig {
   /** Pre-parsed blueprint data */
   parsedBlueprint: ParsedBlueprintData;
 
-  /** Optional YAML parser for check() support. If not provided, check() throws. */
+  /** Optional YAML parser for check() support */
   checkParser?: (yaml: string) => ParsedBlueprintData;
 }
 
@@ -79,7 +113,7 @@ export interface AppInstance {
   /** Inject data at a node */
   inject(nodeId: string, payload: any): Promise<void>;
 
-  /** Read data from a store (grammar-specific, may not exist on all grammars) */
+  /** Read data from a store */
   read(storeId: string): any[];
 
   /** Listen to engine events */
@@ -113,6 +147,17 @@ export interface AppInstance {
 
   /** Full runtime state in one call */
   inspect(): InspectionResult;
+
+  // ── Live Editing (v4-B) ──────────────────────────────────
+
+  /** Incremental graph changes */
+  edit(batch: EditBatch): EditBatchResult;
+
+  /** Test one piece in isolation */
+  test(pieceId: string, payload: any): Promise<TestResult>;
+
+  /** Get the live graph as YAML */
+  getGraph(): string;
 }
 
 // ── Multi-Grammar Boot Configuration ───────────────────────
@@ -121,18 +166,18 @@ export interface MultiBootConfig {
   /** Raw app.yaml string */
   appYaml: string;
 
-  /** Grammar ID → GrammarEntry (grammar instance + parsed blueprint) */
-  grammars: Record<string, import('./multi-runtime.js').GrammarEntry>;
+  /** Grammar ID → GrammarEntry */
+  grammars: Record<string, import('./multi-boot.js').GrammarEntry>;
 }
 
 // ── Multi-Grammar App Instance ──────────────────────────────
 
 export interface MultiAppInstance {
   /** The running engine */
-  engine: import('@vict/engine').GraphEngine;
+  engine: GraphEngine;
 
   /** The combined grammar dispatcher */
-  grammar: import('@vict/engine').GrammarDefinition;
+  grammar: GrammarDefinition;
 
   /** Inject data at a node */
   inject(nodeId: string, payload: any): Promise<void>;
@@ -149,10 +194,10 @@ export interface MultiAppInstance {
   // ── Agent Queryability ────────────────────────────────────
 
   /** Describe the combined grammar */
-  describe(): import('@vict/engine').GrammarSchema;
+  describe(): GrammarSchema;
 
   /** Get the recorded engine event log */
-  getEngineLog(): import('@vict/engine').LoggedEvent[];
+  getEngineLog(): LoggedEvent[];
 
   /** Clear event logs */
   clearLogs(): void;
@@ -164,4 +209,50 @@ export interface MultiAppInstance {
   inspect(): InspectionResult;
 }
 
+// ── Servable (absorbed from gateway) ────────────────────────
 
+export interface Servable {
+  /** The running engine */
+  engine: GraphEngine;
+
+  /** Inject data and return structured execution result */
+  execute(nodeId: string, payload: any): Promise<ExecutionResult>;
+
+  /** Full runtime state in one call */
+  inspect(): InspectionResult;
+
+  /** Validate a proposed blueprint without loading (optional) */
+  check?(blueprintYaml: string): LoadResult;
+
+  // ── Live Editing (v4-B) ──────────────────────────────────
+
+  /** Incremental graph changes */
+  edit?(batch: EditBatch): EditBatchResult;
+
+  /** Test one piece in isolation */
+  test?(pieceId: string, payload: any): Promise<TestResult>;
+
+  /** Get the live graph as YAML */
+  getGraph?(): string;
+
+  /** Trace graph from a piece */
+  trace?(pieceId: string): TraceResult;
+}
+
+// ── HTTP Server Options ─────────────────────────────────────
+
+export interface HttpOptions {
+  /** Port to listen on (default: 0 = random available port) */
+  port?: number;
+  /** Host to bind to (default: 'localhost') */
+  host?: string;
+}
+
+export interface HttpInstance {
+  /** The running HTTP server */
+  server: import('node:http').Server;
+  /** The URL the server is listening on */
+  url: string;
+  /** Shut down the server */
+  close(): void;
+}

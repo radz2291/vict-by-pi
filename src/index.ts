@@ -1,12 +1,26 @@
 // Public API
 
-export { boot } from './runtime.js';
-export { bootMulti } from './multi-runtime.js';
+// Boot functions
+export { boot } from './boot.js';
+export { bootMulti } from './multi-boot.js';
+
+// HTTP
+export { serve } from './http.js';
+
+// App instance factory
+export { createAppInstance, toServable } from './app-instance.js';
+
+// Combined dispatchers
 export { CombinedGrammar } from './combined-grammar.js';
+export { CombinedValidator } from './combined-validator.js';
+export { CombinedProcessor } from './combined-processor.js';
+export { CombinedEditor } from './combined-editor.js';
+
+// Parser
 export { parseAppYaml } from './app-parser.js';
 
-// Use GrammarEntry from multi-runtime (the functional one with grammar + parsedBlueprint)
-export type { GrammarEntry as MultiGrammarEntry } from './multi-runtime.js';
+// Types
+export type { GrammarEntry as MultiGrammarEntry } from './multi-boot.js';
 
 export type {
   BootConfig,
@@ -14,6 +28,12 @@ export type {
   ParsedBlueprintData,
   MultiBootConfig,
   MultiAppInstance,
+  ExecutionResult,
+  InspectionResult,
+  TraceResult,
+  Servable,
+  HttpOptions,
+  HttpInstance,
 } from './types.js';
 
 export type {

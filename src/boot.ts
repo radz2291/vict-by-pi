@@ -1,0 +1,216 @@
+// ============================================================
+// BOOT — Boots any grammar from pre-built instances
+// ============================================================
+//
+// One function: boot(config) → AppInstance
+// Accepts a pre-built GrammarDefinition + pre-parsed blueprint.
+// No grammar-specific imports. Fully agnostic.
+
+import { GraphEngine } from '@vict/engine';
+import type { RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult } from '@vict/engine';
+import type { BootConfig, AppInstance, ExecutionResult, InspectionResult, TraceResult } from './types.js';
+
+// ── boot() ──────────────────────────────────────────────────
+
+export async function boot(config: BootConfig): Promise<AppInstance> {
+  const { grammar, parsedBlueprint } = config;
+
+  // 1. Pre-load pieces/flows into grammar (for validation during engine.load())
+  if ('preBoot' in grammar && typeof (grammar as BootableGrammar).preBoot === 'function') {
+    (grammar as BootableGrammar).preBoot!({
+      pieces: parsedBlueprint.pieces,
+      flows: parsedBlueprint.flows,
+      effects: parsedBlueprint.effects,
+    });
+  }
+
+  // 2. Create engine + register grammar
+  const engine = new GraphEngine();
+  engine.registerGrammar(grammar);
+
+  // 3. Load blueprint into engine
+  const loadResult = engine.load(parsedBlueprint.engine);
+  if (!loadResult.success) {
+    throw new Error(`Blueprint load failed:\n${loadResult.errors.map(e => `  - ${e.message}`).join('\n')}`);
+  }
+
+  // 4. Post-load initialization via BootableGrammar lifecycle
+  if ('boot' in grammar && typeof (grammar as BootableGrammar).boot === 'function') {
+    await (grammar as BootableGrammar).boot!(
+      {
+        pieces: parsedBlueprint.pieces,
+        flows: parsedBlueprint.flows,
+        effects: parsedBlueprint.effects,
+      },
+      (nodeId) => engine.getOutgoing(nodeId)
+    );
+
+    if ('setIncomingLookup' in grammar && typeof (grammar as any).setIncomingLookup === 'function') {
+      (grammar as any).setIncomingLookup((nodeId: string) => engine.getIncoming(nodeId));
+    }
+  }
+
+  // 5. Return AppInstance
+  const grammarEvents: any[] = [];
+
+  return {
+    engine,
+    grammar,
+
+    async inject(nodeId: string, payload: any): Promise<void> {
+      await engine.inject(nodeId, payload);
+    },
+
+    read(storeId: string): any[] {
+      if ('dataLayer' in grammar && (grammar as any).dataLayer) {
+        return (grammar as any).dataLayer.read(storeId);
+      }
+      return [];
+    },
+
+    onEvent(listener: (event: RuntimeEvent) => void): () => void {
+      return engine.onEvent(listener);
+    },
+
+    onGrammarEvent(listener: (event: any) => void): () => void {
+      if ('onEvent' in grammar && typeof grammar.onEvent === 'function') {
+        // @ts-ignore — grammar may not have onEvent
+        return grammar.onEvent(listener);
+      }
+      return () => {};
+    },
+
+    setFlow(flowName: string): void {
+      if ('setExecutionFlow' in grammar) {
+        (grammar as any).setExecutionFlow(flowName);
+      }
+    },
+
+    // ── Agent Queryability ──────────────────────────────────
+
+    describe() {
+      return engine.describe();
+    },
+
+    getEngineLog() {
+      return engine.getEventLog();
+    },
+
+    getGrammarLog() {
+      return [...grammarEvents];
+    },
+
+    clearLogs() {
+      engine.clearEventLog();
+      grammarEvents.length = 0;
+    },
+
+    check(blueprintYaml: string) {
+      if (!config.checkParser) {
+        throw new Error('check(yaml) not available — provide checkParser in BootConfig');
+      }
+      const parsed = config.checkParser(blueprintYaml);
+      return engine.check(parsed.engine);
+    },
+
+    async execute(nodeId: string, payload: any): Promise<ExecutionResult> {
+      const engineEvents: LoggedEvent[] = [];
+      const capturedGrammarEvents: any[] = [];
+      const start = Date.now();
+
+      const unsubEngine = engine.onEvent(e => engineEvents.push(
+        { t: Date.now() - start, event: e }
+      ));
+
+      let unsubGrammar: () => void = () => {};
+      if ('onEvent' in grammar && typeof grammar.onEvent === 'function') {
+        // @ts-ignore
+        unsubGrammar = grammar.onEvent((e: any) => capturedGrammarEvents.push(e));
+      }
+
+      try {
+        await engine.inject(nodeId, payload);
+      } catch {
+        // inject may throw — capture in result
+      }
+
+      unsubEngine();
+      unsubGrammar();
+
+      const errors = engineEvents
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        success: errors.length === 0,
+        events: engineEvents,
+        grammarEvents: capturedGrammarEvents,
+        errors,
+        duration: Date.now() - start,
+      };
+    },
+
+    inspect(): InspectionResult {
+      const grammarSchema = engine.describe();
+
+      const pieces = ('pieces' in grammar) ?
+        [...(grammar as any).pieces.values()].map((p: any) => ({
+          id: p.id, type: p.type, does: p.does, ...p.properties,
+        })) : [];
+
+      const flows = ('flows' in grammar) ?
+        [...(grammar as any).flows.values()].map((f: any) => ({
+          name: f.name, does: f.does, connectionCount: f.connections.length,
+        })) : [];
+
+      const dataStores = ('dataLayer' in grammar) ?
+        (grammar as any).dataLayer.snapshot() : {};
+
+      const eventLog = engine.getEventLog();
+      const errors = eventLog
+        .filter(e => e.event.type === 'node-error')
+        .map(e => e.event.error);
+
+      return {
+        grammar: grammarSchema,
+        pieces,
+        flows,
+        dataStores,
+        eventLog,
+        errors,
+      };
+    },
+
+    // ── Live Editing (v4-B) ──────────────────────────────────
+
+    edit(batch: EditBatch): EditBatchResult {
+      return engine.edit(batch);
+    },
+
+    async test(pieceId: string, payload: any): Promise<TestResult> {
+      return engine.test(pieceId, payload);
+    },
+
+    getGraph(): string {
+      return buildGraphYaml(engine);
+    },
+  };
+}
+
+// ── Helpers ─────────────────────────────────────────────────
+
+function buildGraphYaml(engine: GraphEngine): string {
+  const nodes = engine.getAllNodes();
+  const edges = engine.getAllEdges();
+
+  const pieces = nodes.map(n =>
+    `  - id: ${n.id}\n    type: ${n.type}\n    properties: ${JSON.stringify(n.properties)}`
+  ).join('\n');
+
+  const wires = edges.map(e => {
+    const carries = e.properties?.carries ?? e.properties?.on ?? '';
+    return `  - { from: ${e.from}, to: ${e.to}${carries ? `, carries: ${carries}` : ''} }`;
+  }).join('\n');
+
+  return `pieces:\n${pieces}\n\nwires:\n${wires}`;
+}

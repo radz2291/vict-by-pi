@@ -1,9 +1,10 @@
 // ============================================================
-// COMBINED GRAMMAR — Dispatcher for merged multi-grammar graphs
+// COMBINED GRAMMAR — Legacy dispatcher for merged multi-grammar graphs
 // ============================================================
 //
-// Routes processNode/validateEdge/validateGraph to the owning
-// grammar based on node type. Does not have its own logic.
+// DEPRECATED: Use CombinedValidator, CombinedProcessor, CombinedEditor instead.
+// This class remains for backward compatibility with existing tests and consumers.
+// It delegates to the same logic.
 
 import type {
   GrammarDefinition,
@@ -19,15 +20,10 @@ import type { CrossConnection } from './app-parser.js';
 export class CombinedGrammar implements GrammarDefinition {
   readonly id: string = 'combined';
 
-  // type name → grammar ID
   private typeOwnership = new Map<string, string>();
-  // grammar ID → GrammarDefinition
   private grammars = new Map<string, GrammarDefinition>();
-  // all type names across all grammars
   private allTypes: string[] = [];
-  // merged connection rules
   private mergedValidConnections: [string, string][] = [];
-  // cross-connection rules
   private crossConnections: CrossConnection[];
 
   constructor(
@@ -41,7 +37,6 @@ export class CombinedGrammar implements GrammarDefinition {
     this.mergedValidConnections = validConnections;
     this.crossConnections = crossConnections;
 
-    // Collect all types
     for (const [, grammar] of grammars) {
       this.allTypes.push(...grammar.types);
     }
@@ -55,42 +50,37 @@ export class CombinedGrammar implements GrammarDefinition {
     return this.mergedValidConnections;
   }
 
-  /** Get the grammar that owns a given type */
   getOwningGrammar(type: string): GrammarDefinition | undefined {
     const grammarId = this.typeOwnership.get(type);
     if (!grammarId) return undefined;
     return this.grammars.get(grammarId);
   }
 
-  /** Get the grammar ID that owns a given type */
   getOwningGrammarId(type: string): string | undefined {
     return this.typeOwnership.get(type);
   }
 
-  // ── GrammarDefinition Implementation ──────────────────────
+  // ── Validation (delegates to owning grammar) ──────────────
 
   validateEdge(edge: EngineEdge, nodes: EngineNode[]): ValidationResult {
     const fromNode = nodes.find(n => n.id === edge.from);
     const toNode = nodes.find(n => n.id === edge.to);
 
     if (!fromNode || !toNode) {
-      return { valid: true, errors: [] }; // node existence checked by engine
+      return { valid: true, errors: [] };
     }
 
     const fromGrammarId = this.typeOwnership.get(fromNode.type);
     const toGrammarId = this.typeOwnership.get(toNode.type);
 
-    // Unknown type — let it through
     if (!fromGrammarId || !toGrammarId) {
       return { valid: true, errors: [] };
     }
 
-    // Same grammar → owning grammar validates
     if (fromGrammarId === toGrammarId) {
       return this.grammars.get(fromGrammarId)!.validateEdge(edge, nodes);
     }
 
-    // Cross-grammar → check cross-connections
     const fromType = `${fromGrammarId}.${fromNode.type}`;
     const toType = `${toGrammarId}.${toNode.type}`;
     const allowed = this.crossConnections.some(
@@ -117,7 +107,6 @@ export class CombinedGrammar implements GrammarDefinition {
       const grammarNodes = nodes.filter(n => this.typeOwnership.get(n.type) === grammarId);
       const grammarNodeIds = new Set(grammarNodes.map(n => n.id));
 
-      // Only edges where at least one endpoint belongs to this grammar
       const grammarEdges = edges.filter(
         e => grammarNodeIds.has(e.from) || grammarNodeIds.has(e.to)
       );
@@ -126,12 +115,13 @@ export class CombinedGrammar implements GrammarDefinition {
       errors.push(...result.errors);
     }
 
-    // Separate warnings ("not used") from real errors, same as grammar validator
     const realErrors = errors.filter(e => !e.message.includes('not used'));
     const warnings = errors.filter(e => e.message.includes('not used'));
 
     return { valid: realErrors.length === 0, errors: [...realErrors, ...warnings] };
   }
+
+  // ── Processing (routes to owning grammar) ─────────────────
 
   async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
     const grammarId = this.typeOwnership.get(node.type);
