@@ -1,15 +1,15 @@
 # Vict — Project Briefing
 
-**Version:** 1.0
-**Updated:** 2026-05-19
+**Version:** 2.0
+**Updated:** 2026-05-22
 
 ---
 
 ## What This Is
 
-Vict is a graph-execution framework where apps are declared in YAML and run by a dumb engine. You don't write control flow. You declare pieces, connections, and handlers — the engine walks the graph. The framework targets developers building interactive apps (messengers, tools, agents) who want to define app structure as data and plug in behavior as code.
+Vict is a graph-execution framework where apps are declared in YAML and run by a dumb engine. You don't write control flow. You declare pieces, wires, and handlers — the engine walks the graph. The framework targets developers building interactive apps (messengers, tools, agents) who want to define app structure as data and plug in behavior as code.
 
-The framework is organized as a monorepo of independent packages. Three are stable core (engine, runtime, gateway). Four are in progress (app-flow, cli, pi-service, messenger). Architecture decisions are documented in `PRINCLES.md` — read that before making any structural changes.
+The framework is organized as a monorepo of independent packages. Architecture decisions are documented in `PRINCIPLES.md` — read that before making any structural changes.
 
 ---
 
@@ -17,7 +17,7 @@ The framework is organized as a monorepo of independent packages. Three are stab
 
 - TypeScript 5 (ES2022, ESM) — language
 - Vitest 3 — test runner
-- js-yaml 4 — YAML parsing (grammar packages only, never engine)
+- js-yaml 4 — YAML parsing (grammar + lang-space only, never engine)
 - Node.js 24 — runtime
 - `file:` links — monorepo package resolution (no workspaces, no lerna)
 
@@ -30,12 +30,12 @@ The framework is organized as a monorepo of independent packages. Three are stab
 ```
 Vict/                    ← git repo: docs, specs, AGENTS.md, PRINCIPLES.md
 ├── engine/              ← git repo: @vict/engine source + tests
-├── app-flow/            ← git repo: @vict/app-flow source + tests
-├── pi-service/          ← git repo: @vict/pi-service source + tests
-├── layout/              ← git repo: @vict/layout source + tests
+├── grammar/             ← git repo: @vict/grammar source + tests
+├── lang-app/            ← git repo: @vict/lang-app source + tests
+├── lang-ai/             ← git repo: @vict/lang-ai source + tests
+├── lang-space/          ← git repo: @vict/lang-space source + tests
 ├── runtime/             ← git repo: @vict/runtime source + tests
-├── gateway/             ← git repo: @vict/gateway source + tests
-├── ara-studio/          ← git repo: demo app (not a framework package)
+├── agent/               ← git repo: @vict/agent source + tests
 └── docs/                ← tracked in root repo only
 ```
 
@@ -45,29 +45,18 @@ Vict/                    ← git repo: docs, specs, AGENTS.md, PRINCIPLES.md
 |---|---|
 | Package source code, tests, package.json | `cd <package> && git add && git commit` |
 | Spec docs (v4-B, v4-A, etc.) | `cd Vict && git add docs/ && git commit` |
-| Migration map, phase prompts | `cd Vict && git add docs/fundementals/v4-B/ && git commit` |
 | AGENTS.md, PRINCIPLES.md | `cd Vict && git commit` |
-
-**Before starting any phase:** commit all changes in every repo so you have a clean baseline.
-
-```bash
-# Quick check
-for d in engine app-flow pi-service layout runtime gateway; do
-  echo "=== $d ===" && cd Vict/$d && git status --short && cd ..
-done
-cd Vict && git status --short
-```
 
 ---
 
 ## Architecture
 
-### The Three Layers
+### The Layers
 
 ```
 Layer 3 — App         YAML blueprints + handler code
-Layer 2 — Grammar     Type systems, processors, validators, YAML parsers
-Layer 1 — Engine      Dumb graph: nodes, edges, delivery loop
+Layer 2 — Language   Type systems, processors, behaviors, state, validators
+Layer 1 — Engine      Dumb graph: nodes, edges, delivery loop, contracts, plugs
 ```
 
 The root principle: **the engine delivers, the grammar decides, the app declares.** Full principles in `PRINCIPLES.md`.
@@ -76,84 +65,90 @@ The root principle: **the engine delivers, the grammar decides, the app declares
 
 ```
 Vict/
-├── engine/              ← @vict/engine — graph storage, traversal, contracts (STABLE)
+├── engine/              ← @vict/engine — graph, delivery, contracts, plugs
 │   └── src/
 │       ├── types.ts     ← THE shared vocabulary. Start here.
-│       ├── engine.ts    ← GraphEngine facade
-│       ├── grammar-slot.ts  ← Single-grammar plug slot
+│       ├── engine.ts    ← GraphEngine — 3 plugs + live editing + test
+│       ├── grammar-slot.ts ← Triple-plug: validator + processor + editor
+│       ├── editor.ts    ← EditorSystem — atomic live editing
+│       ├── shape-checker.ts ← Contract shape validation
+│       ├── runtime.ts   ← Delivery loop (4 modes: sequential, parallel, suspended, collected)
 │       ├── loader.ts    ← Blueprint validation + loading
-│       ├── runtime.ts   ← Delivery loop (inject → process → deliver → repeat)
-│       ├── node.ts      ← Node CRUD
-│       ├── edge.ts      ← Edge CRUD + outgoing/incoming indexes
+│       ├── node.ts       ← Node CRUD
+│       ├── edge.ts       ← Edge CRUD + outgoing/incoming indexes
 │       └── composition.ts ← Parent-child node relationships
 │
-├── app-flow/            ← @vict/app-flow — app-flow grammar (WIP)
-│   ├── grammar.yaml     ← Type definitions, connection rules, effect phases
+├── grammar/             ← @vict/grammar — shared parsing + validation
 │   └── src/
-│       ├── grammar.ts   ← AppGrammar (BootableGrammar)
-│       ├── parser.ts    ← YAML parser (grammar owns its format)
-│       ├── boot-factory.ts ← createAppFlowEntry()
-│       ├── data-layer.ts   ← Reactive stores
+│       ├── parsing/      ← grammar-parser, blueprint-parser, app-parser
+│       ├── validation/   ← validateEdge, validateGraph, contract validation
+│       ├── structure/    ← piece + flow structure validation
+│       ├── boot/         ← boot-data, type-merger
+│       └── types.ts      ← Piece, Flow, Connection, ContractDefinition
+│
+├── lang-app/            ← @vict/lang-app — app-flow language module
+│   ├── grammar.yaml     ← Types: source, function, sink, store, external, fan, gate, join
+│   └── src/
+│       ├── grammar.ts    ← AppGrammar (GrammarDefinition + BootableGrammar)
+│       ├── behaviors.ts  ← 7 built-in behaviors: map, call, write, route, pick, default, template
+│       ├── data-layer.ts ← Reactive stores
 │       ├── handler-registry.ts ← Named handler lookup
-│       ├── effects.ts   ← Pre/wrap/post effect runner
-│       ├── validators.ts   ← Edge + graph validation
-│       ├── params.ts    ← {{storeId.field}} resolution
-│       └── processors/  ← input, function, output, data, external
+│       ├── effects.ts    ← Pre/wrap/post effect runner
+│       ├── params.ts     ← Expression resolution
+│       └── processors/   ← source, function, sink, store, external, fan, gate, join
 │
-├── cli/                 ← @vict/cli — terminal interaction grammar (WIP)
-│   ├── cli-grammar.yaml ← Types: menu, action
-│   └── src/
-│       ├── cli-grammar.ts  ← CliGrammar (BootableGrammar)
-│       ├── parser.ts       ← CLI YAML parser
-│       ├── run.ts          ← Terminal interaction loop (uses RunnableApp)
-│       └── processors/     ← menu, action
-│
-├── pi-service/          ← @vict/pi-service — Pi SDK agent grammar (WIP)
+├── lang-ai/             ← @vict/lang-ai — Pi SDK agent language module
 │   ├── grammar.yaml     ← Types: chat-input, agent, chat-store, session-control
 │   └── src/
-│       ├── grammar.ts   ← PiServiceGrammar (BootableGrammar)
-│       ├── service.ts   ← Pi SDK session wrapper
-│       ├── boot-factory.ts ← createPiServiceEntry()
-│       └── processors/  ← chat-input, agent, chat-store, session-control
+│       ├── grammar.ts    ← PiServiceGrammar (GrammarDefinition + BootableGrammar)
+│       ├── service.ts    ← Pi SDK session wrapper
+│       ├── chat-store.ts ← Chat message store
+│       └── processors/   ← chat-input, agent, chat-store, session-control
 │
-├── runtime/             ← @vict/runtime — boot orchestration (STABLE)
+├── lang-space/          ← @vict/lang-space — spatial layout language module
+│   ├── grammar.yaml     ← Types: container, area, overlay
 │   └── src/
-│       ├── runtime.ts      ← boot() — single-grammar boot
-│       ├── multi-runtime.ts ← bootMulti() — multi-grammar boot
-│       ├── combined-grammar.ts ← Pure dispatcher, no logic of its own
-│       ├── app-parser.ts   ← app.yaml parser
-│       └── types.ts        ← AppInstance, MultiAppInstance, Servable shapes
+│       ├── grammar.ts    ← LayoutGrammar (GrammarDefinition)
+│       ├── parser.ts     ← Layout YAML parser (unique format)
+│       ├── renderer.ts   ← Tree renderer
+│       ├── layout-engine.ts ← Layout resolution engine
+│       └── validators.ts ← Layout-specific structural validation
 │
-├── gateway/             ← @vict/gateway — HTTP bridge for agents (STABLE)
+├── runtime/             ← @vict/runtime — boot + HTTP
 │   └── src/
-│       ├── gateway.ts   ← serve() — takes Servable, exposes over HTTP
-│       ├── cli.ts       ← Convention-based boot for app-flow apps
-│       └── types.ts     ← Servable contract
+│       ├── boot.ts       ← boot() — single-language boot
+│       ├── multi-boot.ts ← bootMulti() — multi-language boot
+│       ├── http.ts        ← serve() — 10 HTTP endpoints
+│       ├── cli.ts         ← Convention-based CLI boot
+│       ├── app-instance.ts ← toServable() bridge
+│       ├── combined-grammar.ts ← GrammarDefinition dispatcher for multi-boot
+│       ├── combined-validator.ts ← Validator dispatcher
+│       ├── combined-processor.ts ← Processor dispatcher
+│       └── combined-editor.ts    ← Editor dispatcher (pass-through)
 │
-├── messenger/           ← Demo multi-grammar app (CLI + app-flow)
-│   ├── app.yaml         ← Multi-grammar declaration
-│   ├── blueprint.yaml   ← App-flow pieces and flows
-│   ├── cli.yaml         ← CLI menu and actions
-│   └── handlers/        ← App-specific handler code
+├── agent/               ← @vict/agent — agent-facing tools
+│   └── src/
+│       ├── briefing.ts   ← Grammar type/contract/behavior merger
+│       ├── trace.ts      ← Graph trace from any piece
+│       └── protocols.ts  ← Interaction patterns (build, debug, iterate, onboard)
 │
 ├── docs/                ← Design docs (concept → spec → plan per feature)
-├── PRINCIPLES.md        ← Framework principles — READ THIS
-└── agents/              ← Pi agent configurations
+└── PRINCIPLES.md        ← Framework principles — READ THIS
 ```
 
 ### Dependency Graph
 
 ```
-messenger → runtime, cli, app-flow
-gateway   → runtime (devDep: app-flow)
-pi-service → engine, runtime, app-flow, @earendil/pi-coding-agent
-runtime   → engine, app-flow, js-yaml
-app-flow  → engine, js-yaml
-cli       → engine, js-yaml
-engine    → (nothing)
+engine       → (nothing)
+grammar      → engine, js-yaml
+lang-app     → engine, grammar
+lang-ai      → engine, grammar
+lang-space   → engine, grammar, js-yaml
+runtime      → engine, grammar
+agent        → engine, grammar
 ```
 
-Dependencies flow downward. Engine is the leaf. No upward imports.
+Dependencies flow downward. Engine is the leaf. No upward imports. No sideways imports between language modules.
 
 ### Read These First
 
@@ -161,55 +156,44 @@ Dependencies flow downward. Engine is the leaf. No upward imports.
 |---|---|
 | The shared vocabulary | `engine/src/types.ts` |
 | Framework principles | `PRINCIPLES.md` |
-| How boot works | `runtime/src/runtime.ts` |
-| How multi-grammar works | `runtime/src/multi-runtime.ts` + `runtime/src/combined-grammar.ts` |
-| How a grammar is structured | `app-flow/src/grammar.ts` |
-| How agents talk to a running app | `gateway/src/gateway.ts` + `gateway/src/types.ts` |
-| How a grammar.yaml is structured | `app-flow/grammar.yaml` |
-| How a blueprint.yaml is structured | `messenger/blueprint.yaml` |
-| How a multi-grammar app is declared | `messenger/app.yaml` |
+| How boot works | `runtime/src/boot.ts` |
+| How multi-grammar boot works | `runtime/src/multi-boot.ts` |
+| How a language module is structured | `lang-app/src/grammar.ts` |
+| How the HTTP surface works | `runtime/src/http.ts` |
+| How a grammar.yaml is structured | `lang-app/grammar.yaml` |
+| How contracts work | `engine/src/shape-checker.ts` |
+| How behaviors work | `lang-app/src/behaviors.ts` |
+| How live editing works | `engine/src/editor.ts` |
+| How delivery modes work | `engine/src/runtime.ts` |
+| Agent briefing + trace | `agent/src/briefing.ts`, `agent/src/trace.ts` |
 
 ---
 
 ## Cross-Framework Wiring
 
-### The Gateway: How Agents Use a Running App
+### The HTTP Surface: How Agents Use a Running App
 
-The gateway is the agent's front door. It takes a `Servable` (any booted app) and exposes it over HTTP. An agent can discover the app, test it, inspect state, validate changes, debug failures — all without reading source code. State persists between calls.
+Runtime exposes apps over HTTP. An agent can discover the app, test it, inspect state, edit the live graph, debug failures — all without reading source code. State persists between calls.
 
-```
-Agent workflow:
-  1. describe()  → learn the rules (types, connections)
-  2. inspect()   → see the full state (pieces, stores, events)
-  3. check()     → validate a blueprint before loading
-  4. execute()    → fire test payloads and see what happens
-  5. event-log    → trace exactly what broke
-  6. fix → repeat
-```
-
-**The Servable contract:**
+**HTTP Endpoints:**
 
 | Method | Path | What agents get |
 |---|---|---|
-| `GET` | `/describe` | Grammar types and connection rules |
-| `GET` | `/inspect` | Full state: pieces, flows, data stores, event log |
+| `GET` | `/grammar` | Grammar types and connection rules |
+| `GET` | `/state` | Full state: pieces, flows, data stores, event log |
+| `GET` | `/graph` | Current live graph as YAML |
 | `POST` | `/execute` | Inject data at a node, get structured result with events |
 | `POST` | `/check` | Validate a blueprint YAML without loading it |
+| `POST` | `/edit` | Batch add/remove nodes and edges atomically |
+| `POST` | `/test/:id` | Run a piece in isolation (no side effects) |
+| `GET` | `/trace/:id` | Follow graph from a piece |
 | `GET` | `/event-log` | Recorded engine events since boot |
 | `DELETE` | `/event-log` | Clear event history |
 
-**Starting the gateway:**
+**Starting the server:**
 
-For app-flow apps (convention-based discovery of `blueprint.yaml`, `handlers/*.ts`, `effects/*.ts`):
 ```bash
-npx tsx gateway/src/cli.ts ./my-app --port 4321
-```
-
-For other grammars (pi-service, custom), three lines:
-```typescript
-const entry = createPiServiceEntry({ blueprintYaml, piServiceConfig });
-const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
-const gateway = await serve(app, { port: 4321 });
+npx tsx runtime/src/cli.ts ./my-app --port=4321
 ```
 
 **Debugging with the event log:**
@@ -219,51 +203,33 @@ curl -X POST localhost:4321/execute -d '{...}'    # execute
 curl localhost:4321/event-log                     # read the trace
 ```
 
-Key file: `gateway/src/types.ts` — the `Servable` interface is the contract between any agent and any Vict app.
+### Boot Sequence
 
-### Boot Sequence: How an App Comes Alive
-
-The runtime orchestrates a fixed lifecycle. The sequence matters — validation needs populated grammar state, and full activation needs engine edge access.
+The runtime orchestrates a fixed lifecycle:
 
 ```
 1. Grammar factory builds { grammar, parsedBlueprint }
-2. preBoot(grammar, data)     → Grammar populates pieces/flows for validation
-3. engine.registerGrammar()   → Grammar plugs into engine
-4. engine.load(blueprint)     → Engine builds graph, validates against grammar rules
-5. boot(grammar, data, edges) → Grammar initializes with full engine access
-6. Return AppInstance          → Ready for injection, inspection, gateway serving
+2. preBoot(grammar, data)       → Grammar populates pieces/flows for validation
+3. engine.registerGrammar()     → Grammar plugs into engine (3 plugs: validator, processor, editor)
+4. engine.load(blueprint)       → Engine builds graph, validates against grammar rules
+5. boot(grammar, data, edges)   → Grammar initializes with full engine access
+6. Return AppInstance           → Ready for injection, inspection, HTTP serving
 ```
 
 For multi-grammar: same sequence, but `CombinedGrammar` wraps all grammars first, then the engine runs one merged graph.
 
-Key files: `runtime/src/runtime.ts` (single), `runtime/src/multi-runtime.ts` (multi).
-
-### Cross-Grammar Connections
-
-When an app uses multiple grammars (e.g., CLI + app-flow), connections between them are declared in `app.yaml`, not in grammar code:
-
-```yaml
-# app.yaml
-cross-connections:
-  - from: cli.action
-  - to: app-flow.input
-```
-
-`CombinedGrammar` validates and routes these. Individual grammars don't know about each other.
-
-Key file: `runtime/src/combined-grammar.ts`
+Key files: `runtime/src/boot.ts` (single), `runtime/src/multi-boot.ts` (multi).
 
 ---
 
 ## Project Decisions
 
-- Grammar.yaml and blueprint.yaml share the same format across grammars — app-flow's parser is reused by pi-service for blueprint parsing
-- Handler code lives in the app directory (`messenger/handlers/`), not in grammar packages — grammar owns the mechanism, app owns the content
-- Each grammar provides a boot factory (`createAppFlowEntry`, `createPiServiceEntry`) — the runtime never constructs a grammar directly
+- `@vict/grammar` owns all generic parsing and validation — language modules import from it, not duplicate it
+- Handler code lives in the app directory, not in grammar packages — grammar owns the mechanism, app owns the content
+- No boot factories — runtime constructs grammars directly from `parseGrammar()` + `parseBlueprint()`
 - No Lerna, no npm workspaces — packages use `file:` links for local resolution
 - Docs in `docs/` follow a concept → spec → plan pipeline — docs describe intent and direction, code describes reality. When they disagree, trust the code.
-- Some docs still reference `@ara` (old name) instead of `@vict` — these haven't been migrated yet
-- Features described in docs but not in code (input staging, screen grammar, navigation grammar) are direction, not reality
+- Blueprint YAML uses v4-B flat format (`pieces:`, `flows:`, `effects:` at top level) — legacy `fusion.pool` format still supported by parser
 
 ---
 
@@ -272,26 +238,27 @@ Key file: `runtime/src/combined-grammar.ts`
 ### Architecture
 
 - Engine has zero dependencies — it's the leaf of the graph
-- Engine never interprets `node.type` or `node.properties` — all meaning comes from the grammar
-- Grammars never import from each other's packages (known gap: pi-service imports DataLayer from app-flow — see PRINCIPLES.md gaps)
+- Engine never interprets `node.type` or `node.properties` — all meaning comes from the language module
+- Language modules never import from each other — zero sideways dependencies
+- Language modules never import from runtime — zero upward dependencies
+- `@vict/grammar` is the ONLY shared package between language modules
 - Invalid blueprints don't stay loaded — loader clears everything on failure
 - `CombinedGrammar` is a pure dispatcher — no logic of its own
 
 ### Circuit Breakers
 
-- Test counts by package: engine (91), app-flow (105), runtime (46) — check before and after changes
+- Test counts by package: engine (162), grammar (66), lang-app (145), lang-ai (28), lang-space (52), runtime (72), agent (19) = **544 total**
 - A grammar.yaml change requires updating the grammar's `GrammarData` type and its validators
 
 ### DO / DO NOT
 
-- DO read `PRINCIPLES.md` before making structural decisions — it's the ruler this framework measures against
+- DO read `PRINCIPLES.md` before making structural decisions
 - DO run tests in the package you're modifying before and after changes
 - DO follow the concept → spec → plan pipeline for new features (see docs/)
-- DO implement `BootableGrammar` when a grammar needs multi-grammar boot
 - DO NOT add dependencies to the engine package
-- DO NOT let grammars depend on each other's logic
+- DO NOT let language modules depend on each other's logic
 - DO NOT hardcode type names or connection rules in TypeScript when they belong in grammar.yaml
-- DO NOT change `GrammarDefinition`, `ProcessResult`, or `ErrorResult` without checking all grammars
+- DO NOT change `GrammarDefinition`, `ProcessResult`, or `ErrorResult` without checking all language modules
 - DO NOT trust docs over code — when they disagree, code is reality
 
 ---
@@ -313,17 +280,13 @@ Key file: `runtime/src/combined-grammar.ts`
 
 ### "Type conflict error in multi-grammar boot"
 
-Two grammars registered the same type name. Type names must be globally unique across all grammars in an app. Rename the type in one grammar's `grammar.yaml` and its processors.
+Two grammars registered the same type name. Type names must be globally unique across all grammars in an app.
 
 ### "Handler not found"
 
-1. Check handler name matches between blueprint YAML (`handler: send-message`) and handler file (`handlers/send-message.ts`)
-2. Check the handler export — must be `export handler` or `export default`
-3. Check boot factory — handler must be passed into `createAppFlowEntry({ handlers: {...} })`
-
-### "preBoot / boot order wrong"
-
-The sequence is preBoot → registerGrammar → load → boot. Getting this wrong means validation runs against empty grammar state. This is orchestrated by the runtime — if you're booting manually, follow `runtime/src/runtime.ts` as the reference.
+1. Check handler name matches between blueprint YAML (`handler: send-message`) and handler registration
+2. Check the handler export — must be registered via `grammar.handlerRegistry.registerHandler()`
+3. For CLI convention-based boot: handler file must export `handler` or `default`
 
 ---
 
@@ -332,19 +295,20 @@ The sequence is preBoot → registerGrammar → load → boot. Getting this wron
 ### Quick Commands
 
 ```bash
-cd engine && npm test       # 91 tests
-cd app-flow && npm test     # 105 tests
-cd runtime && npm test      # 46 tests
-cd gateway && npm test      # gateway tests
-cd cli && npm test          # cli tests
-cd pi-service && npm test   # pi-service tests
+cd engine && npm test       # 162 tests
+cd grammar && npm test      # 66 tests
+cd lang-app && npm test     # 145 tests
+cd lang-ai && npm test      # 28 tests
+cd lang-space && npm test   # 52 tests
+cd runtime && npm test      # 72 tests
+cd agent && npm test        # 19 tests
 ```
 
 ### Useful Grep Patterns
 
 ```bash
 # Find all grammar type definitions
-grep -rn "name:" */grammar.yaml */cli-grammar.yaml
+grep -rn "name:" */grammar.yaml
 
 # Find all processor implementations
 find . -path '*/processors/*.ts' | grep -v node_modules
@@ -355,13 +319,13 @@ grep -rn "implements.*GrammarDefinition\|implements.*BootableGrammar" */src/
 # Find cross-grammar connections
 grep -rn "cross-connections\|crossConnections" --include="*.yaml" --include="*.ts"
 
-# Find the dumb test — engine should never interpret types
-grep -rn "node.type" engine/src/
-# (should return nothing — engine is dumb)
+# Verify engine doesn't interpret types
+grep -rn "node.type" engine/src/ | grep -v "types.ts"
 ```
 
 ---
 
 ## Document History
 
+- **v2.0** (2026-05-22) — v4-B clean up: renamed packages, deleted gateway/ara-studio, added grammar/agent
 - **v1.0** (2026-05-19) — Initial version

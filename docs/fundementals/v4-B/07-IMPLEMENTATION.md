@@ -11,10 +11,11 @@ All passing as of the current codebase.
 
 This is a **refactor, not a greenfield build.** The engine is solid. The language modules work. The runtime boots real apps. We are extracting shared code, adding capabilities, and fixing names.
 
-The work is organized into 10 phases. Each phase:
+The work is organized into 17 phases. Each phase:
 - Starts and ends with all tests green
 - Produces independently useful output
 - Can ship before the next phase begins
+- Must pass its evaluation before the next phase starts (Phases 11-16)
 
 ---
 
@@ -32,6 +33,13 @@ The work is organized into 10 phases. Each phase:
 | 7 | Live editing | No | ~20 | High — engine mutation API |
 | 8 | Runtime merge + HTTP | No | ~15 | Medium — boot sequence rewrite |
 | 9 | Agent package | Yes | ~10 | Low — thin read layer |
+| 10 | Clean up | No | 0 | Low — deletions, renames, test rewrites |
+| 11 | Agent acceptance test | No | ~0 (scenario-based) | Medium — validates actual consumer experience |
+| 12 | Agent operator | No | ~15 | Low — typed HTTP wrappers |
+| 13 | Agent planner | No | ~15 | Medium — task → graph reasoning |
+| 14 | Agent healer | No | ~15 | Medium — diagnose + fix broken flows |
+| 15 | Agent multi-language | No | ~10 | Medium — cross-language planner + healer |
+| 16 | Agent master | No | ~10 | Medium — autonomous build/debug/iterate loop |
 
 ---
 
@@ -65,6 +73,27 @@ Phase 4 (behaviors)    Phase 5 (fan/join/gate)       │
                │
                ▼
          Phase 9 (agent)
+               │
+               ▼
+         Phase 10 (clean up)
+               │
+               ▼
+         Phase 11 (agent acceptance test)
+               │
+               ▼
+         Phase 12 (agent operator)
+               │
+               ▼
+         Phase 13 (agent planner)
+               │
+               ▼
+         Phase 14 (agent healer)
+               │
+               ▼
+         Phase 15 (agent multi-language)
+               │
+               ▼
+         Phase 16 (agent master)
 ```
 
 Phases 4 and 5 can run in parallel after Phase 3.
@@ -89,6 +118,13 @@ Each phase has a separate document with the full prompt for the implementing age
 | `09-PHASE-7.md` | Live editing |
 | `09-PHASE-8.md` | Runtime merge + HTTP |
 | `09-PHASE-9.md` | Agent package |
+| `09-PHASE-10.md` | Clean up — delete dead code, rename packages, rewrite test YAML, update docs |
+| `09-PHASE-11.md` | Agent acceptance test — 4 scenarios validating agent can build, debug, iterate, use hard patterns via HTTP API |
+| `09-PHASE-12.md` | Agent operator — typed HTTP wrappers, repeat Phase 11 with operator |
+| `09-PHASE-13.md` | Agent planner — task → graph plan, planner + operator build without manual design |
+| `09-PHASE-14.md` | Agent healer — diagnose + fix broken flows, healer + operator automate debugging |
+| `09-PHASE-15.md` | Agent multi-language — planner + operator + healer across language boundaries |
+| `09-PHASE-16.md` | Agent master — autonomous build/debug/iterate loop, task in → working app out |
 
 ---
 
@@ -102,6 +138,14 @@ Each phase has a separate document with the full prompt for the implementing age
 
 **Never skip Phase 0.** It produces the migration map that every subsequent phase references.
 
+**Never skip Phase 10.** It deletes dead code, renames packages, rewrites test YAML to v4-B format, and removes ara-studio. Without it, the codebase has both old and new files coexisting indefinitely.
+
+**Never skip Phase 11.** It is the only phase that tests the framework from its intended consumer's perspective. Every other phase tests internals. Phase 11 tests whether an agent can actually build, debug, and iterate on a graph app using only the HTTP API. If the agent can't do it, the framework has a design problem that no unit test will catch.
+
+**Phases 12-16 are gated by evaluation.** Each phase has a self-evaluation with a PASS/RETRY verdict. Do NOT proceed to the next phase until the current phase's verdict is PASS. If the eval fails, fix the code and loop back. This is non-negotiable — the agent package grows one verified capability at a time.
+
+**Phase 16 is the final gate.** The v4-B migration is not complete until Phase 16 passes. An agent must be able to take a task, build a working multi-language app, debug it when it breaks, and iterate on it — all autonomously. If it can't, the framework isn't done.
+
 ---
 
 ## Critical Assumptions to Validate
@@ -113,3 +157,9 @@ Each phase has a separate document with the full prompt for the implementing age
 | Delivery primitives don't break sequential mode | Phase 5 | Sequential mode needs preservation tests first |
 | Live editing doesn't corrupt running state | Phase 7 | Need more conservative mutation strategy |
 | Boot from app.yaml covers all current use cases | Phase 8 | Need boot factory fallback |
+| Agent can build a working graph from scratch via HTTP | Phase 11 | API surface needs redesign |
+| Operator eliminates all API friction from Phase 11 | Phase 12 | Operator needs more convenience methods |
+| Planner produces correct graphs from task descriptions | Phase 13 | Planner needs grammar-level reasoning improvements |
+| Healer correctly diagnoses and fixes broken flows | Phase 14 | Healer needs more diagnosis patterns |
+| Agent works across multiple language boundaries | Phase 15 | Cross-language wiring needs better modeling |
+| Master agent delivers working apps autonomously | Phase 16 | Master loop needs better recovery strategies |

@@ -28,20 +28,24 @@ Walks nodes, carries data, asks the grammar "what now?"
 
 **What it does:**
 Stores nodes and edges.
-Routes data through the graph.
-Delegates all interpretation to the grammar.
-Emits structural events (node processed, node errored, flow done).
+Routes data through the graph using four delivery modes.
+Delegates all interpretation to the language module via three plugs.
+Emits structural events (node processed, node errored, flow done, delivery complete).
 Records event history.
-Validates graph shape — duplicate IDs, missing node references.
+Validates graph shape via the Validator plug.
+Applies live edits atomically via the Editor plug.
+Runs pieces in isolation (test mode) with zero side effects.
+Validates contract shapes between pieces.
 
 **Owns:**
-- Node, edge, and composition storage (`NodeSystem`, `EdgeSystem`, `CompositionSystem`)
-- Graph traversal (`Runtime` — the delivery loop)
+- Node, edge, and composition storage
+- Graph traversal with 4 delivery modes (`Runtime`)
 - Blueprint loading and structural validation (`Loader`)
-- Contract definitions (`GrammarDefinition`, `ProcessResult`, `BootableGrammar`, `RunnableApp`, all engine types)
-- Grammar registration slot (`GrammarSlot` — one grammar, replaced on re-register)
-- Event recording and playback (`LoggedEvent`, `getEventLog`)
-- Query methods (`describe`, `check`, `getNode`, `getOutgoing`, `flatten`)
+- 3-plug system: Validator, Processor, Editor (`GrammarSlot`)
+- Live editing: add/remove nodes and edges atomically (`EditorSystem`)
+- Contract definitions and shape checking (`ShapeChecker`)
+- Event recording and playback
+- Query methods (describe, check, getNode, getOutgoing, etc.)
 
 **Never:**
 - Interprets `node.type` or `node.properties`
@@ -50,42 +54,62 @@ Validates graph shape — duplicate IDs, missing node references.
 - Contains domain knowledge of any kind
 - Contains `if (node.type === ...)` or `switch(node.type)`
 
+### Grammar (shared)
 
-### Grammar
+**What it is:** The shared parsing and validation layer.
+One package (`@vict/grammar`) that all language modules depend on.
 
-**What it is:** The decision-maker.
+**What it does:**
+Parses grammar.yaml into type inventories, connection rules, contracts, and behaviors.
+Parses blueprint.yaml into pieces, flows, effects, and engine primitives.
+Parses app.yaml into grammar references and cross-connections.
+Validates edges against type-adjacency rules.
+Validates wire contracts between pieces.
+Validates graph structure (orphans, type coverage).
+
+**Owns:**
+- Generic validation: `validateEdge()`, `validateGraph()`, `isConnectionValid()`
+- Contract wire validation: `validateWireContracts()`
+- Piece and flow structure validation
+- Type merging for multi-grammar boot
+- Blueprint parsing (both v4-B flat format and legacy `fusion.pool`)
+- App.yaml parsing
+
+**Never:**
+- Contains language-specific logic or type knowledge
+- Imports from language modules or runtime
+- Knows about specific piece processor implementations
+
+### Language Module
+
+**What it is:** The decision-maker for a specific domain.
 Gives meaning to nodes. Processes data. Enforces domain rules.
 
 **What it does:**
 Defines piece types and what they mean.
 Defines which type connections are valid.
 Processes each node type — transforms data, calls handlers, manages state.
-Validates edges against connection rules.
-Validates graphs against domain constraints.
-Parses its own YAML format.
+Validates language-specific constraints beyond generic rules.
+Parses its own grammar.yaml (via `@vict/grammar`).
 Emits semantic events (navigation requested, data written, streaming started).
-Provides a boot factory that encapsulates its construction.
 
 **Owns:**
-- Type definitions and connection rules (`grammar.yaml`, parsed into `GrammarData`)
-- Type-specific processors (`processors/input.ts`, `processors/function.ts`, etc.)
-- Domain validators (`validators.ts`)
-- YAML parser (`parser.ts`) — the grammar owns its format
-- Registry mechanisms: handler lookup, effect lookup, external lookup (`HandlerRegistry`)
-- Data storage mechanism (`DataLayer`, `MemoryDataStore`)
-- Effect execution mechanism (`EffectRunner`)
-- Processor context construction (`ProcessorContext`)
-- Grammar event emission (`GrammarEvent`, `PiChatEvent`, etc.)
-- Boot factory (`createAppFlowEntry`, `createPiServiceEntry`)
-- Grammar boot lifecycle implementation (`preBoot`, `boot`)
+- Type definitions and connection rules (`grammar.yaml`)
+- Type-specific processors (`processors/source.ts`, `processors/function.ts`, etc.)
+- Language-specific validation overrides
+- Registry mechanisms: handler lookup, effect lookup, external lookup
+- Data storage (`DataLayer`, `ChatStore`)
+- Effect execution (`EffectRunner`)
+- Behavior implementations (`behaviors.ts` — lang-app)
+- Grammar boot lifecycle (`preBoot`, `boot`)
 
 **Never:**
-- Depends on another grammar's logic or imports from another grammar package
+- Depends on another language module's logic or imports from another language module
 - Controls graph traversal (that's the engine)
-- Knows about other grammars or cross-grammar connections
+- Knows about other language modules or cross-grammar connections
 - Orchestrates its own boot sequence (that's the runtime)
 - Contains app-specific handler code (that's the app)
-
+- Imports from runtime (upward dependency violation)
 
 ### App
 
@@ -93,25 +117,22 @@ Provides a boot factory that encapsulates its construction.
 Chooses which pieces exist, how they're wired, what code runs.
 
 **What it does:**
-Declares pieces in YAML (blueprint.yaml, cli.yaml, pi-chat.yaml).
+Declares pieces in YAML (blueprint.yaml).
 Writes handler functions, effect functions, external handlers.
 Chooses which grammars to compose (app.yaml).
 Declares cross-grammar connections.
-Provides handler code at boot time via boot factory config.
 
 **Owns:**
-- Blueprint YAML files (`blueprint.yaml`, `cli.yaml`)
+- Blueprint YAML files (`blueprint.yaml`)
 - Multi-grammar declaration (`app.yaml`)
 - Handler code (`handlers/*.ts`)
 - Effect handler code (`effects/*.ts`)
-- External handler code (`externals/*.ts`)
-- App-specific configuration (persistence, endpoints, environment)
+- App-specific configuration
 
 **Never:**
 - Implements graph logic or traversal
 - Validates connection rules (that's the grammar)
 - Orchestrates boot (that's the runtime)
-- Imports from the engine directly
 - Knows about other apps
 
 
@@ -119,62 +140,75 @@ Provides handler code at boot time via boot factory config.
 
 ### Dependency
 
-**1. Dependencies flow downward. App → Grammar → Engine. Nothing depends upward.**
-> `engine/package.json` has zero dependencies. `app-flow` depends only on `@vict/engine`. `gateway` depends only on `@vict/runtime`. The dependency graph is a DAG with engine at the bottom.
+**1. Dependencies flow downward. App → Language Module → Grammar → Engine. Nothing depends upward.**
+> `engine/package.json` has zero dependencies. `grammar` depends on `engine` + `js-yaml`. Language modules depend on `engine` + `grammar`. Runtime depends on `engine` + `grammar`. The dependency graph is a DAG with engine at the bottom.
 
-**2. Knowledge flows downward. The engine knows nothing. The grammar knows its domain. The app knows everything.**
-> Engine stores `edge.scope` as an opaque string. Grammar interprets scope as flow boundary and filters by it. App declares which flow each connection belongs to.
+**2. Knowledge flows downward. The engine knows nothing. The language module knows its domain. The app knows everything.**
+> Engine stores `edge.scope` as an opaque string. Language module interprets scope as flow boundary and filters by it. App declares which flow each connection belongs to.
 
 ### Engine
 
 **3. The engine has zero opinions. No `if (node.type === ...)`. No domain knowledge.**
-> `runtime.ts` passes every node to `grammar.processNode()` without inspecting its type. `grammar-slot.ts` delegates all validation and processing. There is no type-checking logic anywhere in the engine's 9 source files.
+> `runtime.ts` passes every node to the Processor plug without inspecting its type. The Validator plug delegates all validation. There is no type-checking logic anywhere in the engine's source files.
 
 **4. The engine defines contracts. Everything else implements them.**
-> `GrammarDefinition`, `ProcessResult`, `BootableGrammar`, `RunnableApp` — all defined in `engine/src/types.ts`. `AppGrammar`, `CliGrammar`, `PiServiceGrammar` all implement `GrammarDefinition`. Changing these interfaces is seismic.
+> `GrammarDefinition`, `ProcessResult`, `BootableGrammar`, `Validator`, `Processor`, `Editor` — all defined in `engine/src/types.ts`. Language modules implement these. Changing these interfaces is seismic.
 
 **5. Loading is atomic. A failed load leaves nothing behind.**
-> `loader.ts` calls `nodeSystem.clear()` and `edgeSystem.clear()` on every validation failure. `check()` builds temporary systems that are discarded after validation. No partial state. No half-built graphs.
+> `loader.ts` clears everything on validation failure. `check()` builds temporary systems that are discarded after validation. No partial state. No half-built graphs.
 
-### Grammar
+**6. The engine has three plugs. Validator, Processor, Editor. Each is independently swappable.**
+> `GrammarSlot` holds three slots. `setValidator()`, `setProcessor()`, `setEditor()` can be called independently. The old `registerGrammar()` still works as a convenience (sets all three from the grammar).
 
-**6. The grammar owns its YAML format. Parsing lives in the grammar package.**
-> `js-yaml` is a dependency of `@vict/app-flow`, not `@vict/engine`. `parseBlueprint()` and `parseGrammar()` live in `app-flow/src/parser.ts`. The engine receives pre-parsed data objects, never raw YAML.
+### Grammar (shared)
 
-**7. The grammar owns the mechanism. The app provides the content.**
-> `HandlerRegistry` is grammar code — it knows how to look up functions by name. Handler functions are app code — they're passed in via `createAppFlowEntry({ handlers: {...} })`. The grammar's function processor calls `registry.getHandler(handlerName)`. It knows how to look up, not what it finds.
+**7. Grammar owns parsing. Language modules import parsers, never write their own.**
+> `parseGrammar()`, `parseBlueprint()`, `parseAppYaml()` live in `@vict/grammar`. Language modules call these. The only exception is `lang-space` which has a unique YAML format and keeps its own parser.
 
-**8. Grammars don't know about each other. Cross-grammar connections are declared by the app, routed by the runtime.**
-> `messenger/app.yaml` declares `from: cli.action → to: app-flow.input`. `CombinedGrammar` validates and routes. Neither `@vict/app-flow` nor `@vict/cli` imports the other.
+**8. Grammar owns generic validation. Language modules add language-specific checks.**
+> `validateEdge()` and `validateGraph()` are generic — they work with any types and connections. Language modules can override `validateGraph()` for domain rules (e.g., session-control requires `command`).
 
-**9. Processors receive context, never reach for globals.**
-> All 11 processors across all 3 grammars take a `ctx` parameter and use only what it provides. None import from their grammar class. None access global state. The context is their world.
+### Language Module
 
-**10. The runtime is grammar-agnostic. It operates through contracts, not grammar-specific code.**
-> `runtime.ts` and `multi-runtime.ts` have zero grammar-specific imports. They operate entirely through `GrammarDefinition`, `BootableGrammar`, and `BootConfig`. A new grammar boots without runtime changes.
+**9. Language modules don't know about each other. Cross-grammar connections are declared by the app, routed by the runtime.**
+> `app.yaml` declares cross-connections. `CombinedGrammar` validates and routes. No language module imports another.
+
+**10. Processors receive context, never reach for globals.**
+> All processors take a `ctx` parameter and use only what it provides. None import from their grammar class. None access global state. The context is their world.
+
+**11. Behaviors are pre-registered handlers. One verb per behavior. No DSL.**
+> `BEHAVIOR_HANDLERS` maps behavior names to handler functions. `properties.behavior: map` → `BEHAVIOR_HANDLERS.get('map')`. Unknown behaviors throw. No nesting, no chaining.
+
+**12. Delivery modes are opt-in on ProcessResult. Default is sequential.**
+> Processors return `{ mode: 'parallel', ... }` when needed. Engine doesn't know piece types — it knows delivery modes. Language modules use the modes.
 
 ### App
 
-**11. Declaration is data. Behavior is code. They never mix.**
+**13. Declaration is data. Behavior is code. They never mix.**
 > `blueprint.yaml` declares pieces, connections, and flows. `handlers/send-message.ts` implements behavior. No code embedded in YAML. No structure hardcoded in TypeScript.
 
-**12. Handlers are just functions.**
-> `function.ts` calls `ctx.handlerRegistry.getHandler(handlerName)` and invokes the result as `(payload, context)`. The handler is a plain `async (input, ctx) => result`. The grammar never inspects handler internals.
+**14. Handlers are just functions.**
+> Function processor calls `ctx.handlerRegistry.getHandler(handlerName)` and invokes the result as `(payload, context)`. The handler is a plain `async (input, ctx) => result`. The grammar never inspects handler internals.
 
 ### Structure
 
-**13. The same mechanism repeats at every scale.**
+**15. The same mechanism repeats at every scale.**
 > `grammar.yaml` defines a type graph — types connecting to types. `blueprint.yaml` defines an instance graph — pieces connecting to pieces. `app.yaml` defines a grammar graph — grammars connecting to grammars. All produce the same shapes. The engine walks them all the same way.
 
-**14. The engine runs one grammar. Multi-grammar is a runtime pattern.**
-> `GrammarSlot.register()` replaces the previous grammar — one slot, one grammar. `CombinedGrammar` is a dispatcher that routes to sub-grammars and registers itself as that single grammar. The engine never knows it's running multiple grammars.
+**16. The engine runs one grammar. Multi-grammar is a runtime pattern.**
+> The 3-plug system is per-engine. `CombinedGrammar` is a dispatcher that routes to sub-language modules. The engine never knows it's running multiple languages.
 
-**15. Boot is a fixed lifecycle: preBoot → load → boot. Populate state, validate, activate. Always in that order.**
-> `runtime.ts` calls `preBoot()` to populate pieces for validation, then `engine.load()` to validate and build the graph, then `boot()` to activate with edge access. Same sequence in `multi-runtime.ts`. Same hooks in all three grammars.
+**17. Boot is a fixed lifecycle: preBoot → load → boot. Populate state, validate, activate. Always in that order.**
+> `boot.ts` calls `preBoot()` to populate pieces for validation, then `engine.load()` to validate and build the graph, then `boot()` to activate with edge access. Same sequence in `multi-boot.ts`.
 
-**16. Every grammar provides a boot factory. The runtime never constructs a grammar directly.**
-> `createAppFlowEntry()` parses YAML, builds the grammar, wires the registry, and returns `{ grammar, parsedBlueprint }`. `createPiServiceEntry()` does the same. The runtime receives these entries without knowing how they were built.
+**18. Events flow upward. Data flows down, results flow up.**
+> Language module emits events via `emitEvent()` → listeners. Runtime collects via `onGrammarEvent()`. HTTP exposes to consumers. No language module ever knows who's listening.
 
-**17. Events flow upward. Data flows down, results flow up.**
-> Grammar emits events via `emitEvent()` → listeners. Runtime collects via `onGrammarEvent()`. Gateway exposes to consumers. No grammar ever knows who's listening or calls a consumer's methods.
+**19. Live editing is atomic and validation-first.**
+> `EditorSystem` validates ALL changes before applying ANY. If any change fails validation, nothing is applied. State (stores, gates, joins, event log) survives edits.
 
+**20. Error wires are per-piece. Each piece can have its own error handler.**
+> Error wires bypass normal connection validation. Target must be `function`, `sink`, or `external`. `node-error` events always fire, even when error wires exist. Error signals are just data — the handler processes them normally.
+
+**21. Timeout is a normal branch, not an error.**
+> Gate timeouts fire with `{ __timedOut: true }`. They don't trigger error wires. Timeout is a design choice, not a failure.
