@@ -8,6 +8,17 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Servable, HttpOptions, HttpInstance } from './types.js';
 
+// ── Global safety net ──────────────────────────────────────
+// Prevent unhandled rejections from async processing inside the
+// delivery loop (resume, processNode, handleError) from crashing
+// the HTTP server process. Errors inside the engine are already
+// emitted as node-error events; this catches anything that slips
+// through due to future bugs or edge cases.
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection in Vict server:', reason);
+});
+
 // ── serve() ─────────────────────────────────────────────────
 
 export async function serve(app: Servable, options?: HttpOptions): Promise<HttpInstance> {

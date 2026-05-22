@@ -351,6 +351,251 @@ describe('Fan → Join integration', () => {
   });
 });
 
+// ── Suspension Isolation Tests ─────────────────────────────
+
+// Tests that `suspended: true` only reports gates suspended by THIS execution,
+// not gates left suspended by previous executions.
+// Regression test for: POST /execute returns suspended: true for executions
+// that never hit a gate if a previous execution left a different gate suspended.
+
+describe('Execute suspension isolation', () => {
+  it('reports suspended: false for a gateless flow after another flow suspends at a gate', async () => {
+    // Two separate flows: one with a gate, one without
+    const blueprintYaml = `
+pieces:
+  - id: source-with-gate
+    type: source
+    does: Entry that hits a gate
+    kind: tap
+  - id: gate-a
+    type: gate
+    does: A gate
+  - id: sink-a
+    type: sink
+    does: Sink after gate
+    format: single
+  - id: source-no-gate
+    type: source
+    does: Entry with no gate
+    kind: tap
+  - id: func-b
+    type: function
+    does: Simple function
+    handler: identity
+  - id: sink-b
+    type: sink
+    does: Sink no gate
+    format: list
+
+flows:
+  - name: gated
+    does: Flow with a gate
+    connections:
+      - { from: source-with-gate, to: gate-a }
+      - { from: gate-a, to: sink-a, on: approved }
+  - name: gateless
+    does: Flow without a gate
+    connections:
+      - { from: source-no-gate, to: func-b }
+      - { from: func-b, to: sink-b }
+`;
+
+    const handlers = {
+      identity: async (input: any) => ({ ...input, processed: true }),
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Execute the gated flow → should suspend
+    app.setFlow('gated');
+    const result1 = await app.execute('source-with-gate', { data: 'test' });
+    expect(result1.suspended).toBe(true);
+    expect(result1.suspendedAt).toBe('gate-a');
+
+    // Execute the gateless flow → should NOT report suspended
+    app.setFlow('gateless');
+    const result2 = await app.execute('source-no-gate', { data: 'test' });
+    expect(result2.suspended).toBe(false);
+    expect(result2.suspendedAt).toBeUndefined();
+    expect(result2.success).toBe(true);
+  });
+
+  it('reports the correct gate when multiple gates exist', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: source-x
+    type: source
+    does: Source X
+    kind: tap
+  - id: gate-x
+    type: gate
+    does: Gate X
+  - id: sink-x
+    type: sink
+    does: Sink X
+    format: single
+  - id: source-y
+    type: source
+    does: Source Y
+    kind: tap
+  - id: gate-y
+    type: gate
+    does: Gate Y
+  - id: sink-y
+    type: sink
+    does: Sink Y
+    format: single
+
+flows:
+  - name: flow-x
+    does: Flow X
+    connections:
+      - { from: source-x, to: gate-x }
+      - { from: gate-x, to: sink-x, on: approved }
+  - name: flow-y
+    does: Flow Y
+    connections:
+      - { from: source-y, to: gate-y }
+      - { from: gate-y, to: sink-y, on: approved }
+`;
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers: {} });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Execute flow X → suspends at gate-x
+    app.setFlow('flow-x');
+    const resultX = await app.execute('source-x', {});
+    expect(resultX.suspended).toBe(true);
+    expect(resultX.suspendedAt).toBe('gate-x');
+
+    // Execute flow Y → suspends at gate-y (not gate-x)
+    app.setFlow('flow-y');
+    const resultY = await app.execute('source-y', {});
+    expect(resultY.suspended).toBe(true);
+    expect(resultY.suspendedAt).toBe('gate-y');
+  });
+
+  it('reports suspended: false when no gate exists in the entire graph', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: input
+    type: source
+    does: Input
+    kind: text
+  - id: transform
+    type: function
+    does: Transform
+    handler: identity
+  - id: output
+    type: sink
+    does: Output
+    format: list
+
+flows:
+  - name: simple
+    does: Simple flow
+    connections:
+      - { from: input, to: transform }
+      - { from: transform, to: output }
+`;
+
+    const handlers = {
+      identity: async (input: any) => ({ ...input, processed: true }),
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+    app.setFlow('simple');
+
+    const result = await app.execute('input', { text: 'hello' });
+    expect(result.success).toBe(true);
+    expect(result.suspended).toBe(false);
+    expect(result.suspendedAt).toBeUndefined();
+  });
+
+  it('reports suspended: true again after resuming a gate and hitting it again', async () => {
+    const app = await setupGateApp();
+
+    // First execution → suspends
+    const result1 = await app.execute('escalate', { orderId: '100' });
+    expect(result1.suspended).toBe(true);
+    expect(result1.suspendedAt).toBe('wait-for-agent');
+
+    // Resume the gate
+    await app.resumeGate('wait-for-agent', { response: 'ok' }, 'responded');
+
+    // Second execution → should suspend again (new suspension)
+    const result2 = await app.execute('escalate', { orderId: '200' });
+    expect(result2.suspended).toBe(true);
+    expect(result2.suspendedAt).toBe('wait-for-agent');
+  });
+
+  it('reports suspended: false for gateless flow after gate is resumed', async () => {
+    // Set up a gated flow that suspends, then resume it, then run a gateless flow
+    const blueprintYaml = `
+pieces:
+  - id: source-gated
+    type: source
+    does: Entry to gated flow
+    kind: tap
+  - id: gate-a
+    type: gate
+    does: A gate
+  - id: sink-a
+    type: sink
+    does: Sink after gate
+    format: single
+  - id: source-simple
+    type: source
+    does: Simple entry
+    kind: tap
+  - id: func-simple
+    type: function
+    does: Simple function
+    handler: identity
+  - id: sink-simple
+    type: sink
+    does: Simple sink
+    format: list
+
+flows:
+  - name: gated
+    does: Flow with a gate
+    connections:
+      - { from: source-gated, to: gate-a }
+      - { from: gate-a, to: sink-a, on: approved }
+  - name: simple
+    does: Simple flow
+    connections:
+      - { from: source-simple, to: func-simple }
+      - { from: func-simple, to: sink-simple }
+`;
+
+    const handlers = {
+      identity: async (input: any) => ({ ...input, processed: true }),
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Execute gated flow → suspend
+    app.setFlow('gated');
+    const result1 = await app.execute('source-gated', { data: 'test' });
+    expect(result1.suspended).toBe(true);
+    expect(result1.suspendedAt).toBe('gate-a');
+
+    // Resume the gate
+    await app.resumeGate('gate-a', { approved: true }, 'approved');
+
+    // Execute simple (gateless) flow → should not report suspended
+    app.setFlow('simple');
+    const result2 = await app.execute('source-simple', { data: 'test' });
+    expect(result2.suspended).toBe(false);
+    expect(result2.suspendedAt).toBeUndefined();
+  });
+});
+
 // ── HTTP Resume with Condition ──────────────────────────────
 
 describe('HTTP /resume/:gateId with condition', () => {
@@ -387,5 +632,167 @@ describe('HTTP /resume/:gateId with condition', () => {
 
     expect(processedNodes).toContain('apply');
     expect(processedNodes).not.toContain('timeout-fn');
+  });
+});
+
+// ── Resume Error Handling Tests ────────────────────────────
+
+// Tests that gate resume handles downstream errors gracefully
+// without crashing the server or leaving unhandled rejections.
+// Regression test for: server crash (ECONNRESET) during gate resume.
+
+describe('Resume error handling', () => {
+  it('resumeGate does not crash when downstream handler throws', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: source
+    type: source
+    does: Entry
+    kind: tap
+  - id: gate
+    type: gate
+    does: Gate
+  - id: bad-handler
+    type: function
+    does: Handler that throws
+    handler: badHandler
+  - id: sink
+    type: sink
+    does: Sink
+    format: single
+
+flows:
+  - name: default
+    does: Main
+    connections:
+      - { from: source, to: gate }
+      - { from: gate, to: bad-handler, on: approved }
+      - { from: bad-handler, to: sink }
+`;
+
+    const handlers = {
+      badHandler: async (input: any) => {
+        throw new Error('Handler intentionally failed!');
+      },
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Execute → suspend at gate
+    const result1 = await app.execute('source', { data: 'test' });
+    expect(result1.suspended).toBe(true);
+
+    // Resume — downstream handler will throw, but resumeGate should not crash
+    const result2 = await app.resumeGate('gate', { approved: true }, 'approved');
+    expect(result2.resumed).toBe(true);
+    expect(result2.error).toBeUndefined();
+  });
+
+  it('sequential approve then rejected resumes both work', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: source
+    type: source
+    does: Entry
+    kind: tap
+  - id: gate
+    type: gate
+    does: Gate
+  - id: approve
+    type: function
+    does: Approve
+    handler: approveHandler
+  - id: reject
+    type: function
+    does: Reject
+    handler: rejectHandler
+  - id: sink
+    type: sink
+    does: Sink
+    format: single
+
+flows:
+  - name: default
+    does: Main
+    connections:
+      - { from: source, to: gate }
+      - { from: gate, to: approve, on: approved }
+      - { from: gate, to: reject, on: rejected }
+      - { from: approve, to: sink }
+      - { from: reject, to: sink }
+`;
+
+    let approveCalled = false;
+    let rejectCalled = false;
+    const handlers = {
+      approveHandler: async (input: any) => { approveCalled = true; return { ...input, approved: true }; },
+      rejectHandler: async (input: any) => { rejectCalled = true; return { ...input, rejected: true }; },
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Execution 1 → suspend → resume approved
+    approveCalled = false;
+    rejectCalled = false;
+    await app.execute('source', { id: 1 });
+    const resume1 = await app.resumeGate('gate', { approved: true }, 'approved');
+    expect(resume1.resumed).toBe(true);
+    expect(resume1.branch).toBe('approved');
+    expect(approveCalled).toBe(true);
+    expect(rejectCalled).toBe(false);
+
+    // Execution 2 → suspend → resume rejected
+    approveCalled = false;
+    rejectCalled = false;
+    await app.execute('source', { id: 2 });
+    const resume2 = await app.resumeGate('gate', { reason: 'denied' }, 'rejected');
+    expect(resume2.resumed).toBe(true);
+    expect(resume2.branch).toBe('rejected');
+    expect(approveCalled).toBe(false);
+    expect(rejectCalled).toBe(true);
+  });
+
+  it('resumeGate of non-existent gate returns error without crash', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: source
+    type: source
+    does: Entry
+    kind: tap
+  - id: func
+    type: function
+    does: Func
+    handler: identity
+  - id: sink
+    type: sink
+    does: Sink
+    format: list
+
+flows:
+  - name: default
+    does: Main
+    connections:
+      - { from: source, to: func }
+      - { from: func, to: sink }
+`;
+
+    const handlers = {
+      identity: async (input: any) => ({ ...input, processed: true }),
+    };
+
+    const entry = createTestEntry({ grammarYaml: GRAMMAR_YAML, blueprintYaml, handlers });
+    const app = await boot({ grammar: entry.grammar, parsedBlueprint: entry.parsedBlueprint });
+
+    // Resume a gate that doesn't exist
+    const result = await app.resumeGate('nonexistent-gate', {}, 'approved');
+    expect(result.resumed).toBe(false);
+    expect(result.error).toBeDefined();
+
+    // App should still work
+    const exec = await app.execute('source', { data: 'test' });
+    expect(exec.success).toBe(true);
+    expect(exec.suspended).toBe(false);
   });
 });

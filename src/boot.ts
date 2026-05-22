@@ -129,6 +129,9 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
         unsubGrammar = grammar.onEvent((e: any) => capturedGrammarEvents.push(e));
       }
 
+      // Snapshot gates before execution so we can detect NEW suspensions
+      const gatesBefore = new Set(engine.getSuspendedGates());
+
       try {
         await engine.inject(nodeId, payload);
       } catch {
@@ -142,10 +145,11 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
 
-      // Detect suspension: check if any gate is now suspended
-      const suspendedGates = engine.getSuspendedGates();
-      const suspended = suspendedGates.length > 0;
-      const suspendedAt = suspended ? suspendedGates[suspendedGates.length - 1] : undefined;
+      // Detect suspension: only report if THIS execution caused a new suspension
+      const gatesAfter = engine.getSuspendedGates();
+      const newSuspended = gatesAfter.filter(g => !gatesBefore.has(g));
+      const suspended = newSuspended.length > 0;
+      const suspendedAt = suspended ? newSuspended[newSuspended.length - 1] : undefined;
 
       return {
         success: errors.length === 0,
