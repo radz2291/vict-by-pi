@@ -22,22 +22,22 @@ const GRAMMAR_YAML = `
 grammar:
   name: ara-app
   types:
-    - name: input
+    - name: source
       description: Entry point
       connectsTo: [function]
-      processor: input
+      processor: source
     - name: function
       description: Transforms payloads
-      connectsTo: [function, output, data, external]
+      connectsTo: [function, sink, store, external]
       processor: function
-    - name: output
+    - name: sink
       description: Renders data
       connectsTo: []
-      processor: output
-    - name: data
+      processor: sink
+    - name: store
       description: Reactive store
       connectsTo: [function]
-      processor: data
+      processor: store
     - name: external
       description: Gateway
       connectsTo: [function]
@@ -61,7 +61,7 @@ grammar: ara-app
 fusion:
   pool:
     - id: send-tap
-      type: input
+      type: source
       does: User taps send
       kind: tap
     - id: send-message
@@ -82,11 +82,11 @@ fusion:
       does: Save to store
       handler: save
     - id: chat-output
-      type: output
+      type: sink
       does: Display messages
       format: list
     - id: conversation-data
-      type: data
+      type: store
       does: Message store
       structure: messages
   flows:
@@ -159,7 +159,7 @@ describe('Full Stack: YAML → Parser → Engine → Grammar', () => {
     expect(parsedGrammar.types).toHaveLength(5);
     expect(parsedGrammar.validConnections).toHaveLength(7);
     expect(grammar.id).toBe('ara-app');
-    expect(grammar.types).toEqual(['input', 'function', 'output', 'data', 'external']);
+    expect(grammar.types).toEqual(['source', 'function', 'sink', 'store', 'external']);
   });
 
   it('parses blueprint.yaml and loads into engine', () => {

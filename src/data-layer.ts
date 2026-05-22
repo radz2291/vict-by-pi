@@ -52,7 +52,7 @@ export class DataLayer implements DataLayerInterface {
   /** Create a store for each Data piece */
   init(pieces: AppPiece[]): void {
     for (const piece of pieces) {
-      if (piece.type === 'data') {
+      if (piece.type === 'store') {
         const store = this.factory(piece.id, piece.properties?.persist ?? '', []);
         this.stores.set(piece.id, store);
       }

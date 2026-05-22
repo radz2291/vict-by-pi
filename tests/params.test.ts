@@ -14,7 +14,7 @@ describe('Params', () => {
 
   it('resolves {{storeId.field}} data references', () => {
     const dl = new DataLayer();
-    dl.init([{ id: 'session', type: 'data', does: 'session', properties: {} }]);
+    dl.init([{ id: 'session', type: 'store', does: 'session', properties: {} }]);
     dl.write('session', { userId: 'abc123', role: 'admin' });
 
     const piece: AppPiece = { id: 'p', type: 'function', does: 'test', properties: { params: { userId: '{{session.userId}}' } } };
@@ -24,7 +24,7 @@ describe('Params', () => {
 
   it('resolves nested field access', () => {
     const dl = new DataLayer();
-    dl.init([{ id: 'user', type: 'data', does: 'user', properties: {} }]);
+    dl.init([{ id: 'user', type: 'store', does: 'user', properties: {} }]);
     dl.write('user', { profile: { name: 'Sara' } });
 
     const piece: AppPiece = { id: 'p', type: 'function', does: 'test', properties: { params: { name: '{{user.profile.name}}' } } };
@@ -58,7 +58,7 @@ describe('Params', () => {
 
   it('resolves value function directly', () => {
     const dl = new DataLayer();
-    dl.init([{ id: 's', type: 'data', does: 's', properties: {} }]);
+    dl.init([{ id: 's', type: 'store', does: 's', properties: {} }]);
     dl.write('s', { x: 10 });
 
     expect(resolveValue('{{s.x}}', dl as unknown as DL)).toBe(10);

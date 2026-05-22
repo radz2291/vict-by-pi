@@ -4,8 +4,8 @@ import type { AppPiece } from '../src/types.js';
 
 function makeDataPieces(): AppPiece[] {
   return [
-    { id: 'messages', type: 'data', does: 'Chat messages', properties: { structure: 'messages with sender, text, timestamp' } },
-    { id: 'session', type: 'data', does: 'User session', properties: { persist: 'local' } },
+    { id: 'messages', type: 'store', does: 'Chat messages', properties: { structure: 'messages with sender, text, timestamp' } },
+    { id: 'session', type: 'store', does: 'User session', properties: { persist: 'local' } },
     { id: 'not-data', type: 'function', does: 'Not a data piece', properties: {} },
   ];
 }

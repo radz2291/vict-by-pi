@@ -13,7 +13,7 @@ describe('parseModule', () => {
 fusion:
   pool:
     - id: auth-tap
-      type: input
+      type: source
       does: Auth button
       kind: tap
     - id: auth-process
@@ -55,7 +55,7 @@ fusion:
   pool:
     Auth:
       - id: email
-        type: input
+        type: source
         does: Email
         kind: text
 `;
@@ -77,7 +77,7 @@ grammar: ara-app
 fusion:
   pool:
     - id: main-tap
-      type: input
+      type: source
       does: Main tap
       kind: tap
     - id: main-process
@@ -99,7 +99,7 @@ fusion:
 fusion:
   pool:
     - id: chat-tap
-      type: input
+      type: source
       does: Chat tap
       kind: tap
     - id: chat-process
@@ -128,7 +128,7 @@ fusion:
 fusion:
   pool:
     - id: mod1-tap
-      type: input
+      type: source
       does: M1
       kind: tap
     - id: mod1-fn
@@ -147,7 +147,7 @@ fusion:
 fusion:
   pool:
     - id: mod2-tap
-      type: input
+      type: source
       does: M2
       kind: tap
     - id: mod2-fn
@@ -174,7 +174,7 @@ fusion:
 fusion:
   pool:
     - id: main-tap
-      type: input
+      type: source
       does: Duplicate
       kind: tap
     - id: some-fn
@@ -201,7 +201,7 @@ grammar: ara-app
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: fn
       type: function
@@ -224,7 +224,7 @@ effects:
 fusion:
   pool:
     - id: extra
-      type: output
+      type: sink
       does: Extra
   flows: []
 `);

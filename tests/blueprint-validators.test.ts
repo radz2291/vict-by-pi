@@ -16,13 +16,13 @@ import type { AppPiece, AppConnection } from '../src/types.js';
 
 describe('validatePieceStructure', () => {
   it('accepts valid piece', () => {
-    const piece = { id: 'tap', type: 'input', does: 'Tap', properties: {} };
+    const piece = { id: 'tap', type: 'source', does: 'Tap', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(0);
   });
 
   it('rejects missing id', () => {
-    const piece = { type: 'input', does: 'Tap', properties: {} };
+    const piece = { type: 'source', does: 'Tap', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toContain('id');
@@ -36,7 +36,7 @@ describe('validatePieceStructure', () => {
   });
 
   it('rejects missing does', () => {
-    const piece = { id: 'tap', type: 'input', properties: {} };
+    const piece = { id: 'tap', type: 'source', properties: {} };
     const errors = validatePieceStructure(piece);
     expect(errors).toHaveLength(1);
     expect(errors[0].message).toContain('does');
@@ -53,7 +53,7 @@ describe('validatePieceStructure', () => {
 describe('validateDuplicateIds', () => {
   it('accepts unique IDs', () => {
     const pieces: AppPiece[] = [
-      { id: 'a', type: 'input', does: 'A', properties: {} },
+      { id: 'a', type: 'source', does: 'A', properties: {} },
       { id: 'b', type: 'function', does: 'B', properties: {} },
     ];
     const errors = validateDuplicateIds(pieces);
@@ -62,7 +62,7 @@ describe('validateDuplicateIds', () => {
 
   it('rejects duplicate IDs', () => {
     const pieces: AppPiece[] = [
-      { id: 'a', type: 'input', does: 'A', properties: {} },
+      { id: 'a', type: 'source', does: 'A', properties: {} },
       { id: 'a', type: 'function', does: 'B', properties: {} },
     ];
     const errors = validateDuplicateIds(pieces);
@@ -126,7 +126,7 @@ describe('validateComposition', () => {
   it('rejects composition of different type', () => {
     const pieces: AppPiece[] = [
       { id: 'parent', type: 'function', does: 'Parent', properties: {}, contains: ['child'] },
-      { id: 'child', type: 'input', does: 'Child', properties: {} },
+      { id: 'child', type: 'source', does: 'Child', properties: {} },
     ];
     const map = new Map(pieces.map(p => [p.id, p]));
     const errors = validateComposition(pieces, map);
@@ -140,7 +140,7 @@ describe('validateComposition', () => {
 describe('validateStructure', () => {
   it('accepts valid blueprint', () => {
     const pieces: AppPiece[] = [
-      { id: 'tap', type: 'input', does: 'Tap', properties: {} },
+      { id: 'tap', type: 'source', does: 'Tap', properties: {} },
       { id: 'process', type: 'function', does: 'Process', properties: {} },
     ];
     const flows = [{ name: 'test', connections: [{ from: 'tap', to: 'process', carries: 'data' }] }];
@@ -150,7 +150,7 @@ describe('validateStructure', () => {
 
   it('skips reference checks when asked', () => {
     const pieces: AppPiece[] = [
-      { id: 'tap', type: 'input', does: 'Tap', properties: {} },
+      { id: 'tap', type: 'source', does: 'Tap', properties: {} },
     ];
     // Connection references 'process' which doesn't exist — but we skip check
     const flows = [{ name: 'test', connections: [{ from: 'tap', to: 'process', carries: 'data' }] }];

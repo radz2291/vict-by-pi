@@ -21,10 +21,10 @@ import { validateEdge, validateGraph } from './validators.js';
 import { DataLayer } from './data-layer.js';
 import { HandlerRegistry } from './handler-registry.js';
 import { EffectRunner } from './effects.js';
-import { processInput } from './processors/input.js';
+import { processInput } from './processors/source.js';
 import { processFunction } from './processors/function.js';
-import { processOutput } from './processors/output.js';
-import { processData } from './processors/data.js';
+import { processOutput } from './processors/sink.js';
+import { processData } from './processors/store.js';
 import { processExternal } from './processors/external.js';
 
 export { DataLayer } from './data-layer.js';
@@ -74,13 +74,13 @@ export class AppGrammar implements BootableGrammar {
     dataLayer?: DataLayer
   ) {
     this.id = grammarData?.id ?? 'ara-app';
-    this.types = grammarData?.types ?? ['input', 'function', 'data', 'output', 'external'];
+    this.types = grammarData?.types ?? ['source', 'function', 'store', 'sink', 'external'];
     this.validConnections = grammarData?.validConnections ?? [
-      ['input', 'function'],
+      ['source', 'function'],
       ['function', 'function'],
-      ['function', 'output'],
-      ['function', 'data'],
-      ['data', 'function'],
+      ['function', 'sink'],
+      ['function', 'store'],
+      ['store', 'function'],
       ['function', 'external'],
       ['external', 'function'],
     ];
@@ -187,10 +187,10 @@ export class AppGrammar implements BootableGrammar {
     };
 
     switch (piece.type) {
-      case 'input':    return processInput(node, payload, ctx);
+      case 'source':   return processInput(node, payload, ctx);
       case 'function': return processFunction(node, payload, ctx);
-      case 'output':   return processOutput(node, payload, ctx);
-      case 'data':     return processData(node, payload, ctx);
+      case 'sink':     return processOutput(node, payload, ctx);
+      case 'store':    return processData(node, payload, ctx);
       case 'external': return processExternal(node, payload, ctx);
       default:
         return { result: payload, targets: [] };

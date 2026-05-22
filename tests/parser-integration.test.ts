@@ -10,18 +10,18 @@ const GRAMMAR_YAML = `
 grammar:
   name: test-grammar
   types:
-    - name: input
-      description: Input
+    - name: source
+      description: Source
       connectsTo: [function]
-      processor: input
+      processor: source
     - name: function
       description: Function
-      connectsTo: [function, output]
+      connectsTo: [function, sink]
       processor: function
-    - name: output
-      description: Output
+    - name: sink
+      description: Sink
       connectsTo: []
-      processor: output
+      processor: sink
 `;
 
 const BLUEPRINT_YAML = `
@@ -32,7 +32,7 @@ grammar: test-grammar
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: User taps
       kind: tap
     - id: double
@@ -40,7 +40,7 @@ fusion:
       does: Double the value
       handler: double
     - id: display
-      type: output
+      type: sink
       does: Show result
       format: single
   flows:
@@ -70,9 +70,9 @@ describe('Parser → Engine integration', () => {
     const grammar = parseGrammar(GRAMMAR_YAML);
 
     expect(grammar.validConnections).toEqual([
-      ['input', 'function'],
+      ['source', 'function'],
       ['function', 'function'],
-      ['function', 'output'],
+      ['function', 'sink'],
     ]);
   });
 
@@ -85,10 +85,10 @@ grammar: test-grammar
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: display
-      type: output
+      type: sink
       does: Display
   flows:
     - name: bad

@@ -16,7 +16,7 @@ grammar: ara-app
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: User taps
       kind: tap
     - id: process
@@ -24,7 +24,7 @@ fusion:
       does: Process data
       handler: echo
     - id: display
-      type: output
+      type: sink
       does: Show result
       format: list
 
@@ -56,7 +56,7 @@ describe('parseBlueprint', () => {
     expect(result.engine.nodes).toHaveLength(3);
 
     const tap = result.engine.nodes.find(n => n.id === 'tap');
-    expect(tap?.type).toBe('input');
+    expect(tap?.type).toBe('source');
     expect(tap?.properties.kind).toBe('tap');
 
     const process = result.engine.nodes.find(n => n.id === 'process');
@@ -82,14 +82,14 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
       does: Process
       handler: save
     - id: display
-      type: output
+      type: sink
       does: Result
   flows:
     - name: f
@@ -123,16 +123,16 @@ fusion:
   pool:
     Auth:
       - id: email
-        type: input
+        type: source
         does: Email input
         kind: text
       - id: password
-        type: input
+        type: source
         does: Password input
         kind: text
     Chat:
       - id: send
-        type: input
+        type: source
         does: Send
         kind: tap
       - id: process
@@ -167,7 +167,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: composite
       type: function
@@ -182,7 +182,7 @@ fusion:
       does: Step 2
       handler: s2
     - id: display
-      type: output
+      type: sink
       does: Result
   flows:
     - name: f
@@ -215,7 +215,7 @@ modules:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
@@ -242,7 +242,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: process
       type: function
@@ -274,17 +274,17 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
     - id: decide
       type: function
       does: Decide
       handler: branch
     - id: path-a
-      type: output
+      type: sink
       does: Path A
     - id: path-b
-      type: output
+      type: sink
       does: Path B
   flows:
     - name: f
@@ -319,7 +319,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
   flows: []
 `;
     expect(() => parseBlueprint(yaml)).toThrow('missing required field: does');
@@ -333,7 +333,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: A
     - id: tap
       type: function
@@ -351,7 +351,7 @@ app:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows:
     - name: f
@@ -374,7 +374,7 @@ modules:
 fusion:
   pool:
     - id: tap
-      type: input
+      type: source
       does: Tap
   flows:
     - name: f

@@ -10,7 +10,7 @@ grammar:
   name: ara-app
 
   types:
-    - name: input
+    - name: source
       description: Entry point for user actions
       connectsTo: [function]
       properties:
@@ -18,11 +18,11 @@ grammar:
           values: [tap, text, toggle, submit, swipe, select]
         - name: field
         - name: goesTo
-      processor: input
+      processor: source
 
     - name: function
       description: Transforms payloads
-      connectsTo: [function, output, data, external]
+      connectsTo: [function, sink, store, external]
       properties:
         - name: handler
         - name: contains
@@ -31,7 +31,7 @@ grammar:
           type: map
       processor: function
 
-    - name: output
+    - name: sink
       description: Renders data
       connectsTo: []
       properties:
@@ -40,16 +40,16 @@ grammar:
         - name: component
         - name: source
         - name: display
-      processor: output
+      processor: sink
 
-    - name: data
+    - name: store
       description: Reactive store
       connectsTo: [function]
       properties:
         - name: structure
         - name: persist
           values: [local]
-      processor: data
+      processor: store
 
     - name: external
       description: Gateway to outside systems
@@ -90,30 +90,30 @@ describe('parseGrammar', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
     const names = result.types.map(t => t.name);
 
-    expect(names).toEqual(['input', 'function', 'output', 'data', 'external']);
+    expect(names).toEqual(['source', 'function', 'sink', 'store', 'external']);
   });
 
   it('derives seven valid connections', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
 
     expect(result.validConnections).toEqual([
-      ['input', 'function'],
+      ['source', 'function'],
       ['function', 'function'],
-      ['function', 'output'],
-      ['function', 'data'],
+      ['function', 'sink'],
+      ['function', 'store'],
       ['function', 'external'],
-      ['data', 'function'],
+      ['store', 'function'],
       ['external', 'function'],
     ]);
   });
 
   it('extracts type properties', () => {
     const result = parseGrammar(ARA_GRAMMAR_YAML);
-    const input = result.types.find(t => t.name === 'input')!;
+    const input = result.types.find(t => t.name === 'source')!;
 
     expect(input.description).toBe('Entry point for user actions');
     expect(input.connectsTo).toEqual(['function']);
-    expect(input.processor).toBe('input');
+    expect(input.processor).toBe('source');
 
     const kindProp = input.properties.find(p => p.name === 'kind')!;
     expect(kindProp.values).toEqual(['tap', 'text', 'toggle', 'submit', 'swipe', 'select']);

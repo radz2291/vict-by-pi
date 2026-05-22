@@ -2,22 +2,22 @@ grammar:
   name: ara-app
 
   types:
-    - name: input
+    - name: source
       description: Entry point for user actions. Triggers flows when fired.
       connectsTo: [function]
       properties:
         - name: kind
-          description: Input variant
+          description: Source variant
           values: [tap, text, toggle, submit, swipe, select, file, voice]
         - name: field
-          description: The payload key this input provides
+          description: The payload key this source provides
         - name: goesTo
           description: Screen ID for pure navigation. __back__ for back.
-      processor: input
+      processor: source
 
     - name: function
       description: Transforms payloads. The workhorse.
-      connectsTo: [function, output, data, external]
+      connectsTo: [function, sink, store, external]
       properties:
         - name: handler
           description: Handler function name
@@ -33,7 +33,7 @@ grammar:
           description: Plain English branching description
       processor: function
 
-    - name: output
+    - name: sink
       description: Renders data through components.
       connectsTo: []
       properties:
@@ -43,12 +43,12 @@ grammar:
         - name: component
           description: Custom component name
         - name: source
-          description: Data piece ID to auto-display
+          description: Store piece ID to auto-display
         - name: display
           description: Space-separated field names to render
-      processor: output
+      processor: sink
 
-    - name: data
+    - name: store
       description: Reactive store. Holds state.
       connectsTo: [function]
       properties:
@@ -57,7 +57,7 @@ grammar:
         - name: persist
           description: Persistence mode
           values: [local]
-      processor: data
+      processor: store
 
     - name: external
       description: Gateway to outside systems.

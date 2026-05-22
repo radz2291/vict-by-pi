@@ -43,13 +43,13 @@ function buildEngine(blueprint: {
   // Provide standard effect phases so validation/auth run as pre-effects
   const defaultPhases: GrammarData = {
     id: 'test-grammar',
-    types: ['input', 'function', 'output', 'data', 'external'],
+    types: ['source', 'function', 'sink', 'store', 'external'],
     validConnections: [
-      ['input', 'function'],
+      ['source', 'function'],
       ['function', 'function'],
-      ['function', 'output'],
-      ['function', 'data'],
-      ['data', 'function'],
+      ['function', 'sink'],
+      ['function', 'store'],
+      ['store', 'function'],
       ['function', 'external'],
       ['external', 'function'],
     ],
@@ -117,9 +117,9 @@ describe('Grammar Integration', () => {
   it('loads a valid blueprint', () => {
     const { loadResult } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'User taps button', kind: 'tap' },
+        { id: 'tap', type: 'source', does: 'User taps button', kind: 'tap' },
         { id: 'process', type: 'function', does: 'Process the tap', handler: 'echo' },
-        { id: 'display', type: 'output', does: 'Show result', format: 'single' },
+        { id: 'display', type: 'sink', does: 'Show result', format: 'single' },
       ],
       flows: [
         {
@@ -139,11 +139,11 @@ describe('Grammar Integration', () => {
     expect(loadResult.edgeCount).toBe(2);
   });
 
-  it('rejects invalid connection (input → output)', () => {
+  it('rejects invalid connection (source → sink)', () => {
     const { loadResult } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
-        { id: 'display', type: 'output', does: 'Display' },
+        { id: 'tap', type: 'source', does: 'Tap' },
+        { id: 'display', type: 'sink', does: 'Display' },
       ],
       flows: [
         {
@@ -155,15 +155,15 @@ describe('Grammar Integration', () => {
     });
 
     expect(loadResult.success).toBe(false);
-    expect(loadResult.errors[0].message).toContain('input → output');
+    expect(loadResult.errors[0].message).toContain('source → sink');
   });
 
   it('executes a simple flow: input → function → output', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap', kind: 'tap' },
+        { id: 'tap', type: 'source', does: 'Tap', kind: 'tap' },
         { id: 'double', type: 'function', does: 'Double the value', handler: 'double-it' },
-        { id: 'display', type: 'output', does: 'Show result' },
+        { id: 'display', type: 'sink', does: 'Show result' },
       ],
       flows: [{
         name: 'double-flow',
@@ -198,10 +198,10 @@ describe('Grammar Integration', () => {
   it('executes a chain: input → function → function → output', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'add1', type: 'function', does: 'Add 1', handler: 'add-one' },
         { id: 'multiply2', type: 'function', does: 'Multiply by 2', handler: 'mul-two' },
-        { id: 'display', type: 'output', does: 'Show result' },
+        { id: 'display', type: 'sink', does: 'Show result' },
       ],
       flows: [{
         name: 'chain',
@@ -234,9 +234,9 @@ describe('Grammar Integration', () => {
   it('writes to data store via function', async () => {
     const { engine, grammar, dataLayer } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'save', type: 'function', does: 'Save data', handler: 'save-data' },
-        { id: 'items', type: 'data', does: 'Stored items' },
+        { id: 'items', type: 'store', does: 'Stored items' },
       ],
       flows: [{
         name: 'save-flow',
@@ -269,11 +269,11 @@ describe('Grammar Integration', () => {
   it('uses external handler for request/response', async () => {
     const { engine, grammar, registry, loadResult } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'fetch', type: 'function', does: 'Call fetch', handler: 'call-api' },
         { id: 'api', type: 'external', does: 'External API', handler: 'api' },
         { id: 'fetch-result', type: 'function', does: 'Format API result', handler: 'format-result' },
-        { id: 'show', type: 'output', does: 'Show API result' },
+        { id: 'show', type: 'sink', does: 'Show API result' },
       ],
       flows: [{
         name: 'api-flow',
@@ -312,11 +312,11 @@ describe('Grammar Integration', () => {
 
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'composite', type: 'function', does: 'Composed', contains: ['step1', 'step2'] },
         { id: 'step1', type: 'function', does: 'Step 1', handler: 's1' },
         { id: 'step2', type: 'function', does: 'Step 2', handler: 's2' },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'composed-flow',
@@ -342,7 +342,7 @@ describe('Grammar Integration', () => {
   it('navigation event fires on goesTo', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'back-btn', type: 'input', does: 'Go back', goesTo: '__back__' },
+        { id: 'back-btn', type: 'source', does: 'Go back', goesTo: '__back__' },
         { id: 'fn1', type: 'function', does: 'Process', handler: 'echo' },
       ],
       flows: [{
@@ -373,9 +373,9 @@ describe('Grammar Integration', () => {
   it('resolves piece params and merges into payload', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap', params: { source: 'ui' } },
+        { id: 'tap', type: 'source', does: 'Tap', params: { source: 'ui' } },
         { id: 'process', type: 'function', does: 'Process', handler: 'check-params' },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'param-flow',
@@ -405,10 +405,10 @@ describe('Grammar Integration', () => {
   it('resolves {{data}} references in params from live stores', async () => {
     const { engine, grammar, dataLayer } = buildEngine({
       pieces: [
-        { id: 'session', type: 'data', does: 'Session', structure: 'user session' },
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'session', type: 'store', does: 'Session', structure: 'user session' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'process', type: 'function', does: 'Process', handler: 'check-user', params: { userId: '{{session.userId}}' } },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'dataref-flow',
@@ -439,9 +439,9 @@ describe('Grammar Integration', () => {
   it('flow config overrides piece params', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'process', type: 'function', does: 'Process', handler: 'check-scope', params: { scope: 'default' } },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'override-flow',
@@ -475,9 +475,9 @@ describe('Grammar Integration', () => {
   it('validation effect rejects invalid input and stops flow', async () => {
     const { engine, grammar, registry } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'validate-and-save', type: 'function', does: 'Validate then save', handler: 'save' },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'validation-flow',
@@ -522,9 +522,9 @@ describe('Grammar Integration', () => {
   it('validation effect passes valid input and flow continues', async () => {
     const { engine, grammar, registry } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'validate-and-save', type: 'function', does: 'Validate then save', handler: 'save' },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'validation-pass-flow',
@@ -568,9 +568,9 @@ describe('Grammar Integration', () => {
 
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'expensive', type: 'function', does: 'Expensive op', handler: 'expensive-op' },
-        { id: 'display', type: 'output', does: 'Result' },
+        { id: 'display', type: 'sink', does: 'Result' },
       ],
       flows: [{
         name: 'cache-flow',
@@ -605,10 +605,10 @@ describe('Grammar Integration', () => {
   it('function branching filters connections', async () => {
     const { engine, grammar } = buildEngine({
       pieces: [
-        { id: 'tap', type: 'input', does: 'Tap' },
+        { id: 'tap', type: 'source', does: 'Tap' },
         { id: 'decide', type: 'function', does: 'Branch', handler: 'brancher' },
-        { id: 'path-a', type: 'output', does: 'Path A' },
-        { id: 'path-b', type: 'output', does: 'Path B' },
+        { id: 'path-a', type: 'sink', does: 'Path A' },
+        { id: 'path-b', type: 'sink', does: 'Path B' },
       ],
       flows: [{
         name: 'branch-flow',

@@ -151,7 +151,7 @@ function buildTargets(
     // Exception: Data → Function is cross-flow
     const fromPiece = ctx.pieces.get(edge.from);
     if (ctx.executionFlow && edge.scope && edge.scope !== ctx.executionFlow) {
-      if (fromPiece?.type !== 'data') continue;
+      if (fromPiece?.type !== 'store') continue;
     }
 
     targets.push({ edgeId: edge.id, payload: data });
