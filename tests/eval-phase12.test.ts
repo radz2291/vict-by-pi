@@ -398,3 +398,109 @@ describe('Scenario E: Contract mismatch clarity', () => {
     expect(result.errors[0]?.message).toContain('not found');
   });
 });
+
+// ════════════════════════════════════════════════════════════
+// SCENARIO F: removeWire — restructure a live graph
+// ════════════════════════════════════════════════════════════
+
+describe('Scenario F: Remove wire to restructure live graph', () => {
+  let operatorCalls = 0;
+
+  it('step 1: build source → old-fn → old-sink', async () => {
+    await operator.addPiece({ id: 'restruct-src', type: 'source', does: 'Restructure source' });
+    await operator.addPiece({ id: 'old-fn', type: 'function', does: 'Old function' });
+    await operator.addPiece({ id: 'old-sink', type: 'sink', does: 'Old sink' });
+    operatorCalls += 3;
+
+    const w1 = await operator.addWire({ from: 'restruct-src', to: 'old-fn', carries: 'data' });
+    const w2 = await operator.addWire({ from: 'old-fn', to: 'old-sink', carries: 'data' });
+    operatorCalls += 2;
+    expect(w1.applied).toBe(true);
+    expect(w2.applied).toBe(true);
+
+    // Verify the graph works
+    const exec = await operator.execute('restruct-src', { value: 1 });
+    operatorCalls++;
+    expect(exec.success).toBe(true);
+    log('F1', 'Built source → old-fn → old-sink');
+  });
+
+  it('step 2: removeWire between old-fn and old-sink', async () => {
+    const result = await operator.removeWire('old-fn', 'old-sink');
+    operatorCalls++;
+
+    log('F2', `removeWire(old-fn, old-sink) → applied: ${result.applied}, removed: ${JSON.stringify(result.changes.removed)}`);
+    expect(result.applied).toBe(true);
+    expect(result.changes.removed.length).toBeGreaterThanOrEqual(1);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  it('step 3: verify wire is gone via trace', async () => {
+    const traceResult = await operator.trace('old-fn');
+    operatorCalls++;
+    const outgoing = traceResult.edges.filter(e => e.from === 'old-fn' && e.to === 'old-sink');
+    log('F3', `trace(old-fn) → outgoing to old-sink: ${outgoing.length}`);
+    expect(outgoing).toHaveLength(0);
+  });
+
+  it('step 4: add new pieces and rewire', async () => {
+    await operator.addPiece({ id: 'new-fn', type: 'function', does: 'New function' });
+    await operator.addPiece({ id: 'new-sink', type: 'sink', does: 'New sink' });
+    operatorCalls += 2;
+
+    const w1 = await operator.addWire({ from: 'old-fn', to: 'new-fn', carries: 'data' });
+    const w2 = await operator.addWire({ from: 'new-fn', to: 'new-sink', carries: 'data' });
+    operatorCalls += 2;
+    expect(w1.applied).toBe(true);
+    expect(w2.applied).toBe(true);
+  });
+
+  it('step 5: execute restructured flow', async () => {
+    const result = await operator.execute('restruct-src', { value: 2 });
+    operatorCalls++;
+    log('F5', `execute → success: ${result.success}, events: ${result.events.length}`);
+    expect(result.success).toBe(true);
+
+    // Should reach new-sink, not old-sink
+    const flowDones = result.events.filter((e: any) => e.event.type === 'flow-done');
+    const doneNodes = flowDones.map((e: any) => e.event.nodeId);
+    log('F5', `flow-done at: ${doneNodes.join(', ')}`);
+    expect(doneNodes).toContain('new-sink');
+    expect(doneNodes).not.toContain('old-sink');
+  });
+
+  it('step 6: removeWire returns error for nonexistent wire', async () => {
+    const result = await operator.removeWire('old-fn', 'nonexistent');
+    operatorCalls++;
+    log('F6', `removeWire(nonexistent) → applied: ${result.applied}, error: ${result.errors[0]?.message}`);
+    expect(result.applied).toBe(false);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(result.errors[0]?.message).toContain('No wire found');
+  });
+
+  it('step 7: batch edit with removeWires resolves edge IDs', async () => {
+    // Add two more wires, then remove both in one batch
+    await operator.addPiece({ id: 'batch-rm-x', type: 'function', does: 'Batch remove X' });
+    await operator.addPiece({ id: 'batch-rm-y', type: 'sink', does: 'Batch remove Y' });
+    operatorCalls += 2;
+
+    await operator.addWire({ from: 'restruct-src', to: 'batch-rm-x', carries: 'data' });
+    await operator.addWire({ from: 'batch-rm-x', to: 'batch-rm-y', carries: 'data' });
+    operatorCalls += 2;
+
+    const result = await operator.edit({
+      removeWires: [
+        { from: 'restruct-src', to: 'batch-rm-x' },
+        { from: 'batch-rm-x', to: 'batch-rm-y' },
+      ],
+    });
+    operatorCalls++;
+    log('F7', `batch removeWires → applied: ${result.applied}, removed: ${result.changes.removed.length}`);
+    expect(result.applied).toBe(true);
+    expect(result.changes.removed.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('record operator calls', () => {
+    log('F-SUMMARY', `Total operator calls: ${operatorCalls}`);
+  });
+});
