@@ -333,10 +333,45 @@ export class Runtime {
     // Grammar error handler
     const errorResult = await this.grammarSlot.processError(node, error);
 
+    const errorMessage = error instanceof Error ? error.message : String(error);
+
+    // Construct error-signal
+    const errorSignal = {
+      pieceId: node.id,
+      error: errorMessage,
+      payload: payload,
+      timestamp: new Date().toISOString(),
+    };
+
+    // Find outgoing error wires
+    const outgoing = this.edgeSystem.getOutgoing(node.id);
+    const errorWires = outgoing.filter(
+      (edge) => edge.properties?.error === true || edge.properties?.error === 'true'
+    );
+
+    if (errorWires.length > 0) {
+      // Deliver error-signal to error handler pieces
+      // Still emit node-error for observability
+      this.emit({
+        type: 'node-error',
+        nodeId: node.id,
+        error: errorMessage,
+      });
+
+      for (const wire of errorWires) {
+        const destNode = this.nodeSystem.read(wire.to);
+        if (destNode) {
+          await this.processNode(destNode, errorSignal);
+        }
+      }
+      return;
+    }
+
+    // No error wires → emit event and stop the flow
     this.emit({
       type: 'node-error',
       nodeId: node.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage,
     });
 
     // If grammar says retry, try once more
