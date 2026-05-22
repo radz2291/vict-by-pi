@@ -45,6 +45,8 @@ interface YamlContractField {
   name: string;
   type: string;
   required: boolean;
+  values?: string[];
+  of?: string;
 }
 
 interface YamlContract {
@@ -121,6 +123,8 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
       name: f.name,
       type: f.type,
       required: f.required,
+      values: f.values,
+      of: f.of,
     })),
   }));
 

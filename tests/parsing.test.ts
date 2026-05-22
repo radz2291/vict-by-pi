@@ -617,8 +617,8 @@ fusion:
     expect(result.flows).toHaveLength(0);
   });
 
-  it('throws on missing fusion key', () => {
-    expect(() => parseModule('pieces: []')).toThrow('missing "fusion" key');
+  it('throws on missing pieces and fusion keys', () => {
+    expect(() => parseModule('flows: []')).toThrow('missing "pieces" or "fusion" key');
   });
 });
 

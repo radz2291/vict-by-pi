@@ -53,7 +53,16 @@ interface YamlEffect {
 
 type YamlPool = YamlPiece[] | Record<string, YamlPiece[]>;
 
-interface YamlBlueprint {
+// v4-B flat format
+interface YamlBlueprintFlat {
+  pieces?: YamlPiece[];
+  flows?: YamlFlow[];
+  effects?: YamlEffect[];
+  modules?: string[];
+}
+
+// Legacy fusion.pool format
+interface YamlBlueprintLegacy {
   app: { name: string; description: string };
   grammar?: string;
   modules?: string[];
@@ -64,8 +73,13 @@ interface YamlBlueprint {
   effects?: YamlEffect[];
 }
 
+type YamlBlueprint = YamlBlueprintFlat | YamlBlueprintLegacy;
+
 interface YamlModule {
-  fusion: {
+  pieces?: YamlPiece[];
+  flows?: YamlFlow[];
+  // Legacy
+  fusion?: {
     pool?: YamlPool;
     flows?: YamlFlow[];
   };
@@ -76,31 +90,54 @@ interface YamlModule {
 export function parseBlueprint(yamlString: string): ParsedBlueprint {
   const raw = yaml.load(yamlString) as YamlBlueprint;
 
-  if (!raw?.fusion) {
-    throw new Error('Invalid blueprint YAML: missing "fusion" key');
+  if (!raw || (typeof raw !== 'object')) {
+    throw new Error('Invalid blueprint YAML: empty or not an object');
   }
 
-  // Flatten pool — supports both flat array and bin-grouped object
-  const pieces = flattenPool(raw.fusion.pool ?? []);
+  // Detect format: v4-B flat (top-level pieces) vs legacy (fusion.pool)
+  const isFlat = 'pieces' in raw && !('fusion' in raw);
 
-  // Map flows
-  const flows = (raw.fusion.flows ?? []).map(mapFlow);
+  let pieces: Piece[];
+  let flows: Flow[];
+  let effects: Effect[];
+  let grammarId: string;
+  let appName: { name: string; description: string };
+  let modules: string[];
 
-  // Map effects
-  const effects: Effect[] = (raw.effects ?? []).map(e => ({
-    on: e.on,
-    type: e.type,
-    handler: e.handler,
-    rule: e.rule,
-  }));
+  if (isFlat) {
+    const flat = raw as YamlBlueprintFlat;
+    pieces = (flat.pieces ?? []).map(p => mapPiece(p));
+    flows = (flat.flows ?? []).map(mapFlow);
+    effects = (flat.effects ?? []).map(e => ({
+      on: e.on,
+      type: e.type,
+      handler: e.handler,
+      rule: e.rule,
+    }));
+    grammarId = 'app';
+    appName = { name: '', description: '' };
+    modules = flat.modules ?? [];
+  } else {
+    const legacy = raw as YamlBlueprintLegacy;
+    if (!legacy.fusion) {
+      throw new Error('Invalid blueprint YAML: missing "fusion" key');
+    }
+    pieces = flattenPool(legacy.fusion.pool ?? []);
+    flows = (legacy.fusion.flows ?? []).map(mapFlow);
+    effects = (legacy.effects ?? []).map(e => ({
+      on: e.on,
+      type: e.type,
+      handler: e.handler,
+      rule: e.rule,
+    }));
+    grammarId = legacy.grammar ?? 'app';
+    appName = legacy.app ?? { name: '', description: '' };
+    modules = legacy.modules ?? [];
+  }
 
   // Structural validation (skip reference checks if modules present)
-  const hasModules = (raw.modules?.length ?? 0) > 0;
-  const errors = validateStructure(
-    pieces,
-    flows,
-    hasModules
-  );
+  const hasModules = modules.length > 0;
+  const errors = validateStructure(pieces, flows, hasModules);
 
   if (errors.length > 0) {
     throw new Error(`Blueprint validation failed:\n${errors.map(e => `  - ${e.message}`).join('\n')}`);
@@ -112,16 +149,16 @@ export function parseBlueprint(yamlString: string): ParsedBlueprint {
 
   return {
     engine: {
-      grammar: raw.grammar ?? 'app',
+      grammar: grammarId,
       nodes,
       edges,
     },
-    app: raw.app ?? { name: '', description: '' },
-    grammarId: raw.grammar ?? 'app',
+    app: appName,
+    grammarId,
     pieces,
     flows,
     effects,
-    modulePaths: raw.modules ?? [],
+    modulePaths: modules,
   };
 }
 
@@ -130,12 +167,25 @@ export function parseBlueprint(yamlString: string): ParsedBlueprint {
 export function parseModule(yamlString: string): ParsedModule {
   const raw = yaml.load(yamlString) as YamlModule;
 
-  if (!raw?.fusion) {
-    throw new Error('Invalid module YAML: missing "fusion" key');
+  if (!raw || (typeof raw !== 'object')) {
+    throw new Error('Invalid module YAML: empty or not an object');
   }
 
-  const pieces = flattenPool(raw.fusion.pool ?? []);
-  const flows = (raw.fusion.flows ?? []).map(mapFlow);
+  // Detect format: v4-B flat (top-level pieces) vs legacy (fusion.pool)
+  let pieces: Piece[];
+  let flows: Flow[];
+
+  if (raw.pieces) {
+    // v4-B flat format
+    pieces = (raw.pieces ?? []).map(p => mapPiece(p));
+    flows = (raw.flows ?? []).map(mapFlow);
+  } else if (raw.fusion) {
+    // Legacy format
+    pieces = flattenPool(raw.fusion.pool ?? []);
+    flows = (raw.fusion.flows ?? []).map(mapFlow);
+  } else {
+    throw new Error('Invalid module YAML: missing "pieces" or "fusion" key');
+  }
 
   // Convert to engine data
   const nodes: NodeDefinition[] = pieces.map(pieceToNode);
@@ -207,13 +257,15 @@ function flattenPool(pool: YamlPool): Piece[] {
 
 /** Map a raw YAML piece to Piece */
 function mapPiece(raw: YamlPiece, bin?: string): Piece {
-  const { id, type, does, contains, ...rest } = raw;
+  const { id, type, does, contains, input, output, ...rest } = raw;
 
   return {
     id,
     type,
     does,
     contains: contains || undefined,
+    input: input || undefined,
+    output: output || undefined,
     properties: { ...rest },
     bin,
   };

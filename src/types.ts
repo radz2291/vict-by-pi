@@ -71,6 +71,10 @@ export interface Piece {
   properties: Record<string, any>;
   contains?: string[];
   bin?: string;
+  /** Optional input contract name */
+  input?: string;
+  /** Optional output contract name */
+  output?: string;
 }
 
 // ── Connection ──────────────────────────────────────────────
@@ -153,6 +157,7 @@ export interface ContractField {
   type: string;
   required: boolean;
   values?: string[];
+  of?: string;
 }
 
 // ── LanguageModule ──────────────────────────────────────────
