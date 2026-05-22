@@ -263,8 +263,31 @@ function mapPiece(raw: YamlPiece, bin?: string): Piece {
   // Merge explicit properties with remaining fields
   // If YAML has `properties: { over: items }`, use that as the base
   // and spread any other unknown fields on top (e.g., `handler`, `behavior`)
+  //
+  // Handle double-nesting: if the user wrote
+  //   properties:
+  //     properties:
+  //       over: items
+  // the parser will see rawProperties = { properties: { over: items } }.
+  // We detect this and flatten: pull out the inner `properties` object.
+  let baseProperties: Record<string, any>;
+  if (
+    typeof rawProperties === 'object' &&
+    rawProperties !== null &&
+    'properties' in rawProperties &&
+    typeof rawProperties.properties === 'object' &&
+    rawProperties.properties !== null &&
+    // Only flatten if the outer object has ONLY the `properties` key
+    Object.keys(rawProperties).length === 1
+  ) {
+    // Double-nested: flatten properties.properties → properties
+    baseProperties = rawProperties.properties;
+  } else {
+    baseProperties = (typeof rawProperties === 'object' && rawProperties !== null) ? rawProperties : {};
+  }
+
   const mergedProperties = {
-    ...(typeof rawProperties === 'object' && rawProperties !== null ? rawProperties : {}),
+    ...baseProperties,
     ...rest,
   };
 

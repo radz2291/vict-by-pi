@@ -1050,3 +1050,130 @@ flows:
     expect(result.engine.edges[0].properties.carries).toBe('user-data');
   });
 });
+
+// ── mapPiece property flattening ───────────────────────────────
+
+describe('mapPiece flattens nested properties', () => {
+  it('flat properties remain flat', () => {
+    const yaml = `
+pieces:
+  - id: fan-out
+    type: fan
+    does: Distribute items
+    properties:
+      over: items
+      as: order
+  - id: sink-a
+    type: function
+    does: Sink A
+
+flows:
+  - name: main
+    does: Test
+    connections:
+      - from: fan-out
+        to: sink-a
+
+effects: []
+`;
+    const result = parseBlueprint(yaml);
+    const piece = result.pieces.find(p => p.id === 'fan-out');
+    expect(piece).toBeDefined();
+    expect(piece!.properties.over).toBe('items');
+    expect(piece!.properties.as).toBe('order');
+  });
+
+  it('nested properties are flattened (properties.properties → top level)', () => {
+    // This is the regression case: YAML that nests properties under
+    // a `properties` key should still produce flat access
+    const yaml = `
+pieces:
+  - id: fan-out
+    type: fan
+    does: Distribute items
+    properties:
+      properties:
+        over: items
+        as: order
+  - id: sink-a
+    type: function
+    does: Sink A
+
+flows:
+  - name: main
+    does: Test
+    connections:
+      - from: fan-out
+        to: sink-a
+
+effects: []
+`;
+    const result = parseBlueprint(yaml);
+    const piece = result.pieces.find(p => p.id === 'fan-out');
+    expect(piece).toBeDefined();
+    // The nested `properties.properties.over` must be promoted to
+    // `properties.over` — NOT left as `properties.properties.over`
+    expect(piece!.properties.over).toBe('items');
+    expect(piece!.properties.as).toBe('order');
+    // There should be NO nested `properties` key in the result
+    expect(piece!.properties.properties).toBeUndefined();
+  });
+
+  it('fan type with nested properties flattens over and as', () => {
+    const yaml = `
+pieces:
+  - id: distribute
+    type: fan
+    does: Fan out
+    properties:
+      properties:
+        over: orders
+        as: item
+  - id: worker
+    type: function
+    does: Worker
+
+flows:
+  - name: main
+    does: Test
+    connections:
+      - from: distribute
+        to: worker
+
+effects: []
+`;
+    const result = parseBlueprint(yaml);
+    const piece = result.pieces.find(p => p.id === 'distribute');
+    expect(piece!.properties.over).toBe('orders');
+    expect(piece!.properties.as).toBe('item');
+    expect(piece!.properties.properties).toBeUndefined();
+  });
+
+  it('gate type with nested properties containing timeout flattens correctly', () => {
+    const yaml = `
+pieces:
+  - id: approval-gate
+    type: gate
+    does: Wait for approval
+    properties:
+      properties:
+        timeout: 30
+  - id: done
+    type: function
+    does: Done
+
+flows:
+  - name: main
+    does: Test
+    connections:
+      - from: approval-gate
+        to: done
+
+effects: []
+`;
+    const result = parseBlueprint(yaml);
+    const piece = result.pieces.find(p => p.id === 'approval-gate');
+    expect(piece!.properties.timeout).toBe(30);
+    expect(piece!.properties.properties).toBeUndefined();
+  });
+});
