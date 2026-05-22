@@ -184,7 +184,7 @@ describe('AppInstance.getGraph()', () => {
 
     const yaml = app.getGraph();
 
-    expect(yaml).toContain('wires:');
+    expect(yaml).toContain('flows:');
     expect(yaml).toContain('from: msg-input');
     expect(yaml).toContain('to: save-msg');
   });

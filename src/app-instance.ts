@@ -6,7 +6,8 @@
 // Used by boot.ts and multi-boot.ts to avoid duplicating the
 // AppInstance assembly logic.
 
-import type { GraphEngine, RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult, GrammarDefinition, ParsedBlueprintData } from '@vict/engine';
+import type { GraphEngine, RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult, GrammarDefinition, ParsedBlueprintData, EngineEdge } from '@vict/engine';
+import { writeFileSync } from 'node:fs';
 import type { AppInstance, ExecutionResult, InspectionResult, Servable } from './types.js';
 
 export interface AppInstanceConfig {
@@ -15,6 +16,8 @@ export interface AppInstanceConfig {
   parsedBlueprint?: ParsedBlueprintData;
   checkParser?: (yaml: string) => ParsedBlueprintData;
   grammarEvents?: any[];
+  /** Path to blueprint file for edit persistence */
+  blueprintPath?: string;
   // For multi-grammar: data layer keyed by grammar ID
   stateManagerMap?: Map<string, any>;
   // For multi-grammar: all sub-grammars
@@ -22,7 +25,7 @@ export interface AppInstanceConfig {
 }
 
 export function createAppInstance(config: AppInstanceConfig): AppInstance {
-  const { engine, grammar, checkParser, stateManagerMap } = config;
+  const { engine, grammar, checkParser, stateManagerMap, blueprintPath } = config;
   const grammarEvents = config.grammarEvents ?? [];
 
   return {
@@ -173,6 +176,20 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
         (grammar as any).syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
       }
 
+      // Persist successful edits to blueprint file
+      if (result.applied && blueprintPath) {
+        try {
+          const yaml = buildGraphYaml(
+            engine,
+            'pieces' in grammar ? (grammar as any).pieces as Map<string, any> : undefined,
+            'flows' in grammar ? (grammar as any).flows as Map<string, any> : undefined,
+          );
+          writeFileSync(blueprintPath, yaml, 'utf-8');
+        } catch {
+          // Persistence failure shouldn't fail the edit
+        }
+      }
+
       return result;
     },
 
@@ -181,7 +198,11 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
     },
 
     getGraph(): string {
-      return buildGraphYaml(engine);
+      return buildGraphYaml(
+        engine,
+        'pieces' in grammar ? (grammar as any).pieces as Map<string, any> : undefined,
+        'flows' in grammar ? (grammar as any).flows as Map<string, any> : undefined,
+      );
     },
 
     async resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult> {
@@ -259,24 +280,86 @@ export function toServable(app: AppInstance): Servable {
 
 // ── Helpers ─────────────────────────────────────────────────
 
-function buildGraphYaml(engine: GraphEngine): string {
+function buildGraphYaml(
+  engine: GraphEngine,
+  pieces?: Map<string, any>,
+  flows?: Map<string, any>,
+): string {
   const nodes = engine.getAllNodes();
   const edges = engine.getAllEdges();
 
-  const pieces = nodes.map(n =>
-    `  - id: ${n.id}\n    type: ${n.type}\n    properties: ${JSON.stringify(n.properties)}`
-  ).join('\n');
+  // ── Pieces ────────────────────────────────────────────
+  const pieceLines = nodes.map(n => {
+    const pieceData = pieces?.get(n.id);
+    const does = pieceData?.does ?? n.properties?.does ?? `${n.type} piece`;
 
-  const wires = edges.map(e => {
-    const parts: string[] = [`from: ${e.from}`, `to: ${e.to}`];
-    const carries = e.properties?.carries ?? e.properties?.on;
-    if (carries) parts.push(`carries: ${carries}`);
-    const isError = e.properties?.error === true || e.properties?.error === 'true' || e.properties?.error === true;
-    if (isError) parts.push('error: true');
-    return `  - { ${parts.join(', ')} }`;
+    // Strip 'does' (and any other top-level-only fields) from properties
+    const props = { ...(n.properties ?? {}) };
+    delete props.does;
+    const hasProps = Object.keys(props).length > 0;
+
+    let y = `  - id: ${n.id}\n    type: ${n.type}\n    does: ${does}`;
+    if (hasProps) {
+      y += `\n    properties:\n${yamlProperties(props, 6)}`;
+    }
+    return y;
   }).join('\n');
 
-  return `pieces:\n${pieces}\n\nwires:\n${wires}`;
+  // ── Flows ─────────────────────────────────────────────
+  // Group edges by scope → flow entries with connections
+  const scopeGroups = new Map<string, EngineEdge[]>();
+  for (const e of edges) {
+    const scope = e.scope ?? 'default';
+    if (!scopeGroups.has(scope)) scopeGroups.set(scope, []);
+    scopeGroups.get(scope)!.push(e);
+  }
+
+  const flowLines = [...scopeGroups.entries()].map(([scope, scopeEdges]) => {
+    const flowData = flows?.get(scope);
+    const flowDoes = flowData?.does ?? `${scope} flow`;
+
+    const connLines = scopeEdges.map(e => {
+      const parts: string[] = [];
+      parts.push(`from: ${e.from}`);
+      parts.push(`to: ${e.to}`);
+      const carries = e.properties?.carries;
+      if (carries) parts.push(`carries: ${carries}`);
+      const on = e.properties?.on;
+      if (on) parts.push(`on: ${on}`);
+      const isError = e.properties?.error === true || e.properties?.error === 'true';
+      if (isError) parts.push('error: true');
+      return `      - { ${parts.join(', ')} }`;
+    }).join('\n');
+
+    return `  - name: ${scope}\n    does: ${flowDoes}\n    connections:\n${connLines}`;
+  }).join('\n');
+
+  const piecesSection = `pieces:\n${pieceLines}`;
+  const flowsSection = flowLines.length > 0
+    ? `\n\nflows:\n${flowLines}`
+    : '';
+
+  return piecesSection + flowsSection;
+}
+
+function yamlProperties(obj: Record<string, any>, indent: number): string {
+  const prefix = ' '.repeat(indent);
+  return Object.entries(obj)
+    .map(([key, value]) => {
+      if (typeof value === 'string') return `${prefix}${key}: ${value}`;
+      if (typeof value === 'number' || typeof value === 'boolean') return `${prefix}${key}: ${value}`;
+      if (Array.isArray(value)) {
+        if (value.length === 0) return `${prefix}${key}: []`;
+        const items = value.map(v => typeof v === 'string' ? ` ${v}` : `\n${' '.repeat(indent + 2)}${JSON.stringify(v)}`);
+        return `${prefix}${key}:${value.every(v => typeof v === 'string') ? items.join(',') : items.join('')}`;
+      }
+      if (typeof value === 'object' && value !== null) {
+        const inner = yamlProperties(value, indent + 2);
+        return `${prefix}${key}:\n${inner}`;
+      }
+      return `${prefix}${key}: ${JSON.stringify(value)}`;
+    })
+    .join('\n');
 }
 
 function buildTrace(app: AppInstance, pieceId: string) {

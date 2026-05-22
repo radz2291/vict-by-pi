@@ -91,19 +91,19 @@ effects: []
     // Parse the YAML back and verify structure
     const parsed = yaml.load(graphYaml) as any;
 
-    // Find the error wire in parsed wires
-    const wires = parsed.wires as any[];
-    const errorWires = wires.filter(w => w.error === true);
+    // Find connections within flows
+    const flowConnections = parsed.flows[0].connections as any[];
+    const errorWires = flowConnections.filter((w: any) => w.error === true);
     expect(errorWires.length).toBe(1);
     expect(errorWires[0].from).toBe('worker');
     expect(errorWires[0].to).toBe('handle-err');
 
     // Count normal wires (no error flag)
-    const normalWires = wires.filter(w => !w.error);
+    const normalWires = flowConnections.filter((w: any) => !w.error);
     expect(normalWires.length).toBe(2);
 
     // Total wires must be 3
-    expect(wires.length).toBe(3);
+    expect(flowConnections.length).toBe(3);
   });
 
   it('round-trips graph with no error wires', async () => {
@@ -147,11 +147,11 @@ effects: []
     expect(graphYaml).not.toContain('error: true');
 
     const parsed = yaml.load(graphYaml) as any;
-    const wires = parsed.wires as any[];
+    const connections = parsed.flows[0].connections as any[];
 
     // All wires have no error flag
-    expect(wires.length).toBe(2);
-    for (const w of wires) {
+    expect(connections.length).toBe(2);
+    for (const w of connections) {
       expect(w.error).toBeFalsy();
     }
   });
@@ -211,14 +211,14 @@ effects: []
     const pieces = parsed.pieces as any[];
     expect(pieces.length).toBe(4);
 
-    // 3 wires
-    const wires = parsed.wires as any[];
-    expect(wires.length).toBe(3);
+    // 3 connections in the flow
+    const connections = parsed.flows[0].connections as any[];
+    expect(connections.length).toBe(3);
 
     // Find each wire by its from/to
-    const normalToCompute = wires.find(w => w.from === 'input' && w.to === 'compute');
-    const normalToOutput = wires.find(w => w.from === 'compute' && w.to === 'output');
-    const errorToFallback = wires.find(w => w.from === 'compute' && w.to === 'fallback');
+    const normalToCompute = connections.find(w => w.from === 'input' && w.to === 'compute');
+    const normalToOutput = connections.find(w => w.from === 'compute' && w.to === 'output');
+    const errorToFallback = connections.find(w => w.from === 'compute' && w.to === 'fallback');
 
     expect(normalToCompute).toBeDefined();
     expect(normalToOutput).toBeDefined();

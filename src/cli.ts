@@ -177,7 +177,7 @@ const checkParser = (yaml: string): ParsedBlueprintData => {
   return { engine: p.engine, pieces: p.pieces, flows: p.flows, effects: p.effects };
 };
 
-const app = await boot({ grammar, parsedBlueprint, checkParser });
+const app = await boot({ grammar, parsedBlueprint, checkParser, blueprintPath });
 
 // ── Serve ───────────────────────────────────────────────────
 
