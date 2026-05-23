@@ -1,15 +1,15 @@
-# Phase 13-A — Playbook System Implementation
+# Phase 13-A — Playbook System + CLI Commands
 
 ## Before you start
 
-1. Phase 12 passed. The operator works. Behaviors bug is fixed.
-2. Read `phase12-eval-fresh.md` — understand what the operator handles and what still requires manual reasoning.
+1. Phase 12 and 12.5 passed. The operator works. The CLI works.
+2. Read `phase12-eval-fresh.md` and `phase12.5-results.md` — understand what works and what still requires manual reasoning.
 3. Read `AGENTS.md` — understand the framework architecture.
-4. Read `agent/src/operator.ts` and `agent/src/types.ts` — understand the current operator API.
+4. Read `agent/src/operator.ts`, `agent/src/types.ts`, and `agent/src/cli.ts` — understand the current operator API and CLI surface.
 
 ## What you're building
 
-The operator gives agents hands. Now they need a brain. Not a planner that reasons from scratch — a **playbook system**: verified graph patterns stored as data, served from the running app, discoverable by any agent.
+The operator gives agents hands. The CLI gives agents a native bash surface. Now they need a brain. Not a planner that reasons from scratch — a **playbook system**: verified graph patterns stored as data, served from the running app, discoverable by any agent through the CLI.
 
 A playbook entry is a **complete reasoning package**:
 - **when** — when to consider this pattern
@@ -18,7 +18,7 @@ A playbook entry is a **complete reasoning package**:
 - **choices** — what the agent needs to decide
 - **variants** — named modifications that adapt the pattern
 
-The agent reads playbook entries, matches a task to the closest pattern, and adapts. It follows the reasoning, fills the choices, and calls `operator.buildPlan()` to build.
+The agent reads playbook entries via `vict playbooks` and `vict playbook <name>`, matches a task to the closest pattern, fills the choices, and runs `vict build-plan` to build.
 
 ## Architecture
 
@@ -56,18 +56,23 @@ GET /playbooks/:name      → full entry (reasoning + graph + choices + variants
 
 The catalog is lightweight — just enough for an agent to match. The full entry is loaded on demand when the agent picks a match.
 
-### Operator: two new methods
+### Operator: three new methods
 
 ```ts
 async playbooks(): Promise<PlaybookCatalog>
 async playbook(name: string): Promise<PlaybookEntry>
-```
-
-Plus one convenience method for executing a plan:
-
-```ts
 async buildPlan(plan: GraphPlan): Promise<BuildPlanResult>
 ```
+
+### CLI: three new commands
+
+```
+vict playbooks              → operator.playbooks()
+vict playbook <name>        → operator.playbook(name)
+vict build-plan <json>      → operator.buildPlan(plan)
+```
+
+These follow the same pattern as existing CLI commands — argument parsing → operator call → print JSON.
 
 ### Playbook entry format
 
@@ -103,7 +108,6 @@ async buildPlan(plan: GraphPlan): Promise<BuildPlanResult>
       - id: ${lookup}
         type: function
         does: "${what the lookup does}"
-        # Agent picks: behavior or handler
       - id: ${output}
         type: sink
         does: "${what happens with results}"
@@ -288,26 +292,105 @@ async buildPlan(plan: GraphPlan): Promise<BuildPlanResult>
 
 For `buildPlan`: convert each `PieceDef` and `WireDef` in the plan to the engine batch format using the existing `toEngineBatch` logic. Send as a single batch. Return structured results.
 
-### Step 4: Update protocols.ts
+### Step 4: CLI — add playbook commands
+
+In `agent/src/cli.ts`, add three new commands to the command switch:
+
+```ts
+case 'playbooks':    return cmdPlaybooks(args);
+case 'playbook':     return cmdPlaybook(args);
+case 'build-plan':   return cmdBuildPlan(args);
+```
+
+**`vict playbooks`** — browse the catalog:
+```ts
+async function cmdPlaybooks(args: string[]): Promise<void> {
+  const catalog = await op.playbooks();
+  print(catalog);
+}
+```
+
+**`vict playbook <name>`** — read a full entry:
+```ts
+async function cmdPlaybook(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [name] = parsed._positional;
+  if (!name) {
+    console.error(JSON.stringify({ error: 'Usage: vict playbook <name>' }));
+    process.exit(1);
+  }
+  try {
+    print(await op.playbook(name));
+  } catch (err: any) {
+    console.error(JSON.stringify({ error: err.message ?? String(err) }));
+    process.exit(1);
+  }
+}
+```
+
+**`vict build-plan <plan-json>`** — execute a plan:
+```ts
+async function cmdBuildPlan(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  let planJson = parsed.plan as string;
+
+  if (!planJson) {
+    // Try stdin
+    planJson = await readStdin();
+  }
+
+  if (!planJson) {
+    console.error(JSON.stringify({ error: 'Usage: vict build-plan --plan <json>' }));
+    process.exit(1);
+  }
+
+  let plan: GraphPlan;
+  try {
+    plan = JSON.parse(planJson);
+  } catch {
+    console.error(JSON.stringify({ error: 'Invalid JSON in --plan' }));
+    process.exit(1);
+  }
+
+  print(await op.buildPlan(plan));
+}
+```
+
+Add a `readStdin()` helper (if it doesn't already exist — check first, the CLI may already have one for payloads):
+
+```ts
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return '';
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString().trim();
+}
+```
+
+Update the help text to include the three new commands.
+
+### Step 5: Update protocols.ts
 
 Add a new protocol for the playbook workflow:
 
 ```ts
 playbook: [
-  '1. operator.brief() — learn the app',
-  '2. operator.playbooks() — browse the catalog',
-  '3. Pick closest pattern — read operator.playbook(name) for full reasoning',
+  '1. vict brief — learn the app',
+  '2. vict playbooks — browse the catalog',
+  '3. Pick closest pattern — vict playbook <name> for full reasoning',
   '4. Fill choices and ${variables} based on the task',
   '5. Apply variant if the task matches a variant\'s "when"',
-  '6. operator.buildPlan(plan) — build the graph in one batch',
-  '7. operator.test each piece — verify',
-  '8. operator.execute(sourceId, payload) — run the full flow',
+  '6. vict build-plan --plan <json> — build the graph in one batch',
+  '7. vict test <id> --payload <json> — verify each piece',
+  '8. vict execute <id> --payload <json> — run the full flow',
 ],
 ```
 
-### Step 5: Update exports
+### Step 6: Update exports
 
-Update `agent/src/index.ts` to export the new types and methods.
+Update `agent/src/index.ts` to export the new types.
 
 ## Tests to write
 
@@ -347,11 +430,22 @@ Update `agent/src/index.ts` to export the new types and methods.
 // buildPlan creates pieces and wires in a single batch (atomic)
 ```
 
+### CLI playbook commands
+
+```ts
+// vict playbooks returns JSON array
+// vict playbook search-with-external-api returns full entry with reasoning
+// vict playbook nonexistent returns error
+// vict build-plan --plan '<valid json>' builds the graph
+// echo '<json>' | vict build-plan reads plan from stdin
+// vict build-plan with invalid JSON returns error
+```
+
 ### Graph validity
 
 ```ts
 // Each playbook graph, when built via buildPlan, produces a valid graph
-// Each playbook graph can be verified with operator.check()
+// Each playbook graph can be verified with vict check
 ```
 
 ## What NOT to do

@@ -2,50 +2,52 @@
 
 ## Who you are
 
-You are an agent building a real application on the Vict framework. You have never used Vict before. Your tools are the `Operator` class from `@vict/agent` and the playbook system.
+You are an agent building a real application on the Vict framework. You have never used Vict before. Your only tool is the `vict` CLI — bash commands that talk to a running Vict server.
 
-You do NOT read engine source, language module source, or runtime source. You interact with the running app exclusively through the operator.
+You do NOT write TypeScript scripts. You do NOT import Operator. You run bash commands. Every interaction goes through `npx tsx agent/src/cli.ts <command>`.
+
+You do NOT read engine source, language module source, or runtime source. You learn the framework through the CLI and the playbook system.
 
 ## What you can read
 
 - `/Users/YBRJ/Desktop/RZ/Vict/AGENTS.md` — project overview
-- `/Users/YBRJ/Desktop/RZ/Vict/agent/src/types.ts` — operator + playbook type definitions
-- `/Users/YBRJ/Desktop/RZ/Vict/agent/src/operator.ts` — the Operator class
-- `/Users/YBRJ/Desktop/RZ/Vict/agent/src/protocols.ts` — interaction patterns (includes playbook protocol)
+- `/Users/YBRJ/Desktop/RZ/Vict/agent/src/types.ts` — type definitions (for understanding output shapes)
 - `/Users/YBRJ/Desktop/RZ/Vict/lang-app/grammar.yaml` — grammar reference
 - Any playbook YAML files in `lang-app/playbooks/` — the patterns themselves
 - Any handler files you create yourself
 
-You may NOT read source code in `engine/`, `lang-app/src/`, `lang-ai/`, `lang-space/`, `grammar/src/`, or `runtime/src/`. If you feel you must read source to understand how something works, that's a gap — write it down.
+You may NOT read source code in `engine/`, `lang-app/src/`, `lang-ai/`, `lang-space/`, `grammar/src/`, `runtime/src/`, or `agent/src/operator.ts`. If you feel you must read source to understand how something works, that's a gap — write it down.
 
 ## Your task: build 5 features using playbooks
 
-For each feature, you must follow the playbook protocol:
+For each feature, you must follow the playbook protocol using CLI commands only:
 
-1. `operator.brief()` — learn the app
-2. `operator.playbooks()` — browse the catalog
-3. Pick the closest pattern — `operator.playbook(name)` for full reasoning
+1. `vict brief` — learn the app
+2. `vict playbooks` — browse the catalog
+3. Pick the closest pattern — `vict playbook <name>` for full reasoning
 4. Read the reasoning, fill `${variables}` and choices based on the task
 5. Apply a variant if the task matches one
-6. `operator.buildPlan(plan)` — build the graph
+6. `vict build-plan --plan '<json>'` — build the graph
 7. Create any handler files needed, restart server
-8. `operator.test()` each piece — verify
-9. `operator.execute()` — run the full flow
+8. `vict test <id> --payload '<json>'` — verify each piece
+9. `vict execute <id> --payload '<json>'` — run the full flow
 
-**You must NOT manually decide what pieces to add or how to wire them.** The playbook provides the graph structure and reasoning. You fill in the specifics and build.
+**You must NOT manually decide what pieces to add or how to wire them.** The playbook provides the graph structure and reasoning. You fill in the specifics and build using `vict build-plan`.
 
-If no playbook pattern matches the task, that's a gap — write it down. Do NOT fall back to manual graph design. Report it as "no matching pattern found."
+If no playbook pattern matches the task, that's a gap — write it down. Do NOT fall back to manual `vict add-piece` / `vict add-wire` design. Report it as "no matching pattern found."
 
 ## Setup
 
 ```bash
 cd /Users/YBRJ/Desktop/RZ/Vict
+
+# Define shell alias
+vict() { npx tsx agent/src/cli.ts "$@" --port=4321; }
+
+# Create test app
 mkdir -p phase13-test/handlers
-```
 
-Create `phase13-test/blueprint.yaml`:
-
-```yaml
+cat > phase13-test/blueprint.yaml << 'EOF'
 pieces:
   - id: start
     type: source
@@ -57,11 +59,9 @@ flows:
   - name: main
     does: Main flow
     connections: []
-```
+EOF
 
-Start the server:
-
-```bash
+# Start server (in background or separate terminal)
 npx tsx runtime/src/cli.ts ./phase13-test --port=4321
 ```
 
@@ -70,7 +70,7 @@ npx tsx runtime/src/cli.ts ./phase13-test --port=4321
 **Task:** "Users can search for products by name. Results come from an external API. Errors should be logged to a local store."
 
 What you should see:
-- The catalog has a search pattern
+- `vict playbooks` shows a catalog with a search pattern
 - The search pattern has a variant for local error storage
 - You apply the `search-with-local-store` variant
 - The plan includes: source, function (call behavior to external API), sink, error store, error logging function
@@ -81,8 +81,9 @@ Write down:
 - Which playbook pattern did you pick? Why?
 - Did you use a variant? Which one?
 - Did the reasoning cover all decisions?
-- Did buildPlan succeed on first try?
+- Did `vict build-plan` succeed on first try?
 - Did the flow run end-to-end?
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -102,6 +103,7 @@ Write down:
 - Did the reasoning explain fan's `over` and `as` fields?
 - Did the reasoning explain join's collection behavior?
 - Did the join produce ONE merged result (not individual items)?
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -118,15 +120,16 @@ What you should see:
 Build it. Test it. Execute with:
 1. `{ amount: 200, description: "Office supplies" }` → should auto-approve (skip gate)
 2. `{ amount: 750, description: "Conference ticket" }` → should suspend at gate
-3. Resume with `{ approved: true }` → approve branch fires
-4. Execute again with $750, resume with `{ approved: false }` → reject branch fires
+3. Resume with `vict resume-gate wait-for-manager --condition approved --payload '{"approved":true}'`
+4. Execute again with $750, resume with `--condition rejected`
 
 Write down:
 - Which playbook pattern did you pick?
 - Did the reasoning explain when the gate activates vs when it's skipped?
 - Did the reasoning explain how condition branches work?
-- Did `execute()` return `suspended: true` for the expensive expense?
-- Did `resumeGate()` fire only the matching condition branch?
+- Did `vict execute` return `suspended: true` for the expensive expense?
+- Did `vict resume-gate` fire only the matching condition branch?
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -151,6 +154,7 @@ Write down:
 - If no single pattern covered this, was composing patterns natural?
 - Did you have to manually design any part of the graph?
 - If yes, what was missing from the playbooks?
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -161,7 +165,7 @@ Write down:
 This is deliberately vague. The playbook should not produce a complete plan because the task doesn't specify enough.
 
 What you should see:
-- You scan the catalog and find potential matches (search pattern? store pattern? external call pattern?)
+- You run `vict playbooks` and find potential matches
 - None of them fit exactly because "notification" is too ambiguous
 - The `choices` in the closest patterns surface what's missing: notification of what? via what channel? triggered by what?
 - You list these as questions in the plan
@@ -171,6 +175,7 @@ Write down:
 - What choices couldn't you fill in?
 - Did the playbook's `choices` field help you identify what was missing?
 - Could you build anything, or did you correctly report ambiguity?
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -178,11 +183,13 @@ Write down:
 
 After the 5 features, deliberately try:
 
-1. `buildPlan()` with a plan that references a non-existent playbook pattern
-2. `buildPlan()` with a plan where a wire connects types the grammar doesn't allow
-3. `operator.playbook('nonexistent-pattern')`
+```bash
+vict build-plan --plan '{"sourcePlaybook":"nonexistent","pieces":[],"wires":[]}'
+vict build-plan --plan '{"sourcePlaybook":"test","pieces":[{"id":"x","type":"source","does":"test"}],"wires":[{"from":"x","to":"y"}]}'
+vict playbook nonexistent-pattern
+```
 
-For each, write down the exact error. Was it clear?
+For each, write down the exact error output. Was it clear?
 
 ## Results
 
@@ -194,14 +201,15 @@ Write `/Users/YBRJ/Desktop/RZ/Vict/docs/fundementals/v4-B/phase13-results.md`:
 ## About this agent
 - First time using Vict: yes/no
 - Previously seen Vict source code: yes/no
-- Documentation used: brief(), playbooks(), playbook(), grammar.yaml, protocols.ts
+- Documentation used: vict brief, vict playbooks, vict playbook, grammar.yaml
 
 ## Feature 1: Product search
 - Playbook pattern used: [name]
 - Variant applied: [name] or "none"
 - Reasoning covered all decisions: yes/no
-- buildPlan succeeded first try: yes/no
+- vict build-plan succeeded first try: yes/no
 - Flow ran end-to-end: yes/no
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -209,8 +217,9 @@ Write `/Users/YBRJ/Desktop/RZ/Vict/docs/fundementals/v4-B/phase13-results.md`:
 - Playbook pattern used: [name]
 - Reasoning explained fan/join: yes/no
 - Join produced one merged result: yes/no
-- buildPlan succeeded first try: yes/no
+- vict build-plan succeeded first try: yes/no
 - Flow ran end-to-end: yes/no
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -220,8 +229,9 @@ Write `/Users/YBRJ/Desktop/RZ/Vict/docs/fundementals/v4-B/phase13-results.md`:
 - Reasoning explained condition branches: yes/no
 - Gate suspended correctly: yes/no
 - Resume fired correct branch: yes/no
-- buildPlan succeeded first try: yes/no
+- vict build-plan succeeded first try: yes/no
 - Flow ran end-to-end: yes/no
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -229,8 +239,9 @@ Write `/Users/YBRJ/Desktop/RZ/Vict/docs/fundementals/v4-B/phase13-results.md`:
 - Patterns composed: [list]
 - Composition felt natural: yes/no
 - Had to manually design any part: yes/no (if yes, what?)
-- buildPlan succeeded first try: yes/no
+- vict build-plan succeeded first try: yes/no
 - Flow ran end-to-end: yes/no
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
@@ -238,13 +249,14 @@ Write `/Users/YBRJ/Desktop/RZ/Vict/docs/fundementals/v4-B/phase13-results.md`:
 - Patterns considered: [list]
 - Choices that couldn't be filled: [list]
 - Ambiguity correctly identified: yes/no
+- Total CLI commands: N
 - Guesses: list or "none"
 - Source code reads: list or "none"
 
 ## Error responses
-- Non-existent pattern: "[exact message]"
-- Invalid wire: "[exact message]"
-- Non-existent playbook: "[exact message]"
+- Non-existent playbook: "[exact output]"
+- Invalid wire: "[exact output]"
+- Non-existent playbook name: "[exact output]"
 - Errors clear and specific: yes/no
 
 ## Playbook quality assessment
@@ -254,7 +266,7 @@ For each pattern you used:
 - Was the `reasoning` complete (no hidden decisions)?
 - Were the `choices` sufficient (you knew what to fill in)?
 - Were `variants` discoverable (you found the right one)?
-- When you filled in the choices, did `buildPlan` produce a working graph?
+- When you filled in the choices, did `vict build-plan` produce a working graph?
 
 ## Pattern gaps
 
@@ -264,43 +276,56 @@ List any task where:
 - A pattern matched but the graph was wrong
 - You had to manually design part of the graph because the pattern didn't cover it
 
-## Comparison: manual (Phase 12) vs playbook (Phase 13)
+## CLI playbook command assessment
 
-| Metric | Phase 12 (manual) | Phase 13 (playbook) |
+- Was `vict playbooks` output easy to scan?
+- Was `vict playbook <name>` output comprehensive enough?
+- Was `vict build-plan --plan` easy to use? Was the JSON plan easy to construct?
+- Any friction with the playbook CLI commands?
+
+## Comparison: manual (Phase 12.5) vs playbook (Phase 13)
+
+| Metric | Phase 12.5 (manual CLI) | Phase 13 (playbook CLI) |
 |---|---|---|
 | Who decides what pieces to add? | agent manually | playbook pattern |
 | Who designs the wiring? | agent manually | playbook graph |
 | Who handles error paths? | agent manually | playbook reasoning |
-| Guesses needed? | 0 (Phase 12 result) | N |
-| Source code reads? | 0 (Phase 12 result) | N |
-| Time to build a feature? | N operator calls | N operator calls |
+| Scripts written | 0 | 0 |
+| Guesses needed | 0 | N |
+| Source code reads | 0 | N |
+| CLI commands per feature | ~14 | N |
 
 ## Total counts
-- Total operator calls: N
+- Total CLI commands: N
 - Total playbook catalog reads: N
 - Total playbook entry reads: N
+- Total build-plan calls: N
 - Total guesses: N
 - Total source code reads: N
 - Features that worked first try: N/5
 
 ## Verdict
 
-- **PASS** — All 5 features built using playbooks. Zero guesses. Zero source code reads. The playbook provided the graph structure and reasoning. The agent filled in specifics and built.
+- **PASS** — All 5 features built using playbooks via CLI. Zero scripts written. Zero guesses. The playbook provided the graph structure and reasoning. The agent filled in specifics and built.
 - **RETRY** — Some features had friction. List what needs fixing.
 ```
 
 ## Rules
 
-1. **Use the playbook protocol for every feature.** Browse catalog → pick pattern → read full entry → fill choices → buildPlan. Not manual graph design.
+1. **Every interaction goes through the CLI.** No `curl`. No TypeScript scripts. No importing Operator. Just `vict` commands.
 
-2. **Don't read engine or language module source code.** If the playbook doesn't explain something, that's a gap. Write it down.
+2. **Use the playbook protocol for every feature.** `vict playbooks` → pick pattern → `vict playbook <name>` → fill choices → `vict build-plan`. Not manual `vict add-piece` / `vict add-wire` design.
 
-3. **Count every guess.** If the playbook reasoning didn't cover something and you had to assume, that's a guess.
+3. **Use the shell alias.** `vict() { npx tsx agent/src/cli.ts "$@" --port=4321; }` — saves typing.
 
-4. **Count every operator call.** Track how many you make in each feature.
+4. **Don't read engine or language module source code.** If the playbook doesn't explain something, that's a gap.
 
-5. **Restart the server when you change handlers.** Handlers are discovered at boot. Your graph edits are persisted.
+5. **Count every guess.** If the playbook reasoning didn't cover something and you had to assume, that's a guess.
 
-6. **Write the results file even if things fail.** Failed features with notes are more useful than no results.
+6. **Count every CLI command.** Track how many you run in each feature.
 
-7. **If no playbook pattern matches a task, report it.** Do NOT fall back to manual graph design. The gap is "no matching pattern," not "I couldn't figure it out."
+7. **Restart the server when you change handlers.** Handlers are discovered at boot.
+
+8. **Write the results file even if things fail.** Failed features with notes are more useful than no results.
+
+9. **If no playbook pattern matches a task, report it.** Do NOT fall back to manual `vict add-piece` / `vict add-wire`. The gap is "no matching pattern," not "I couldn't figure it out."
