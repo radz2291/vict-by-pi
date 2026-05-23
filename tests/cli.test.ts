@@ -171,6 +171,7 @@ describe('CLI command routing', () => {
     'add-piece', 'add-wire', 'remove-piece', 'remove-wire',
     'test', 'execute', 'check', 'resume-gate',
     'event-log', 'clear-log',
+    'diagnose', 'heal',
   ];
 
   it('has a command for every operator method', () => {
@@ -182,8 +183,8 @@ describe('CLI command routing', () => {
       'test', 'execute', 'check', 'resumeGate',
       'readEventLog', 'clearEventLog',
     ];
-    // commands has 16 entries (14 operator methods + 2 convenience: pieces, stores)
-    expect(commands.length).toBe(operatorMethods.length + 2);
+    // commands has 18 entries (14 operator methods + 2 convenience: pieces, stores + 2 healer: diagnose, heal)
+    expect(commands.length).toBe(operatorMethods.length + 4);
   });
 
   it('command list matches the spec', () => {
@@ -192,6 +193,7 @@ describe('CLI command routing', () => {
       'add-piece', 'add-wire', 'remove-piece', 'remove-wire',
       'test', 'execute', 'check', 'resume-gate',
       'event-log', 'clear-log',
+      'diagnose', 'heal',
     ]);
   });
 });
@@ -239,6 +241,8 @@ Commands:
   resume-gate <id> [--condition <val>]  Resume a suspended gate
   event-log                      Read the event log
   clear-log                      Clear the event log
+  diagnose <id>                  Diagnose a broken piece
+  heal --diagnosis <json>        Apply a diagnosis and fix
 
 Global options:
   --port <number>                Server port (default: 4321)
@@ -249,7 +253,7 @@ Global options:
   it('contains all commands', () => {
     const cmds = ['brief', 'state', 'pieces', 'stores', 'graph', 'trace', 'add-piece', 'add-wire',
       'remove-piece', 'remove-wire', 'test', 'execute', 'check',
-      'resume-gate', 'event-log', 'clear-log'];
+      'resume-gate', 'event-log', 'clear-log', 'diagnose', 'heal'];
     for (const cmd of cmds) {
       expect(helpText).toContain(cmd);
     }

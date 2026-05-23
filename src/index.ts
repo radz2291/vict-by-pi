@@ -6,6 +6,7 @@ export { brief } from './briefing.js';
 export { trace } from './trace.js';
 export { protocols } from './protocols.js';
 export { Operator } from './operator.js';
+export { Healer } from './healer.js';
 
 export type {
   Briefing,
@@ -34,4 +35,11 @@ export type {
   PlaybookVariantChange,
   GraphPlan,
   BuildPlanResult,
+  SymptomType,
+  Symptom,
+  Diagnosis,
+  ProposedFix,
+  FixActionType,
+  FixAction,
+  HealResult,
 } from './types.js';

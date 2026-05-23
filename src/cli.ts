@@ -12,7 +12,8 @@
 //   echo '{"q":"hi"}' | npx tsx agent/src/cli.ts execute my-src --port=4321
 
 import { Operator } from './operator.js';
-import type { GraphPlan } from './types.js';
+import { Healer } from './healer.js';
+import type { GraphPlan, Diagnosis } from './types.js';
 
 // ── Global state (populated during arg parsing) ───────────
 
@@ -74,6 +75,8 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
     case 'playbooks':   return cmdPlaybooks(args);
     case 'playbook':    return cmdPlaybook(args);
     case 'build-plan':  return cmdBuildPlan(args);
+    case 'diagnose':    return cmdDiagnose(args);
+    case 'heal':        return cmdHeal(args);
     default:
       console.error(JSON.stringify({ error: `Unknown command: ${cmd}` }));
       process.exit(1);
@@ -484,6 +487,42 @@ async function cmdBuildPlan(args: string[]): Promise<void> {
   print(await op.buildPlan(plan));
 }
 
+async function cmdDiagnose(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict diagnose <piece-id>' }));
+    process.exit(1);
+  }
+  const healer = new Healer(op);
+  print(await healer.diagnose(id));
+}
+
+async function cmdHeal(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  let diagnosisJson = parsed.diagnosis as string;
+
+  if (!diagnosisJson) {
+    diagnosisJson = await readStdin();
+  }
+
+  if (!diagnosisJson) {
+    console.error(JSON.stringify({ error: 'Usage: vict heal --diagnosis <json>' }));
+    process.exit(1);
+  }
+
+  let diagnosis: Diagnosis;
+  try {
+    diagnosis = JSON.parse(diagnosisJson);
+  } catch {
+    console.error(JSON.stringify({ error: 'Invalid JSON in --diagnosis' }));
+    process.exit(1);
+  }
+
+  const healer = new Healer(op);
+  print(await healer.heal(diagnosis));
+}
+
 // ── Help text ──────────────────────────────────────────────
 
 function printHelp(): void {
@@ -509,6 +548,8 @@ Commands:
   playbooks                      Browse the playbook catalog
   playbook <name> [--variant <name>]  Read a full playbook entry (merged with variant if given)
   build-plan --plan <json>       Build a graph from a plan
+  diagnose <id>                  Diagnose a broken piece
+  heal --diagnosis <json>        Apply a diagnosis and fix
 
 Global options:
   --port <number>                Server port (default: 4321)
@@ -540,6 +581,13 @@ Build-plan options:
   --plan <json>                  JSON GraphPlan to build
   stdin                          Read JSON plan from stdin if not a TTY
 
+Diagnose options:
+  <piece-id>                     The piece to diagnose
+
+Heal options:
+  --diagnosis <json>             JSON Diagnosis to apply
+  stdin                          Read JSON diagnosis from stdin if not a TTY
+
 Payload:
   --payload <json>               JSON payload for test/execute/resume-gate
   stdin                          Read JSON payload from stdin if not a TTY
@@ -560,6 +608,8 @@ Examples:
   vict trace run-search
   vict remove-piece old-fn --cascade
   vict resume-gate wait-for-manager --condition approved --payload '{"approved":true}'
+  vict diagnose broken-piece
+  vict heal --diagnosis '{"pieceId":"broken-piece","symptoms":[],"rootCause":"...","fix":{...}}'
   echo '{"query":"test"}' | vict execute search-input
 `);
 }

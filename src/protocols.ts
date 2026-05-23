@@ -42,4 +42,10 @@ export const protocols = {
     '7. vict test <id> --payload <json> — verify each piece',
     '8. vict execute <id> --payload <json> — run the full flow',
   ],
+  heal: [
+    '1. vict diagnose <broken-piece-id> — investigate and find root cause',
+    '2. Review the diagnosis — is the fix safe? Does it make sense?',
+    "3. vict heal --diagnosis '<json>' — apply the fix and verify",
+    '4. If verified: done. If not: read diagnosis.fix.risk, decide manually.',
+  ],
 } as const;

@@ -271,3 +271,58 @@ export interface BuildPlanResult {
   warnings?: string[];
   errors?: string[]; // Fatal errors that prevented application
 }
+
+// ── Healer / Diagnosis Types ────────────────────────────────
+
+export type SymptomType =
+  | 'handler-error'
+  | 'contract-mismatch'
+  | 'missing-error-wire'
+  | 'store-full'
+  | 'dead-letter'
+  | 'gate-stuck'
+  | 'join-timeout';
+
+export interface Symptom {
+  type: SymptomType;
+  pieceId: string;
+  detail: string;
+  evidence: any;
+}
+
+export interface Diagnosis {
+  pieceId: string;
+  symptoms: Symptom[];
+  rootCause: string;
+  fix: ProposedFix;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface ProposedFix {
+  description: string;
+  actions: FixAction[];
+  risk: 'safe' | 'moderate' | 'destructive';
+}
+
+export type FixActionType =
+  | 'replace-handler'
+  | 'add-behavior'
+  | 'add-wire'
+  | 'remove-wire'
+  | 'replace-piece'
+  | 'clear-store'
+  | 'resume-gate';
+
+export interface FixAction {
+  type: FixActionType;
+  pieceId: string;
+  detail: any;
+}
+
+export interface HealResult {
+  applied: boolean;
+  verified: boolean;
+  diagnosis: Diagnosis;
+  actions: Array<{ action: FixAction; success: boolean; error?: string }>;
+  postFixTest?: any;
+}
