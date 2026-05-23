@@ -292,6 +292,29 @@ describe('HTTP — v4-B endpoints', () => {
     expect(result.nodes.some((n: any) => n.id === 'save-msg')).toBe(true);
   });
 
+  it('GET /trace/:id returns error for non-existent piece', async () => {
+    const { url } = await setupApp();
+
+    const result = await get(`${url}/trace/nonexistent-piece`);
+
+    expect(result.pieceId).toBe('nonexistent-piece');
+    expect(result.nodes).toEqual([]);
+    expect(result.edges).toEqual([]);
+    expect(result.error).toContain('Piece not found');
+  });
+
+  it('GET /trace/:id includes incoming edges for traced piece', async () => {
+    const { url } = await setupApp();
+
+    // save-msg has an incoming edge from msg-input
+    const result = await get(`${url}/trace/save-msg`);
+
+    expect(result.pieceId).toBe('save-msg');
+    const incoming = result.edges.filter((e: any) => e.to === 'save-msg');
+    expect(incoming.length).toBe(1);
+    expect(incoming[0].from).toBe('msg-input');
+  });
+
   it('CORS headers are set', async () => {
     const { url } = await setupApp();
     const res = await fetch(`${url}/describe`);

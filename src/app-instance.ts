@@ -367,9 +367,50 @@ function yamlProperties(obj: Record<string, any>, indent: number): string {
 }
 
 function buildTrace(app: AppInstance, pieceId: string) {
+  // Check if the starting piece exists before walking
+  const startNode = app.engine.getNode(pieceId);
+  if (!startNode) {
+    return {
+      pieceId,
+      nodes: [],
+      edges: [],
+      error: `Piece not found: ${pieceId}`,
+    };
+  }
+
   const nodes: any[] = [];
   const edges: any[] = [];
   const visited = new Set<string>();
+
+  // Collect incoming edges for the starting piece (not walked by forward traversal)
+  const incoming = app.engine.getIncoming(pieceId);
+  const incomingNodes = new Set<string>();
+  for (const edge of incoming) {
+    edges.push({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      carries: edge.properties?.carries,
+      error: edge.properties?.error ?? false,
+    });
+    incomingNodes.add(edge.from);
+  }
+
+  // Add source nodes of incoming edges to the nodes list
+  for (const sourceId of incomingNodes) {
+    const sourceNode = app.engine.getNode(sourceId);
+    if (sourceNode) {
+      nodes.push({
+        id: sourceNode.id,
+        type: sourceNode.type,
+        properties: sourceNode.properties,
+        contracts: {
+          input: sourceNode.properties?.input,
+          output: sourceNode.properties?.output,
+        },
+      });
+    }
+  }
 
   function walk(id: string) {
     if (visited.has(id)) return;
