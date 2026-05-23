@@ -151,6 +151,11 @@
     - The downstream piece receives the join's merged output, not individual items
     - If individual items fail, join still collects them — errorCount tracks failures
 
+    Context note: Fan strips parent context. Each item leaving the fan only
+    carries the fanned field. If downstream pieces need fields from the original
+    payload (like orderId), embed them in each array item before the fan using
+    a map or write behavior, or re-attach them after join.
+
   graph:
     pieces:
       - id: ${entry}
