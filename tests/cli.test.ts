@@ -167,7 +167,7 @@ describe('CLI output formatting', () => {
 describe('CLI command routing', () => {
   // Verify every operator method maps to a command
   const commands = [
-    'brief', 'state', 'graph', 'trace',
+    'brief', 'state', 'pieces', 'stores', 'graph', 'trace',
     'add-piece', 'add-wire', 'remove-piece', 'remove-wire',
     'test', 'execute', 'check', 'resume-gate',
     'event-log', 'clear-log',
@@ -175,18 +175,20 @@ describe('CLI command routing', () => {
 
   it('has a command for every operator method', () => {
     // Operator methods that should have CLI commands
+    // Note: pieces + stores are CLI convenience commands (use readState internally)
     const operatorMethods = [
       'brief', 'readState', 'readGraph', 'trace',
       'addPiece', 'addWire', 'removePiece', 'removeWire',
       'test', 'execute', 'check', 'resumeGate',
       'readEventLog', 'clearEventLog',
     ];
-    expect(commands.length).toBe(operatorMethods.length);
+    // commands has 16 entries (14 operator methods + 2 convenience: pieces, stores)
+    expect(commands.length).toBe(operatorMethods.length + 2);
   });
 
   it('command list matches the spec', () => {
     expect(commands).toEqual([
-      'brief', 'state', 'graph', 'trace',
+      'brief', 'state', 'pieces', 'stores', 'graph', 'trace',
       'add-piece', 'add-wire', 'remove-piece', 'remove-wire',
       'test', 'execute', 'check', 'resume-gate',
       'event-log', 'clear-log',
@@ -223,11 +225,13 @@ describe('CLI --help output', () => {
 Commands:
   brief                          Learn the app
   state                          Full app state
+  pieces                         List pieces only
+  stores                         Show store data only
   graph                          Current graph as YAML
   trace <id>                     Trace graph from a piece
   add-piece <id> <type>          Add a new piece
   add-wire <from> <to>           Connect two pieces
-  remove-piece <id>              Remove a piece
+  remove-piece <id>              Remove a piece (--cascade to auto-remove wires)
   remove-wire <from> <to>        Remove a wire
   test <id> [--payload <json>]   Test a piece in isolation
   execute <id> [--payload <json>] Run a full flow
@@ -243,7 +247,7 @@ Global options:
   --help                         Show this help`;
 
   it('contains all commands', () => {
-    const cmds = ['brief', 'state', 'graph', 'trace', 'add-piece', 'add-wire',
+    const cmds = ['brief', 'state', 'pieces', 'stores', 'graph', 'trace', 'add-piece', 'add-wire',
       'remove-piece', 'remove-wire', 'test', 'execute', 'check',
       'resume-gate', 'event-log', 'clear-log'];
     for (const cmd of cmds) {

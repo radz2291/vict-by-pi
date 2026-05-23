@@ -56,6 +56,8 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
   switch (cmd) {
     case 'brief':       return cmdBrief(args);
     case 'state':       return cmdState(args);
+    case 'pieces':      return cmdPieces(args);
+    case 'stores':      return cmdStores(args);
     case 'graph':       return cmdGraph(args);
     case 'trace':       return cmdTrace(args);
     case 'add-piece':   return cmdAddPiece(args);
@@ -192,11 +194,46 @@ function print(result: any): void {
 // ── Command implementations ────────────────────────────────
 
 async function cmdBrief(_args: string[]): Promise<void> {
+  if (format === 'compact') {
+    const result = await op.brief();
+    const types = Object.keys(result.types);
+    const behaviors = Object.keys(result.behaviors);
+    console.log(`Types: ${types.join(', ')}`);
+    console.log(`Behaviors: ${behaviors.join(', ')}`);
+    console.log(`Connection rules: ${result.connections.length}`);
+    console.log(`Guide rules: ${result.guide?.rules?.length ?? 0}`);
+    console.log(`Guide procedures: ${Object.keys(result.guide?.procedures ?? {}).join(', ')}`);
+    return;
+  }
   print(await op.brief());
 }
 
 async function cmdState(_args: string[]): Promise<void> {
-  print(await op.readState());
+  const state = await op.readState();
+  if (format === 'compact') {
+    console.log(`Pieces: ${state.pieces.length}`);
+    for (const p of state.pieces) {
+      console.log(`  ${p.id} (${p.type})`);
+    }
+    console.log(`Stores: ${Object.keys(state.dataStores).length}`);
+    for (const [name, data] of Object.entries(state.dataStores)) {
+      console.log(`  ${name}: ${(data as any[]).length} entries`);
+    }
+    console.log(`Events: ${state.eventLog.length}`);
+    console.log(`Errors: ${state.errors.length}`);
+    return;
+  }
+  print(state);
+}
+
+async function cmdPieces(_args: string[]): Promise<void> {
+  const state = await op.readState();
+  print(state.pieces);
+}
+
+async function cmdStores(_args: string[]): Promise<void> {
+  const state = await op.readState();
+  print(state.dataStores);
 }
 
 async function cmdGraph(_args: string[]): Promise<void> {
@@ -266,10 +303,38 @@ async function cmdRemovePiece(args: string[]): Promise<void> {
   const parsed = parseArgs(args);
   const [id] = parsed._positional;
   if (!id) {
-    console.error(JSON.stringify({ error: 'Usage: vict remove-piece <id>' }));
+    console.error(JSON.stringify({ error: 'Usage: vict remove-piece <id> [--cascade]' }));
     process.exit(1);
   }
-  print(await op.removePiece(id));
+
+  if (parsed.cascade) {
+    // Find all connected wires via trace, remove them, then remove the piece
+    const traceResult = await op.trace(id);
+    if (traceResult.error) {
+      print({ applied: false, changes: { added: [], removed: [] }, errors: [{ message: traceResult.error }], warnings: [], state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true } });
+      return;
+    }
+
+    // Collect all edges connected to this piece
+    const edgesToRemove: Array<{ from: string; to: string }> = [];
+    for (const edge of traceResult.edges) {
+      if (edge.from === id || edge.to === id) {
+        edgesToRemove.push({ from: edge.from, to: edge.to });
+      }
+    }
+
+    // Remove all wires, then remove the piece
+    for (const { from, to } of edgesToRemove) {
+      await op.removeWire(from, to);
+    }
+    const pieceResult = await op.removePiece(id);
+    print({
+      ...pieceResult,
+      cascade: { wiresRemoved: edgesToRemove.length },
+    });
+  } else {
+    print(await op.removePiece(id));
+  }
 }
 
 async function cmdRemoveWire(args: string[]): Promise<void> {
@@ -342,11 +407,13 @@ function printHelp(): void {
 Commands:
   brief                          Learn the app (types, behaviors, connections, guide)
   state                          Full app state (pieces, stores, events)
+  pieces                         List pieces only
+  stores                         Show store data only
   graph                          Current graph as YAML
   trace <id>                     Trace graph from a piece
   add-piece <id> <type>          Add a new piece
   add-wire <from> <to>           Connect two pieces
-  remove-piece <id>              Remove a piece
+  remove-piece <id>              Remove a piece (--cascade to auto-remove wires)
   remove-wire <from> <to>        Remove a wire
   test <id> [--payload <json>]   Test a piece in isolation
   execute <id> [--payload <json>] Run a full flow
@@ -378,17 +445,24 @@ Add-wire options:
   --error                        Mark as error wire
   --condition <value>            Gate condition
 
+Remove-piece options:
+  --cascade                      Auto-remove all connected wires before removing the piece
+
 Payload:
   --payload <json>               JSON payload for test/execute/resume-gate
   stdin                          Read JSON payload from stdin if not a TTY
 
 Examples:
   vict brief
+  vict brief --format compact
+  vict pieces
+  vict stores
   vict add-piece search-input source --does "Search input" --kind tap --field query
   vict add-wire search-input run-search --carries data
   vict test search-input --payload '{"query":"hello"}'
   vict execute search-input --payload '{"query":"hello"}'
   vict trace run-search
+  vict remove-piece old-fn --cascade
   vict resume-gate wait-for-manager --condition approved --payload '{"approved":true}'
   echo '{"query":"test"}' | vict execute search-input
 `);

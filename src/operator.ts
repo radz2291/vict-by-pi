@@ -119,11 +119,12 @@ export class Operator {
     const traceResult = await this.trace(from);
 
     // Handle trace error (e.g., node not found)
-    if ((traceResult as any)._operatorError) {
+    if ((traceResult as any)._operatorError || traceResult.error) {
       return {
         applied: false,
         changes: { added: [], removed: [] },
         errors: [{ message: `No wire found from "${from}" to "${to}" — source node not found` }],
+        warnings: [],
         state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
       };
     }
@@ -137,6 +138,7 @@ export class Operator {
         applied: false,
         changes: { added: [], removed: [] },
         errors: [{ message: `No wire found from "${from}" to "${to}"` }],
+        warnings: [],
         state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
       };
     }
@@ -155,6 +157,11 @@ export class Operator {
       applied: raw.applied ?? false,
       changes: raw.changes ?? { added: [], removed: [] },
       errors,
+      warnings: (raw.warnings ?? []).map((w: any) => ({
+        message: w.message,
+        piece: w.nodeId,
+        wire: w.edgeId,
+      })),
       state: raw.state ?? { storesPreserved: false, gatesPreserved: false, joinsPreserved: false },
     };
   }
@@ -179,10 +186,17 @@ export class Operator {
       wire: e.edgeId,
     }));
 
+    const warnings: OperatorError[] = (raw.warnings ?? []).map((w: any) => ({
+      message: w.message,
+      piece: w.nodeId,
+      wire: w.edgeId,
+    }));
+
     return {
       applied: raw.applied ?? false,
       changes: raw.changes ?? { added: [], removed: [] },
       errors,
+      warnings,
       state: raw.state ?? { storesPreserved: false, gatesPreserved: false, joinsPreserved: false },
     };
   }
@@ -295,7 +309,7 @@ export class Operator {
       const traceResult = await this.trace(from);
 
       // Skip if trace returned an error (node not found)
-      if ((traceResult as any)._operatorError) continue;
+      if ((traceResult as any)._operatorError || traceResult.error) continue;
 
       const edge = traceResult.edges.find(
         e => e.from === from && e.to === to,

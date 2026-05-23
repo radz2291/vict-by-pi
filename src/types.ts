@@ -123,6 +123,7 @@ export interface OperatorEditResult {
   applied: boolean;
   changes: { added: string[]; removed: string[] };
   errors: OperatorError[];
+  warnings: OperatorError[];
   state: { storesPreserved: boolean; gatesPreserved: boolean; joinsPreserved: boolean };
 }
 
@@ -153,6 +154,7 @@ export interface OperatorTraceResult {
   pieceId: string;
   nodes: Array<{ id: string; type: string; properties: Record<string, any>; contracts?: { input?: string; output?: string } }>;
   edges: Array<{ id: string; from: string; to: string; carries?: string; error?: boolean }>;
+  error?: string;
 }
 
 /** Full app state from /state */

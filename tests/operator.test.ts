@@ -411,6 +411,16 @@ describe('Operator', () => {
       expect(Array.isArray(result.nodes)).toBe(true);
       expect(Array.isArray(result.edges)).toBe(true);
       expect(result.nodes.length).toBeGreaterThan(0);
+      expect(result.error).toBeUndefined();
+    });
+
+    it('returns error for non-existent piece', async () => {
+      const result = await operator.trace('nonexistent-piece');
+
+      expect(result.pieceId).toBe('nonexistent-piece');
+      expect(result.nodes).toEqual([]);
+      expect(result.edges).toEqual([]);
+      expect(result.error).toContain('Piece not found');
     });
   });
 
@@ -622,6 +632,82 @@ effects: []
       const result = await operator.execute('nonexistent-node', {});
       // The server returns 500 with error message, operator wraps it
       expect(result).toBeDefined();
+    });
+  });
+
+  // ── Write behavior warning ─────────────────────────────────
+
+  describe('write behavior duplication warning', () => {
+    it('warns when adding wire from write-behavior function to its target store', async () => {
+      // Add a function with write behavior targeting warn-target-store
+      await operator.addPiece({
+        id: 'warn-writer',
+        type: 'function',
+        does: 'Write errors',
+        behavior: { type: 'write', fields: { store: 'warn-target-store', intent: 'append' } },
+      });
+      await operator.addPiece({ id: 'warn-target-store', type: 'store', does: 'Target' });
+
+      // Add a wire from warn-writer to warn-target-store — should warn
+      const result = await operator.addWire({
+        from: 'warn-writer',
+        to: 'warn-target-store',
+        carries: 'data',
+      });
+
+      expect(result.applied).toBe(true);  // Not blocked — just warned
+      expect(result.warnings.length).toBe(1);
+      expect(result.warnings[0].message).toContain('write behavior');
+      expect(result.warnings[0].message).toContain('duplicate');
+    });
+
+    it('does NOT warn when wire goes to a different store', async () => {
+      await operator.addPiece({
+        id: 'warn-writer-2',
+        type: 'function',
+        does: 'Write elsewhere',
+        behavior: { type: 'write', fields: { store: 'warn-other-store', intent: 'append' } },
+      });
+      await operator.addPiece({ id: 'warn-different-store', type: 'store', does: 'Different' });
+
+      const result = await operator.addWire({
+        from: 'warn-writer-2',
+        to: 'warn-different-store',
+        carries: 'data',
+      });
+
+      expect(result.applied).toBe(true);
+      expect(result.warnings.length).toBe(0);
+    });
+  });
+
+  // ── Trace includes incoming edges ───────────────────────────
+
+  describe('trace includes incoming edges', () => {
+    it('shows both incoming and outgoing edges for a middle piece', async () => {
+      await operator.addPiece({ id: 'trace-src', type: 'source', does: 'T source' });
+      await operator.addPiece({ id: 'trace-mid', type: 'function', does: 'T middle' });
+      await operator.addPiece({ id: 'trace-sink', type: 'sink', does: 'T sink' });
+      await operator.addWire({ from: 'trace-src', to: 'trace-mid', carries: 'data' });
+      await operator.addWire({ from: 'trace-mid', to: 'trace-sink', carries: 'data' });
+
+      const result = await operator.trace('trace-mid');
+
+      // Should show incoming edge from trace-src
+      const incoming = result.edges.filter(e => e.to === 'trace-mid');
+      expect(incoming.length).toBe(1);
+      expect(incoming[0].from).toBe('trace-src');
+
+      // Should show outgoing edge to trace-sink
+      const outgoing = result.edges.filter(e => e.from === 'trace-mid');
+      expect(outgoing.length).toBe(1);
+      expect(outgoing[0].to).toBe('trace-sink');
+
+      // Should include all three nodes
+      const nodeIds = result.nodes.map(n => n.id);
+      expect(nodeIds).toContain('trace-src');
+      expect(nodeIds).toContain('trace-mid');
+      expect(nodeIds).toContain('trace-sink');
     });
   });
 });
