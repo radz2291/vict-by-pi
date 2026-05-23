@@ -14,7 +14,7 @@ Agent shells:  vict add-piece my-src source --does "Entry"
 
 Same capability. Different interface.
 
-Field-tested across 5 features (64 commands, 0 scripts written, 0 guesses, 0 source code reads).
+Field-tested across 9 features (90+ commands, 0 scripts written, 0 guesses, 0 source code reads).
 
 ---
 
@@ -494,6 +494,107 @@ vict clear-log
 
 ---
 
+### playbooks
+
+Browse the playbook catalog. Lists all available patterns with names, tags, and when-to-use descriptions.
+
+**Maps to:** `op.playbooks()`
+
+```bash
+vict playbooks
+vict playbooks --format compact
+```
+
+**Compact output:**
+```
+NAME                            TAGS                          WHEN
+─────────────────────────────── ──────────────────────────── ────
+search-with-external-api        source, function, call, sink  The task needs an entry point...
+passthrough-pipeline             source, function, sink       The task needs to accept input...
+
+5 playbooks. Use "vict playbook <name>" for details.
+
+Composition hints:
+  passthrough-pipeline + error-to-local-store:
+    When: pipeline steps need error storage
+    How: Add an error wire from the failing step to a function with write behavior...
+```
+
+**JSON output:** Full `PlaybookCatalog` array (each entry has `name`, `tags`, `when`). The HTTP response also includes a `composition` array of `{ combine, when, hint }` objects.
+
+---
+
+### playbook <name>
+
+Read a full playbook entry. Shows the complete graph, choices, and variants.
+
+**Maps to:** `op.playbook(name)` or `op.playbookWithVariant(name, variant)`
+
+```bash
+vict playbook search-with-external-api
+vict playbook search-with-external-api --variant search-with-local-store
+```
+
+**Positional args:**
+- `name` (required) — playbook name
+
+**Flags:**
+
+| Flag | Purpose |
+|---|---|
+| `--variant <name>` | Apply a variant and return the merged graph |
+
+**Without `--variant`:** Returns the full `PlaybookEntry` as JSON — name, tags, when, reasoning, graph, choices, variants.
+
+**With `--variant`:** Returns the entry with the variant's changes applied to the graph. The response includes `variantApplied` field with the variant name.
+
+**Error case:** If the playbook or variant doesn't exist, prints `{ error: "..." }` and exits 1.
+
+---
+
+### build-plan
+
+Build a graph from a JSON plan. Validates the source playbook (if specified) and applies pieces and wires atomically.
+
+**Maps to:** `op.buildPlan(plan)`
+
+```bash
+vict build-plan --plan '<json>'
+echo '<json>' | vict build-plan
+```
+
+**Flags:**
+
+| Flag | Purpose |
+|---|---|
+| `--plan <json>` | JSON GraphPlan object |
+
+**Input from stdin:** If `--plan` is not provided and stdin is not a TTY, reads JSON from stdin.
+
+**GraphPlan structure:**
+```json
+{
+  "task": "Search with external API",
+  "sourcePlaybook": "search-with-external-api",
+  "pieces": [
+    { "id": "search-input", "type": "source", "does": "Search input", "kind": "tap", "field": "query", "output": "search-query" },
+    { "id": "run-search", "type": "function", "does": "Execute search", "handler": "searchCode", "input": "search-query", "output": "search-results" }
+  ],
+  "wires": [
+    { "from": "search-input", "to": "run-search", "carries": "search-query" }
+  ],
+  "choices": {},
+  "questions": [],
+  "assumptions": []
+}
+```
+
+**Output:** `BuildPlanResult` as JSON — per-piece and per-wire success/error status, `allApplied` boolean.
+
+**Error case:** If `sourcePlaybook` is not found, returns `{ pieces: [], wires: [], allApplied: false, errors: ["Source playbook not found"] }`.
+
+---
+
 ## Input Patterns
 
 ### Payload input
@@ -622,20 +723,20 @@ vict execute search-input --payload '{"query":""}'
 
 ## Planned Additions
 
-These commands are planned for future phases. They do NOT exist yet.
+These commands are planned for future phases.
 
-| Phase | Commands | Purpose |
-|---|---|---|
-| 13 | `playbooks`, `playbook <name>`, `build-plan` | Reusable workflow templates |
-| 14 | `diagnose <id>`, `heal --diagnosis <json>` | Automated debugging and repair |
-| 16 | `build --plan`, `debug --piece`, `iterate --plan` | Full agent orchestration |
+| Phase | Commands | Status | Purpose |
+|---|---|---|---|
+| 13 | `playbooks`, `playbook <name>`, `build-plan` | **DONE** — shipped in Phase 13 | Reusable workflow templates |
+| 14 | `diagnose <id>`, `heal --diagnosis <json>` | Planned | Automated debugging and repair |
+| 16 | `build --plan`, `debug --piece`, `iterate --plan` | Planned | Full agent orchestration |
 
 ---
 
 ## Summary
 
 ```
-16 commands. 1 command per operator method.
+19 commands. 1 command per operator method.
 No logic. No validation. No transformation.
 Argument parsing → operator call → print.
 

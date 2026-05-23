@@ -82,6 +82,41 @@ Content-Type: application/json
 
 **Gate timeout:** If a gate has a `timeout` property (in seconds), it will auto-resume with `{ __timedOut: true }` when the timer expires. The timeout branch fires as a normal delivery (not an error).
 
+### Playbook endpoints
+
+| Method | Path | Purpose | Notes |
+|---|---|---|---|
+| `GET` | `/playbooks` | Playbook catalog (lightweight entries) + composition hints | Returns `{ patterns: [...], composition: [...] }` |
+| `GET` | `/playbooks/:name` | Full playbook entry | Returns full entry with graph, choices, variants |
+
+### Playbook catalog response
+
+```json
+{
+  "patterns": [
+    { "name": "search-with-external-api", "tags": ["source", "function", "call", "sink", "error-handling"], "when": "The task needs an entry point..." },
+    { "name": "passthrough-pipeline", "tags": ["source", "function", "sink", "transform"], "when": "The task needs to accept input..." }
+  ],
+  "composition": [
+    { "combine": ["passthrough-pipeline", "error-to-local-store"], "when": "pipeline steps need error storage", "hint": "Add an error wire from the failing step to a function with write behavior..." }
+  ]
+}
+```
+
+### Playbook entry response
+
+```json
+{
+  "name": "search-with-external-api",
+  "tags": ["source", "function", "call", "sink", "error-handling"],
+  "when": "The task needs an entry point...",
+  "reasoning": "1. User input → need a source...",
+  "graph": { "pieces": [...], "wires": [...] },
+  "choices": ["${entry}: what triggers the search?", ...],
+  "variants": [{ "name": "search-with-local-store", "when": "...", "changes": [...] }]
+}
+```
+
 ### Event endpoints
 
 | Method | Path | Purpose |

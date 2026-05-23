@@ -430,6 +430,7 @@ return { done: true, data: result };
 ```
 lang-mything/
   grammar.yaml              ← types, connections, contracts, behaviors, guide
+  playbooks/                ← reusable workflow patterns (YAML, optional)
   package.json              ← @vict/engine + @vict/grammar
   tsconfig.json
 

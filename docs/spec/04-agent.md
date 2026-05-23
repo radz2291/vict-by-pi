@@ -56,9 +56,9 @@ agent/
     briefing.ts        ← merges grammar.yaml + live state into one response
     trace.ts            ← follows graph from a piece, includes contracts
     protocols.ts        ← interaction patterns: how to debug, build, review
-    operator.ts         ← typed HTTP client for every Vict endpoint
-    cli.ts              ← CLI shell over the operator (16 commands)
-    types.ts            ← Briefing, TraceResult, Operator types
+    operator.ts         ← typed HTTP client for every Vict endpoint + playbook methods
+    cli.ts              ← CLI shell over the operator (19 commands)
+    types.ts            ← Briefing, TraceResult, Operator, Playbook types
     index.ts
 ```
 
@@ -232,6 +232,10 @@ const result = await op.trace('nonexistent');
 | `check(yaml)` | `POST /check` | `OperatorCheckResult` |
 | `resumeGate(id, payload, condition?)` | `POST /resume/:id` | `OperatorResumeResult` |
 | `readEventLog()` | `GET /event-log` | `any[]` |
+| `playbooks()` | `GET /playbooks` | `PlaybookCatalog` | Catalog + composition hints |
+| `playbook(name)` | `GET /playbooks/:name` | `PlaybookEntry` | Full entry with graph, choices, variants |
+| `playbookWithVariant(name, variant)` | `GET /playbooks/:name` + merge | `PlaybookEntry & { variantApplied }` | Entry with variant applied |
+| `buildPlan(plan)` | `POST /edit` | `BuildPlanResult` | Build graph from plan |
 | `clearEventLog()` | `DELETE /event-log` | `void` |
 
 ### Convenience methods vs raw edit
@@ -299,6 +303,9 @@ npx tsx agent/src/cli.ts <command> [options]
 | `execute <id>` | `op.execute(id, payload)` | id | `--payload <json>` or stdin |
 | `check` | `op.check(yaml)` | none | `--yaml <string>` or stdin |
 | `resume-gate <id>` | `op.resumeGate(...)` | id | `--payload <json>`, `--condition` |
+| `playbooks` | `op.playbooks()` | none | `--format compact` for table view |
+| `playbook <name>` | `op.playbook(name)` | name | `--variant <name>` for merged variant |
+| `build-plan` | `op.buildPlan(plan)` | none | `--plan <json>` or stdin |
 | `event-log` | `op.readEventLog()` | none | — |
 | `clear-log` | `op.clearEventLog()` | none | — |
 

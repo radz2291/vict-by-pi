@@ -514,6 +514,8 @@ One path. All apps. No per-language boot factories.
 | `GET` | `/trace/{id}` | Follow graph from a piece. Include contracts. |
 | `GET` | `/event-log` | Recorded events with timestamps. |
 | `DELETE` | `/event-log` | Clear the event log. |
+| `GET` | `/playbooks` | Playbook catalog + composition hints. |
+| `GET` | `/playbooks/:name` | Full playbook entry with graph, choices, variants. |
 
 ### The CLI
 
@@ -534,6 +536,7 @@ Reads app.yaml. Boots everything. Serves HTTP. One command.
 - Provides interaction protocols (how to debug, how to build, what to check first)
 - Provides a typed HTTP client (Operator) for agents to interact with a running app
 - Provides a CLI (`vict`) for agents to interact with a running app from the shell
+- Provides playbook catalog and composition hints for reusable workflow patterns
 
 ### What it does NOT do
 - Does not derive knowledge (grammar.yaml IS the knowledge)
@@ -557,8 +560,8 @@ agent/
     trace.ts           ← follows graph from a piece, includes contracts
     protocols.ts       ← interaction patterns: how to debug, build, review
     operator.ts        ← typed HTTP client for every Vict endpoint
-    cli.ts             ← CLI shell over the operator (16 commands)
-    types.ts           ← Briefing, TraceResult, Operator types
+    cli.ts             ← CLI shell over the operator (19 commands)
+    types.ts           ← Briefing, TraceResult, Operator, Playbook types
     index.ts
 ```
 

@@ -385,6 +385,135 @@ await op.clearEventLog();
 
 ---
 
+## Playbook Methods
+
+### playbooks(): Promise\<PlaybookCatalog\>
+
+Returns the playbook catalog (lightweight entries) plus composition hints. Each entry has `name`, `tags`, and `when` — enough for the agent to decide which playbook fits the task without fetching full entries.
+
+**Maps to:** `GET /playbooks`
+
+**Returns:** `PlaybookCatalog` (array of `PlaybookCatalogEntry` objects). The HTTP response also includes a `composition` array of `{ combine, when, hint }` objects. The operator returns only the patterns array when errors occur, otherwise the full response.
+
+On HTTP error, returns an empty array (not an error object).
+
+```ts
+const catalog = await op.playbooks();
+// catalog = [
+//   { name: "search-with-external-api", tags: ["source", "function", "call", "sink", "error-handling"], when: "..." },
+//   { name: "passthrough-pipeline", tags: ["source", "function", "sink", "transform"], when: "..." },
+//   ...
+// ]
+```
+
+**Composition hints** are served alongside the catalog at `GET /playbooks` (in the `composition` field) and are displayed in the CLI's compact output.
+
+### playbook(name: string): Promise\<PlaybookEntry\>
+
+Returns the full playbook entry: name, tags, when, reasoning, graph, choices, and variants.
+
+**Maps to:** `GET /playbooks/:name`
+
+**Parameters:**
+- `name` (required) — playbook name as it appears in the catalog
+
+**Returns:** `PlaybookEntry`
+
+**Error case:** If the playbook is not found, throws an `Error` with the message from the server (e.g., `"Playbook not found: nonexistent"`).
+
+```ts
+const entry = await op.playbook('search-with-external-api');
+// entry = {
+//   name: "search-with-external-api",
+//   tags: ["source", "function", "call", "sink", "error-handling"],
+//   when: "The task needs an entry point...",
+//   reasoning: "1. User input → need a source...",
+//   graph: { pieces: [...], wires: [...] },
+//   choices: ["${entry}: what triggers the search?", ...],
+//   variants: [{ name: "search-with-local-store", when: "...", changes: [...] }]
+// }
+```
+
+### playbookWithVariant(name: string, variantName: string): Promise\<PlaybookEntry \& { variantApplied: string }\>
+
+Fetches a playbook and applies a named variant to produce a merged graph. The agent fills in `${variables}` and choices, then calls `buildPlan`.
+
+**Algorithm:**
+1. Fetch the playbook via `playbook(name)`
+2. Find the variant with `name === variantName`
+3. If not found, throw `Error` listing available variants
+4. Apply variant changes to the base graph:
+   - For each change with `remove.piece`: remove matching pieces
+   - For each change with `remove.wire`: remove matching wires
+   - For each change with `add.pieces`: append pieces
+   - For each change with `add.wires`: append wires
+5. Return the merged entry with `variantApplied` field
+
+**Parameters:**
+- `name` (required) — playbook name
+- `variantName` (required) — variant name within the playbook
+
+**Returns:** `PlaybookEntry & { variantApplied: string }`
+
+```ts
+const merged = await op.playbookWithVariant('search-with-external-api', 'search-with-local-store');
+// merged.graph.pieces — base pieces with variant removes applied and variant adds appended
+// merged.graph.wires — base wires with variant removes applied and variant adds appended
+// merged.variantApplied === 'search-with-local-store'
+```
+
+### buildPlan(plan: GraphPlan): Promise\<BuildPlanResult\>
+
+Builds a graph from a plan. Validates the source playbook (if provided), converts pieces and wires into an edit batch, and applies it atomically.
+
+**Algorithm:**
+1. If `plan.sourcePlaybook` is provided, validate it exists via `playbook()`. If not found, return `{ pieces: [], wires: [], allApplied: false, errors: ["Source playbook \"...\" not found. Plan not applied."] }`
+2. Convert `plan.pieces` and `plan.wires` into an `OperatorEditBatch`
+3. Call `edit(batch)` to apply the batch atomically
+4. Map the edit result to piece-level and wire-level success/error status
+
+**Parameters:**
+- `plan` (required) — `GraphPlan` object:
+  - `task`: string — description of what the plan accomplishes
+  - `sourcePlaybook`: string — name of the playbook this plan is based on
+  - `pieces`: `PieceDef[]` — pieces to add
+  - `wires`: `WireDef[]` — wires to add
+  - `choices`: `Record<string, string>` — filled-in ${variable} choices
+  - `questions`: `string[]` — questions the agent considered
+  - `assumptions`: `string[]` — assumptions the agent made
+
+**Returns:** `BuildPlanResult`
+
+```ts
+const result = await op.buildPlan({
+  task: 'Search with external API',
+  sourcePlaybook: 'search-with-external-api',
+  pieces: [
+    { id: 'search-input', type: 'source', does: 'User search', kind: 'tap', field: 'query', output: 'search-query' },
+    { id: 'run-search', type: 'function', does: 'Execute search', handler: 'searchCode', input: 'search-query', output: 'search-results' },
+  ],
+  wires: [
+    { from: 'search-input', to: 'run-search', carries: 'search-query' },
+  ],
+  choices: {},
+  questions: [],
+  assumptions: [],
+});
+
+// result = {
+//   pieces: [
+//     { id: 'search-input', success: true },
+//     { id: 'run-search', success: true },
+//   ],
+//   wires: [
+//     { from: 'search-input', to: 'run-search', success: true },
+//   ],
+//   allApplied: true,
+// }
+```
+
+---
+
 ## Type Definitions
 
 The types the agent sends and receives. Independent of engine internals — pure wire contract.
@@ -519,6 +648,96 @@ interface Briefing {
   stores: Record<string, any[]>;
   events: LoggedEvent[];
 }
+
+// ── Playbook Types ────────────────────────────────────────────
+
+/** Lightweight catalog entry — served by GET /playbooks */
+interface PlaybookCatalogEntry {
+  name: string;
+  tags: string[];
+  when: string;
+}
+
+/** Full playbook entry — served by GET /playbooks/:name */
+interface PlaybookEntry {
+  name: string;
+  tags: string[];
+  when: string;
+  reasoning: string;
+  graph: PlaybookGraph;
+  choices: string[];
+  variants: PlaybookVariant[];
+}
+
+/** Graph structure within a playbook */
+interface PlaybookGraph {
+  pieces: PlaybookPiece[];
+  wires: PlaybookWire[];
+}
+
+/** Piece definition within a playbook graph (uses ${variable} placeholders) */
+interface PlaybookPiece {
+  id: string;
+  type: string;
+  does: string;
+  input?: string;
+  output?: string;
+  handler?: string;
+  behavior?: { type: string; fields: Record<string, any> };
+  properties?: Record<string, any>;
+  /** Source-specific */
+  kind?: string;
+  field?: string;
+  /** Fan-specific */
+  over?: string;
+  as?: string;
+}
+
+/** Wire definition within a playbook graph */
+interface PlaybookWire {
+  from: string;
+  to: string;
+  carries?: string;
+  flow?: string;
+  error?: boolean;
+  condition?: string;
+}
+
+/** Named variant of a playbook — modifies the base graph */
+interface PlaybookVariant {
+  name: string;
+  when: string;
+  changes: PlaybookVariantChange[];
+}
+
+/** A single change within a variant — add or remove pieces/wires */
+interface PlaybookVariantChange {
+  remove?: { piece?: string; wire?: { from: string; to: string } };
+  add?: { pieces?: PlaybookPiece[]; wires?: PlaybookWire[] };
+}
+
+/** Catalog response from GET /playbooks */
+type PlaybookCatalog = PlaybookCatalogEntry[];
+
+/** A resolved plan ready for building — ${variables} filled in */
+interface GraphPlan {
+  task: string;
+  sourcePlaybook: string;
+  pieces: PieceDef[];
+  wires: WireDef[];
+  choices: Record<string, string>;
+  questions: string[];
+  assumptions: string[];
+}
+
+/** Result from buildPlan() */
+interface BuildPlanResult {
+  pieces: Array<{ id: string; success: boolean; error?: string }>;
+  wires: Array<{ from: string; to: string; success: boolean; error?: string }>;
+  allApplied: boolean;
+  warnings?: string[];
+  errors?: string[]; // Fatal errors that prevented application
+}
 ```
 
 ---
@@ -528,8 +747,9 @@ interface Briefing {
 ```
 The Operator is the agent's HTTP vocabulary.
 
-15 methods. 15 endpoints. Typed inputs. Structured outputs.
+19 methods. 15 endpoints. Typed inputs. Structured outputs.
 Errors as values. Edge ID resolution transparent. Behavior flattening automatic.
+Playbook catalog, variant merge, and graph building built in.
 
 The agent never formats a request body.
 The agent never parses a raw JSON response.
