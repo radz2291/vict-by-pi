@@ -22,6 +22,8 @@ export interface AppInstanceConfig {
   stateManagerMap?: Map<string, any>;
   // For multi-grammar: all sub-grammars
   grammarDefs?: Map<string, GrammarDefinition>;
+  // Playbook store loaded at boot
+  playbookStore?: import('./playbook-loader.js').PlaybookStore;
 }
 
 export function createAppInstance(config: AppInstanceConfig): AppInstance {
@@ -268,7 +270,7 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
 // ── Servable adapter ────────────────────────────────────────
 // Wraps an AppInstance as a Servable for HTTP serving
 
-export function toServable(app: AppInstance): Servable {
+export function toServable(app: AppInstance, playbookStore?: import('./playbook-loader.js').PlaybookStore): Servable {
   return {
     engine: app.engine,
     execute: (nodeId, payload) => app.execute(nodeId, payload),
@@ -279,6 +281,8 @@ export function toServable(app: AppInstance): Servable {
     getGraph: () => app.getGraph(),
     trace: (pieceId) => buildTrace(app, pieceId),
     resumeGate: (gateId, payload, condition?) => app.resumeGate(gateId, payload, condition),
+    playbooks: playbookStore ? () => playbookStore.catalog() : undefined,
+    playbook: playbookStore ? (name: string) => playbookStore.get(name) : undefined,
   };
 }
 

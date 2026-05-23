@@ -148,6 +148,25 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
     return app.trace(pieceId);
   }
 
+  // ── Playbook endpoints ────────────────────────────────────
+
+  // GET /playbooks — catalog (lightweight)
+  if (path === '/playbooks' && method === 'GET') {
+    if (!app.playbooks) throw new Error('playbooks not supported by this app');
+    return app.playbooks();
+  }
+
+  // GET /playbooks/:name — full entry
+  if (path.startsWith('/playbooks/') && method === 'GET') {
+    if (!app.playbook) throw new Error('playbook not supported by this app');
+    const name = decodeURIComponent(path.slice(11)); // "/playbooks/" = 11 chars
+    const entry = app.playbook(name);
+    if (!entry) {
+      throw new Error(`Playbook not found: ${name}`);
+    }
+    return entry;
+  }
+
   // ── Event endpoints ───────────────────────────────────────
 
   // GET /event-log

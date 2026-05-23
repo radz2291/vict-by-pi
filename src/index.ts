@@ -18,6 +18,10 @@ export { CombinedEditor } from './combined-editor.js';
 // Parser (from @vict/grammar)
 export { parseAppYaml } from '@vict/grammar';
 
+// Playbook loader
+export { loadPlaybooks } from './playbook-loader.js';
+export type { PlaybookStore } from './playbook-loader.js';
+
 // Types
 export type { GrammarEntry as MultiGrammarEntry } from './multi-boot.js';
 

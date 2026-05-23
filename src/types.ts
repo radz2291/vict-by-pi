@@ -252,6 +252,14 @@ export interface Servable {
 
   /** Resume a suspended gate */
   resumeGate?(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult>;
+
+  // ── Playbooks ────────────────────────────────────────────
+
+  /** Playbook catalog (name + tags + when for each entry) */
+  playbooks?(): PlaybookCatalogEntry[];
+
+  /** Full playbook entry by name */
+  playbook?(name: string): PlaybookEntry | null;
 }
 
 // ── HTTP Server Options ─────────────────────────────────────
@@ -270,4 +278,54 @@ export interface HttpInstance {
   url: string;
   /** Shut down the server */
   close(): void;
+}
+
+// ── Playbook Types (runtime layer) ─────────────────────────
+
+export interface PlaybookCatalogEntry {
+  name: string;
+  tags: string[];
+  when: string;
+}
+
+export interface PlaybookEntry {
+  name: string;
+  tags: string[];
+  when: string;
+  reasoning: string;
+  graph: PlaybookGraph;
+  choices: string[];
+  variants: PlaybookVariant[];
+}
+
+export interface PlaybookGraph {
+  pieces: PlaybookPiece[];
+  wires: PlaybookWire[];
+}
+
+export interface PlaybookPiece {
+  id: string;
+  type: string;
+  does: string;
+  [key: string]: any;
+}
+
+export interface PlaybookWire {
+  from: string;
+  to: string;
+  [key: string]: any;
+}
+
+export interface PlaybookVariant {
+  name: string;
+  when: string;
+  changes: PlaybookVariantChange[];
+}
+
+export interface PlaybookVariantChange {
+  remove?: { piece?: string; wire?: { from: string; to: string } };
+  add?: {
+    pieces?: PlaybookPiece[];
+    wires?: PlaybookWire[];
+  };
 }
