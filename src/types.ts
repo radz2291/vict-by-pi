@@ -380,6 +380,7 @@ export interface EditBatchResult {
   applied: boolean;
   changes: { added: string[]; removed: string[] };
   errors: ValidationError[];
+  warnings: ValidationError[];
   state: {
     storesPreserved: boolean;
     gatesPreserved: boolean;

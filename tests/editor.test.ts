@@ -580,4 +580,50 @@ describe('edge ID counter', () => {
     const lastEdge = engine.getOutgoing('a')[0];
     expect(lastEdge.id).toBe('__edge_100__');
   });
+
+  // ── Warnings ────────────────────────────────────────────────
+
+  it('warns when wire from write-behavior function goes to its target store', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'writer', type: 'function', properties: { behavior: 'write', store: 'data-store' } });
+    engine.addNode({ id: 'data-store', type: 'store', properties: {} });
+
+    const result = engine.edit({
+      add: [{ from: 'writer', to: 'data-store', properties: { carries: 'data' } }],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);  // Not blocked
+    expect(result.warnings.length).toBe(1);
+    expect(result.warnings[0].message).toContain('write behavior');
+    expect(result.warnings[0].message).toContain('duplicate');
+    expect(result.warnings[0].nodeId).toBe('writer');
+  });
+
+  it('does not warn when write-behavior function wires to a different store', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'writer2', type: 'function', properties: { behavior: 'write', store: 'store-a' } });
+    engine.addNode({ id: 'store-b', type: 'store', properties: {} });
+
+    const result = engine.edit({
+      add: [{ from: 'writer2', to: 'store-b', properties: { carries: 'data' } }],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(true);
+    expect(result.warnings.length).toBe(0);
+  });
+
+  it('returns empty warnings on validation failure', () => {
+    const engine = makeEngine();
+    engine.addNode({ id: 'a', type: 'source', properties: {} });
+
+    const result = engine.edit({
+      add: [{ from: 'a', to: 'nonexistent', properties: {} }],
+      remove: [],
+    });
+
+    expect(result.applied).toBe(false);
+    expect(result.warnings).toEqual([]);
+  });
 });

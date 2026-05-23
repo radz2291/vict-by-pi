@@ -431,12 +431,40 @@ export class GraphEngine {
         applied: false,
         changes: { added: [], removed: [] },
         errors: allErrors,
+        warnings: [],
         state: {
           storesPreserved: true,
           gatesPreserved: true,
           joinsPreserved: true,
         },
       };
+    }
+
+    // ── Post-validation checks: warnings (non-blocking) ──
+
+    const allWarnings: ValidationError[] = [];
+
+    for (const item of batch.add) {
+      if (!('type' in item && item.type)) {
+        const edgeDef = item as EdgeDefinition;
+        const fromNode = this.nodes.read(edgeDef.from);
+        const toNode = this.nodes.read(edgeDef.to);
+
+        if (fromNode && toNode) {
+          // Check: function with write behavior wired to the same store it writes to
+          if (fromNode.type === 'function' && toNode.type === 'store') {
+            const behavior = fromNode.properties?.behavior;
+            const storeTarget = fromNode.properties?.store;
+            if (behavior === 'write' && storeTarget === toNode.id) {
+              allWarnings.push({
+                message: `Function "${fromNode.id}" has write behavior targeting store "${toNode.id}". Adding this wire will cause duplicate entries — write behavior already stores data automatically.`,
+                nodeId: fromNode.id,
+                edgeId: edgeDef.id,
+              });
+            }
+          }
+        }
+      }
     }
 
     // ── Phase 2: Apply all mutations ──────────────────────
@@ -493,6 +521,7 @@ export class GraphEngine {
       applied: true,
       changes: { added, removed },
       errors: [],
+      warnings: allWarnings,
       state: {
         storesPreserved: true,
         gatesPreserved: true,
