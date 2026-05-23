@@ -223,3 +223,91 @@
               - from: ${step-2}
                 to: ${error-handler}
                 error: true
+
+- name: send-notification
+  tags: [function, call, sink, notification]
+  when: |
+    The task needs to send a notification — email, SMS, push,
+    webhook, or any message to a recipient. A trigger arrives,
+    the message is formatted, and delivered via an external channel.
+
+  reasoning: |
+    1. Trigger arrives → could be any piece that produces output (source, function, store read)
+    2. Format message → function to construct the notification content
+       - Simple template? → use template behavior
+       - Complex formatting? → use handler
+    3. Deliver → function with call behavior to send via external service
+       - Email → call to email API
+       - SMS → call to SMS API
+       - Push → call to push notification service
+       - Webhook → call to webhook URL
+    4. Delivery may fail → add error wire if needed
+
+    Decision points:
+    - What triggers the notification? → could be a source, or an existing piece in the graph
+    - What channel? → determines the call behavior URL
+    - Should the message be formatted first? → template behavior or handler
+    - Should delivery failures be handled? → add error wire + error pattern
+
+    Important: this pattern has no source piece. Notifications are typically triggered
+    by existing pieces in the graph. Use add-wire to connect the triggering piece to
+    ${format-message}.
+
+  graph:
+    pieces:
+      - id: ${format-message}
+        type: function
+        does: "${format the notification content}"
+      - id: ${deliver}
+        type: function
+        does: "Send notification via external service"
+      - id: ${output}
+        type: sink
+        does: "${confirmation or log}"
+    wires:
+      - from: ${format-message}
+        to: ${deliver}
+      - from: ${deliver}
+        to: ${output}
+
+  choices:
+    - "${format-message}: template behavior (simple string) or handler (complex logic)?"
+    - "${deliver}: what channel (email, SMS, push, webhook) and what API URL?"
+    - "${output}: what happens after delivery (confirmation, log, nothing)?"
+    - "What piece in the existing graph triggers this notification? (connect with add-wire)"
+
+  variants:
+    - name: notification-with-error-handling
+      when: "notification delivery may fail and errors should be tracked"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-delivery-error}
+                type: function
+                does: "Handle notification delivery failure"
+            wires:
+              - from: ${deliver}
+                to: ${on-delivery-error}
+                error: true
+
+    - name: notification-to-store
+      when: "notifications should be logged to a local store instead of sent externally"
+      changes:
+        - remove: { piece: "${deliver}" }
+        - add:
+            pieces:
+              - id: ${notification-store}
+                type: store
+                does: "Notification log"
+              - id: ${log-notification}
+                type: function
+                does: "Write notification to store"
+            wires:
+              - from: ${format-message}
+                to: ${log-notification}
+              - from: ${log-notification}
+                to: ${notification-store}
+        - remove:
+            wire: { from: "${format-message}", to: "${deliver}" }
+        - remove:
+            wire: { from: "${deliver}", to: "${output}" }

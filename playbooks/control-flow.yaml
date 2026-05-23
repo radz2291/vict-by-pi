@@ -85,6 +85,46 @@
               - from: ${on-timeout}
                 to: ${timeout-output}
 
+    - name: conditional-gate-skip
+      when: |
+        some items should bypass the gate (auto-approve) based on a
+        condition like a threshold, category, or amount. Items meeting
+        the condition skip the gate and go straight to approved output.
+      changes:
+        - add:
+            pieces:
+              - id: ${classify}
+                type: function
+                does: "${classify item: auto-approve or needs-review}"
+                handler: "${classifier handler name}"
+              - id: ${route}
+                type: function
+                does: "Route based on classification"
+                behavior:
+                  type: route
+                  fields:
+                    field: "${classification field}"
+                    branches: "${route mapping}"
+              - id: ${auto-approved}
+                type: function
+                does: "${what happens for auto-approved items}"
+        - remove:
+            wire: { from: "${entry}", to: "${prepare}" }
+        - add:
+            wires:
+              - from: ${entry}
+                to: ${classify}
+              - from: ${classify}
+                to: ${route}
+              - from: ${route}
+                to: ${prepare}
+                condition: "${needs-review branch}"
+              - from: ${route}
+                to: ${auto-approved}
+                condition: "${auto-approve branch}"
+              - from: ${auto-approved}
+                to: ${approved-output}
+
 - name: parallel-processing
   tags: [source, fan, function, join, sink]
   when: |
@@ -104,6 +144,12 @@
     - What name for each item? → fan's "as" property
     - Is one processing step enough? → chain functions if needed
     - Should errors in individual items be collected? → join handles this (errorCount in output)
+
+    Output formats:
+    - Fan wraps each item as { [as]: element, __fanIndex: number, __fanTotal: number }
+    - Join collects all results and emits: { results: [...], count: N, errors: [], successCount: N, errorCount: N }
+    - The downstream piece receives the join's merged output, not individual items
+    - If individual items fail, join still collects them — errorCount tracks failures
 
   graph:
     pieces:
