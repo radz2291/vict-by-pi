@@ -104,14 +104,18 @@ afterAll(() => {
 describe('Operator — playbook methods', () => {
 
   describe('playbooks()', () => {
-    it('returns the catalog as an array', async () => {
-      const catalog = await operator.playbooks();
+    it('returns patterns and composition', async () => {
+      const result = await operator.playbooks();
 
-      expect(Array.isArray(catalog)).toBe(true);
-      expect(catalog.length).toBe(8);
+      // New format: { patterns, composition }
+      expect(result.patterns).toBeDefined();
+      expect(Array.isArray(result.patterns)).toBe(true);
+      expect(result.patterns.length).toBe(8);
+      expect(result.composition).toBeDefined();
+      expect(result.composition.length).toBeGreaterThan(0);
 
-      // Each entry has name, tags, when
-      for (const entry of catalog) {
+      // Each pattern entry has name, tags, when
+      for (const entry of result.patterns) {
         expect(entry.name).toBeDefined();
         expect(Array.isArray(entry.tags)).toBe(true);
         expect(entry.when).toBeDefined();

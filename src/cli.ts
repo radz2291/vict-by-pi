@@ -404,26 +404,40 @@ async function cmdClearLog(_args: string[]): Promise<void> {
 }
 
 async function cmdPlaybooks(_args: string[]): Promise<void> {
-  const catalog = await op.playbooks();
+  const result = await op.playbooks();
+
+  // Handle new format { patterns, composition } or legacy array
+  const patterns = Array.isArray(result) ? result : (result as any).patterns ?? [];
+  const composition = Array.isArray(result) ? [] : (result as any).composition ?? [];
+
   if (format === 'compact') {
-    if (!Array.isArray(catalog) || catalog.length === 0) {
+    if (!patterns || patterns.length === 0) {
       console.log('No playbooks available.');
       return;
     }
-    const maxName = Math.max(...catalog.map((e: any) => e.name.length), 4);
+    const maxName = Math.max(...patterns.map((e: any) => e.name.length), 4);
     console.log(`${'NAME'.padEnd(maxName)}  TAGS                        WHEN`);
     console.log(`${'─'.repeat(maxName)}  ──────────────────────────── ────`);
-    for (const entry of catalog as any[]) {
+    for (const entry of patterns as any[]) {
       const name = entry.name.padEnd(maxName);
       const tags = (entry.tags ?? []).join(', ').padEnd(28);
       const when = (entry.when ?? '').split('\n').find((l: string) => l.trim()) ?? '';
       const whenShort = when.length > 60 ? when.slice(0, 57) + '...' : when;
       console.log(`${name}  ${tags} ${whenShort}`);
     }
-    console.log(`\n${catalog.length} playbooks. Use "vict playbook <name>" for details.`);
+    console.log(`\n${patterns.length} playbooks. Use "vict playbook <name>" for details.`);
+
+    if (composition && composition.length > 0) {
+      console.log('\nComposition hints:');
+      for (const hint of composition as any[]) {
+        console.log(`  ${hint.combine.join(' + ')}:`);
+        console.log(`    When: ${hint.when}`);
+        console.log(`    How: ${hint.hint}`);
+      }
+    }
     return;
   }
-  print(catalog);
+  print(result);
 }
 
 async function cmdPlaybook(args: string[]): Promise<void> {

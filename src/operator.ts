@@ -475,7 +475,7 @@ export class Operator {
         if (handler) nodeProps.handler = handler;
         if (behavior) {
           nodeProps.behavior = behavior.type;
-          for (const [key, value] of Object.entries(behavior.fields)) {
+          for (const [key, value] of Object.entries(behavior.fields ?? {})) {
             nodeProps[key] = value;
           }
         }

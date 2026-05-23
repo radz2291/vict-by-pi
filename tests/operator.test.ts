@@ -291,6 +291,28 @@ describe('Operator', () => {
 
       expect(result.applied).toBe(true);
     });
+
+    it('adds piece with behavior containing fields', async () => {
+      const result = await operator.addPiece({
+        id: 'route-test',
+        type: 'function',
+        does: 'Test route',
+        input: 'test-in',
+        output: 'test-out',
+        behavior: { type: 'route', fields: { field: 'status', branches: { ok: 'success', _: 'fail' } } },
+      });
+      expect(result.applied).toBe(true);
+    });
+
+    it('adds piece with behavior type only (no fields) without crashing', async () => {
+      const result = await operator.addPiece({
+        id: 'map-test',
+        type: 'function',
+        does: 'Test map',
+        behavior: { type: 'map' },
+      });
+      expect(result.applied).toBe(true);
+    });
   });
 
   // ── addWire() ─────────────────────────────────────────────
