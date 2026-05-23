@@ -3,7 +3,7 @@
 // ============================================================
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { loadPlaybooks } from '../src/playbook-loader.js';
+import { loadPlaybooks, COMPOSITION_GUIDE } from '../src/playbook-loader.js';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -218,5 +218,17 @@ describe('Playbook loader', () => {
     expect(entry.variants).toHaveLength(1);
     expect(entry.variants[0].name).toBe('variant-a');
     expect(entry.variants[0].changes).toHaveLength(2);
+  });
+
+  it('COMPOSITION_GUIDE has valid entries with playbook names', () => {
+    expect(COMPOSITION_GUIDE.length).toBeGreaterThan(0);
+    for (const hint of COMPOSITION_GUIDE) {
+      expect(Array.isArray(hint.combine)).toBe(true);
+      expect(hint.combine.length).toBeGreaterThanOrEqual(2);
+      expect(typeof hint.when).toBe('string');
+      expect(hint.when.length).toBeGreaterThan(0);
+      expect(typeof hint.hint).toBe('string');
+      expect(hint.hint.length).toBeGreaterThan(0);
+    }
   });
 });

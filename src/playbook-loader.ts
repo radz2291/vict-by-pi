@@ -121,3 +121,42 @@ function normalizeChange(change: any): PlaybookVariantChange {
   }
   return result;
 }
+
+// ── Composition Guide ────────────────────────────────────────
+//
+// Hints for how to combine playbooks. Returned alongside the
+// catalog so agents can compose multiple patterns.
+
+export interface CompositionHint {
+  combine: string[];
+  when: string;
+  hint: string;
+}
+
+export const COMPOSITION_GUIDE: CompositionHint[] = [
+  {
+    combine: ['passthrough-pipeline', 'error-to-local-store'],
+    when: 'pipeline steps need error storage',
+    hint: 'Add an error wire from the failing step to a function with write behavior targeting a local store.',
+  },
+  {
+    combine: ['passthrough-pipeline', 'error-to-external-service'],
+    when: 'pipeline steps need external error reporting',
+    hint: 'Add an error wire from the failing step to a function with call behavior targeting an external API.',
+  },
+  {
+    combine: ['passthrough-pipeline', 'error-to-local-store', 'error-to-external-service'],
+    when: 'different steps need different error strategies',
+    hint: 'Use the pipeline-with-per-step-errors variant, then attach error-to-local-store to validation errors and error-to-external-service to transform errors.',
+  },
+  {
+    combine: ['search-with-external-api', 'send-notification'],
+    when: 'search results should trigger a notification',
+    hint: 'Connect the search output to the notification format-message piece.',
+  },
+  {
+    combine: ['human-approval', 'send-notification'],
+    when: 'approval results should trigger notifications',
+    hint: 'Connect on-approved or on-rejected to the notification format-message piece.',
+  },
+];

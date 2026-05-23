@@ -69,11 +69,14 @@ describe('HTTP — playbook endpoints', () => {
 
     const result = await get(`${server.url}/playbooks`);
 
-    expect(Array.isArray(result)).toBe(true);
-    expect(result.length).toBe(7);
+    expect(result.patterns).toBeDefined();
+    expect(Array.isArray(result.patterns)).toBe(true);
+    expect(result.patterns.length).toBe(8);
+    expect(result.composition).toBeDefined();
+    expect(result.composition.length).toBeGreaterThan(0);
 
     // Each catalog entry has name, tags, when
-    for (const item of result) {
+    for (const item of result.patterns) {
       expect(item.name).toBeDefined();
       expect(Array.isArray(item.tags)).toBe(true);
       expect(item.when).toBeDefined();
@@ -142,6 +145,7 @@ describe('HTTP — playbook endpoints', () => {
 
     const result = await get(`${server.url}/playbooks`);
 
-    expect(result).toEqual([]);
+    expect(result.patterns).toEqual([]);
+    expect(result.composition.length).toBeGreaterThan(0);
   });
 });

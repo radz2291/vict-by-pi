@@ -7,6 +7,7 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Servable, HttpOptions, HttpInstance } from './types.js';
+import { COMPOSITION_GUIDE } from './playbook-loader.js';
 
 // ── Global safety net ──────────────────────────────────────
 // Prevent unhandled rejections from async processing inside the
@@ -150,10 +151,11 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
 
   // ── Playbook endpoints ────────────────────────────────────
 
-  // GET /playbooks — catalog (lightweight)
+  // GET /playbooks — catalog (lightweight) + composition guide
   if (path === '/playbooks' && method === 'GET') {
     if (!app.playbooks) throw new Error('playbooks not supported by this app');
-    return app.playbooks();
+    const patterns = app.playbooks();
+    return { patterns, composition: COMPOSITION_GUIDE };
   }
 
   // GET /playbooks/:name — full entry
