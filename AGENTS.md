@@ -9,7 +9,7 @@
 
 Vict is a graph-execution framework where apps are declared in YAML and run by a dumb engine. You don't write control flow. You declare pieces, wires, and handlers — the engine walks the graph. The framework targets developers building interactive apps (messengers, tools, agents) who want to define app structure as data and plug in behavior as code.
 
-The framework is organized as a monorepo of independent packages. Architecture decisions are documented in `PRINCIPLES.md` — read that before making any structural changes.
+The framework is organized as a monorepo of independent packages. Architecture decisions are documented in `docs/spec/02-principles.md` — read that before making any structural changes.
 
 ---
 
@@ -28,7 +28,7 @@ The framework is organized as a monorepo of independent packages. Architecture d
 **Each package has its own independent git repo.** The root directory also has a git repo for docs, specs, and top-level files.
 
 ```
-Vict/                    ← git repo: docs, specs, AGENTS.md, PRINCIPLES.md
+Vict/                    ← git repo: docs, specs, AGENTS.md
 ├── engine/              ← git repo: @vict/engine source + tests
 ├── grammar/             ← git repo: @vict/grammar source + tests
 ├── lang-app/            ← git repo: @vict/lang-app source + tests
@@ -44,8 +44,8 @@ Vict/                    ← git repo: docs, specs, AGENTS.md, PRINCIPLES.md
 | What | Where to commit |
 |---|---|
 | Package source code, tests, package.json | `cd <package> && git add && git commit` |
-| Spec docs (v4-B, v4-A, etc.) | `cd Vict && git add docs/ && git commit` |
-| AGENTS.md, PRINCIPLES.md | `cd Vict && git commit` |
+| Spec docs | `cd Vict && git add docs/ && git commit` |
+| AGENTS.md | `cd Vict && git commit` |
 
 ---
 
@@ -59,7 +59,7 @@ Layer 2 — Language   Type systems, processors, behaviors, state, validators
 Layer 1 — Engine      Dumb graph: nodes, edges, delivery loop, contracts, plugs
 ```
 
-The root principle: **the engine delivers, the grammar decides, the app declares.** Full principles in `PRINCIPLES.md`.
+The root principle: **the engine delivers, the grammar decides, the app declares.** Full principles in `docs/spec/02-principles.md`.
 
 ### Directory Map
 
@@ -132,8 +132,7 @@ Vict/
 │       ├── trace.ts      ← Graph trace from any piece
 │       └── protocols.ts  ← Interaction patterns (build, debug, iterate, onboard)
 │
-├── docs/                ← Design docs (concept → spec → plan per feature)
-└── PRINCIPLES.md        ← Framework principles — READ THIS
+└── docs/                ← Design docs (spec/, plan/, work/)
 ```
 
 ### Dependency Graph
@@ -155,7 +154,7 @@ Dependencies flow downward. Engine is the leaf. No upward imports. No sideways i
 | Purpose | File |
 |---|---|
 | The shared vocabulary | `engine/src/types.ts` |
-| Framework principles | `PRINCIPLES.md` |
+| Framework principles | `docs/spec/02-principles.md` |
 | How boot works | `runtime/src/boot.ts` |
 | How multi-grammar boot works | `runtime/src/multi-boot.ts` |
 | How a language module is structured | `lang-app/src/grammar.ts` |
@@ -252,7 +251,7 @@ Key files: `runtime/src/boot.ts` (single), `runtime/src/multi-boot.ts` (multi).
 
 ### DO / DO NOT
 
-- DO read `PRINCIPLES.md` before making structural decisions
+- DO read `docs/spec/02-principles.md` before making structural decisions
 - DO run tests in the package you're modifying before and after changes
 - DO follow the concept → spec → plan pipeline for new features (see docs/)
 - DO NOT add dependencies to the engine package
