@@ -129,12 +129,30 @@ describe('Playbook YAML validation', () => {
   // ── Variants ───────────────────────────────────────────────
 
   describe('variants', () => {
-    it('search-with-external-api has search-with-local-store variant', () => {
+    it('search-with-external-api has search-with-local-store variant with write behavior', () => {
       const entry = store.get('search-with-external-api')!;
       expect(entry.variants.length).toBeGreaterThan(0);
       expect(entry.variants[0].name).toBe('search-with-local-store');
       expect(entry.variants[0].when).toBeDefined();
       expect(entry.variants[0].changes.length).toBeGreaterThan(0);
+
+      // log-error has write behavior targeting error-store — no separate wire
+      const addedPieces = entry.variants[0].changes
+        .filter(c => c.add?.pieces)
+        .flatMap(c => c.add!.pieces!);
+      const logError = addedPieces.find(p => p.id === '${log-error}');
+      expect(logError).toBeDefined();
+      expect(logError!.behavior).toBeDefined();
+      expect(logError!.behavior!.type).toBe('write');
+
+      // No wire from log-error to error-store
+      const addedWires = entry.variants[0].changes
+        .filter(c => c.add?.wires)
+        .flatMap(c => c.add!.wires!);
+      const hasStoreWire = addedWires.some(
+        w => w.from === '${log-error}' && w.to === '${error-store}'
+      );
+      expect(hasStoreWire).toBe(false);
     });
 
     it('human-approval has approval-with-timeout and conditional-gate-skip variants', () => {
