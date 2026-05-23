@@ -232,4 +232,87 @@ effects: []
     expect(errorToFallback!.error).toBe(true);
     expect(errorToFallback!.carries).toBe('error-data');
   });
+
+  it('quotes strings with colons in does fields', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: classify
+    type: function
+    does: 'Classify: auto-approve under $500'
+    handler: classify
+  - id: output
+    type: sink
+    does: Show result
+
+flows:
+  - name: main
+    does: 'Classify: route items'
+    connections:
+      - from: classify
+        to: output
+        carries: 'classified: results'
+
+effects: []
+`;
+
+    const entry = createTestEntry({
+      grammarYaml: GRAMMAR_YAML,
+      blueprintYaml,
+      handlers: { classify: async (p: any) => p },
+    });
+
+    const app = await boot(entry);
+    const graphYaml = app.getGraph();
+
+    // Parse back — must not throw
+    const parsed = yaml.load(graphYaml) as any;
+
+    // Verify the does field with colon round-trips correctly
+    const classifyPiece = (parsed.pieces as any[]).find((p: any) => p.id === 'classify');
+    expect(classifyPiece.does).toBe('Classify: auto-approve under $500');
+
+    // Flow does with colon
+    expect(parsed.flows[0].does).toBe('Classify: route items');
+
+    // Wire carries with colon
+    expect(parsed.flows[0].connections[0].carries).toBe('classified: results');
+  });
+
+  it('does not quote simple strings unnecessarily', async () => {
+    const blueprintYaml = `
+pieces:
+  - id: simple-fn
+    type: function
+    does: Simple process
+    handler: echo
+  - id: show
+    type: sink
+    does: Show result
+
+flows:
+  - name: main
+    does: Main flow
+    connections:
+      - from: simple-fn
+        to: show
+        carries: data
+
+effects: []
+`;
+
+    const entry = createTestEntry({
+      grammarYaml: GRAMMAR_YAML,
+      blueprintYaml,
+      handlers: { echo: async (p: any) => p },
+    });
+
+    const app = await boot(entry);
+    const graphYaml = app.getGraph();
+
+    // Simple strings should NOT be quoted
+    expect(graphYaml).toContain('does: Simple process');
+    expect(graphYaml).not.toContain("does: 'Simple process'");
+    expect(graphYaml).toContain('does: Main flow');
+    expect(graphYaml).toContain('carries: data');
+  });
 });

@@ -288,6 +288,24 @@ export function toServable(app: AppInstance, playbookStore?: import('./playbook-
 
 // ── Helpers ─────────────────────────────────────────────────
 
+// ── YAML String Quoting ────────────────────────────────────
+// Quotes strings that contain YAML-special characters (colons,
+// hashes, etc.) to prevent parse errors on restart.
+
+function yamlQuote(str: string): string {
+  if (
+    /:|"|'|\n|#|\{|\}|\[|\]|>|&|\*|\?|\||\s$/.test(str) ||
+    str === '' ||
+    str === 'true' ||
+    str === 'false' ||
+    str === 'null' ||
+    !isNaN(Number(str))
+  ) {
+    return `'${str.replace(/'/g, "''")}'`;
+  }
+  return str;
+}
+
 function buildGraphYaml(
   engine: GraphEngine,
   pieces?: Map<string, any>,
@@ -306,7 +324,7 @@ function buildGraphYaml(
     delete props.does;
     const hasProps = Object.keys(props).length > 0;
 
-    let y = `  - id: ${n.id}\n    type: ${n.type}\n    does: ${does}`;
+    let y = `  - id: ${n.id}\n    type: ${n.type}\n    does: ${yamlQuote(does)}`;
     if (hasProps) {
       y += `\n    properties:\n${yamlProperties(props, 6)}`;
     }
@@ -331,15 +349,15 @@ function buildGraphYaml(
       parts.push(`from: ${e.from}`);
       parts.push(`to: ${e.to}`);
       const carries = e.properties?.carries;
-      if (carries) parts.push(`carries: ${carries}`);
+      if (carries) parts.push(`carries: ${yamlQuote(carries)}`);
       const on = e.properties?.on;
-      if (on) parts.push(`on: ${on}`);
+      if (on) parts.push(`on: ${yamlQuote(on)}`);
       const isError = e.properties?.error === true || e.properties?.error === 'true';
       if (isError) parts.push('error: true');
       return `      - { ${parts.join(', ')} }`;
     }).join('\n');
 
-    return `  - name: ${scope}\n    does: ${flowDoes}\n    connections:\n${connLines}`;
+    return `  - name: ${scope}\n    does: ${yamlQuote(flowDoes)}\n    connections:\n${connLines}`;
   }).join('\n');
 
   const piecesSection = `pieces:\n${pieceLines}`;
@@ -354,11 +372,11 @@ function yamlProperties(obj: Record<string, any>, indent: number): string {
   const prefix = ' '.repeat(indent);
   return Object.entries(obj)
     .map(([key, value]) => {
-      if (typeof value === 'string') return `${prefix}${key}: ${value}`;
+      if (typeof value === 'string') return `${prefix}${key}: ${yamlQuote(value)}`;
       if (typeof value === 'number' || typeof value === 'boolean') return `${prefix}${key}: ${value}`;
       if (Array.isArray(value)) {
         if (value.length === 0) return `${prefix}${key}: []`;
-        const items = value.map(v => typeof v === 'string' ? ` ${v}` : `\n${' '.repeat(indent + 2)}${JSON.stringify(v)}`);
+        const items = value.map(v => typeof v === 'string' ? ` ${yamlQuote(v)}` : `\n${' '.repeat(indent + 2)}${JSON.stringify(v)}`);
         return `${prefix}${key}:${value.every(v => typeof v === 'string') ? items.join(',') : items.join('')}`;
       }
       if (typeof value === 'object' && value !== null) {
