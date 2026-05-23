@@ -23,9 +23,9 @@ describe('Playbook YAML validation', () => {
 
   // ── File loading ───────────────────────────────────────────
 
-  it('loads all 7 playbook patterns', () => {
+  it('loads all 8 playbook patterns', () => {
     const names = store.names();
-    expect(names.length).toBe(7);
+    expect(names.length).toBe(8);
   });
 
   it('finds all expected patterns', () => {
@@ -33,6 +33,7 @@ describe('Playbook YAML validation', () => {
     expect(names).toContain('search-with-external-api');
     expect(names).toContain('store-then-read');
     expect(names).toContain('passthrough-pipeline');
+    expect(names).toContain('send-notification');
     expect(names).toContain('human-approval');
     expect(names).toContain('parallel-processing');
     expect(names).toContain('error-to-external-service');
@@ -113,7 +114,7 @@ describe('Playbook YAML validation', () => {
 
   it('catalog returns lightweight entries', () => {
     const catalog = store.catalog();
-    expect(catalog.length).toBe(7);
+    expect(catalog.length).toBe(8);
 
     for (const entry of catalog) {
       expect(entry.name).toBeDefined();
@@ -136,10 +137,20 @@ describe('Playbook YAML validation', () => {
       expect(entry.variants[0].changes.length).toBeGreaterThan(0);
     });
 
-    it('human-approval has approval-with-timeout variant', () => {
+    it('human-approval has approval-with-timeout and conditional-gate-skip variants', () => {
       const entry = store.get('human-approval')!;
-      expect(entry.variants.length).toBeGreaterThan(0);
-      expect(entry.variants[0].name).toBe('approval-with-timeout');
+      expect(entry.variants.length).toBe(2);
+      const variantNames = entry.variants.map(v => v.name);
+      expect(variantNames).toContain('approval-with-timeout');
+      expect(variantNames).toContain('conditional-gate-skip');
+    });
+
+    it('send-notification has notification-with-error-handling and notification-to-store variants', () => {
+      const entry = store.get('send-notification')!;
+      expect(entry.variants.length).toBe(2);
+      const variantNames = entry.variants.map(v => v.name);
+      expect(variantNames).toContain('notification-with-error-handling');
+      expect(variantNames).toContain('notification-to-store');
     });
 
     it('parallel-processing has parallel-with-error-capture variant', () => {

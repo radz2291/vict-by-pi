@@ -412,11 +412,15 @@ async function cmdPlaybook(args: string[]): Promise<void> {
   const parsed = parseArgs(args);
   const [name] = parsed._positional;
   if (!name) {
-    console.error(JSON.stringify({ error: 'Usage: vict playbook <name>' }));
+    console.error(JSON.stringify({ error: 'Usage: vict playbook <name> [--variant <name>]' }));
     process.exit(1);
   }
   try {
-    print(await op.playbook(name));
+    if (parsed.variant) {
+      print(await op.playbookWithVariant(name, parsed.variant as string));
+    } else {
+      print(await op.playbook(name));
+    }
   } catch (err: any) {
     console.error(JSON.stringify({ error: err.message ?? String(err) }));
     process.exit(1);
@@ -471,7 +475,7 @@ Commands:
   event-log                      Read the event log
   clear-log                      Clear the event log
   playbooks                      Browse the playbook catalog
-  playbook <name>                Read a full playbook entry
+  playbook <name> [--variant <name>]  Read a full playbook entry (merged with variant if given)
   build-plan --plan <json>       Build a graph from a plan
 
 Global options:
@@ -513,6 +517,7 @@ Examples:
   vict brief --format compact
   vict playbooks
   vict playbook search-with-external-api
+  vict playbook search-with-external-api --variant search-with-local-store
   vict build-plan --plan '{"task":"...","sourcePlaybook":"...","pieces":[],"wires":[],"choices":{},"questions":[],"assumptions":[]}'
   vict pieces
   vict stores

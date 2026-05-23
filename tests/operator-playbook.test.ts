@@ -108,7 +108,7 @@ describe('Operator — playbook methods', () => {
       const catalog = await operator.playbooks();
 
       expect(Array.isArray(catalog)).toBe(true);
-      expect(catalog.length).toBe(7);
+      expect(catalog.length).toBe(8);
 
       // Each entry has name, tags, when
       for (const entry of catalog) {
@@ -253,5 +253,90 @@ describe('Operator — buildPlan()', () => {
     expect(result.allApplied).toBe(true);
     expect(result.pieces).toHaveLength(4);
     expect(result.wires).toHaveLength(3);
+  });
+
+  it('includes warnings when sourcePlaybook does not exist', async () => {
+    const result = await operator.buildPlan({
+      task: 'Test warning',
+      sourcePlaybook: 'nonexistent',
+      pieces: [
+        { id: 'warn-src', type: 'source', does: 'Source' },
+        { id: 'warn-fn', type: 'function', does: 'Function' },
+      ],
+      wires: [
+        { from: 'warn-src', to: 'warn-fn', carries: 'data' },
+      ],
+      choices: {},
+      questions: [],
+      assumptions: [],
+    });
+
+    expect(result.allApplied).toBe(true);
+    expect(result.warnings).toBeDefined();
+    expect(result.warnings!.length).toBe(1);
+    expect(result.warnings![0]).toContain('nonexistent');
+    expect(result.warnings![0]).toContain('not found');
+  });
+});
+
+describe('Operator — playbookWithVariant()', () => {
+  it('merges base graph with variant changes', async () => {
+    const result = await operator.playbookWithVariant('search-with-external-api', 'search-with-local-store');
+    expect(result.variantApplied).toBe('search-with-local-store');
+
+    // Base has: entry, lookup, output, on-error
+    // Variant removes: on-error
+    // Variant adds: error-store, log-error + 2 wires
+    const pieceIds = result.graph.pieces.map(p => p.id);
+    expect(pieceIds).not.toContain('${on-error}');
+    expect(pieceIds).toContain('${error-store}');
+    expect(pieceIds).toContain('${log-error}');
+  });
+
+  it('throws for non-existent variant', async () => {
+    await expect(operator.playbookWithVariant('search-with-external-api', 'nonexistent'))
+      .rejects.toThrow('Variant "nonexistent" not found');
+  });
+
+  it('throws for non-existent playbook', async () => {
+    await expect(operator.playbookWithVariant('nonexistent', 'any-variant'))
+      .rejects.toThrow();
+  });
+
+  it('human-approval conditional-gate-skip adds classify + route + auto-approved', async () => {
+    const result = await operator.playbookWithVariant('human-approval', 'conditional-gate-skip');
+    expect(result.variantApplied).toBe('conditional-gate-skip');
+
+    const pieceIds = result.graph.pieces.map(p => p.id);
+    expect(pieceIds).toContain('${classify}');
+    expect(pieceIds).toContain('${route}');
+    expect(pieceIds).toContain('${auto-approved}');
+    // Original pieces still present
+    expect(pieceIds).toContain('${entry}');
+    expect(pieceIds).toContain('${wait-for-review}');
+    expect(pieceIds).toContain('${approved-output}');
+  });
+
+  it('send-notification notification-to-store replaces deliver with store', async () => {
+    const result = await operator.playbookWithVariant('send-notification', 'notification-to-store');
+    expect(result.variantApplied).toBe('notification-to-store');
+
+    const pieceIds = result.graph.pieces.map(p => p.id);
+    expect(pieceIds).not.toContain('${deliver}');
+    expect(pieceIds).toContain('${notification-store}');
+    expect(pieceIds).toContain('${log-notification}');
+  });
+});
+
+describe('Operator — playbook error handling', () => {
+  it('playbook() throws clean error for non-existent playbook (not double-encoded)', async () => {
+    try {
+      await operator.playbook('nonexistent-pattern');
+      expect.fail('Should have thrown');
+    } catch (err: any) {
+      // The message should NOT be JSON (double-encoded)
+      expect(() => JSON.parse(err.message)).toThrow();
+      expect(err.message).toContain('Playbook not found');
+    }
   });
 });

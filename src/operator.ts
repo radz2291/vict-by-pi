@@ -286,12 +286,77 @@ export class Operator {
   async playbook(name: string): Promise<PlaybookEntry> {
     const result = await this.get<PlaybookEntry>(`/playbooks/${encodeURIComponent(name)}`);
     if ((result as any)._operatorError) {
-      throw new Error((result as any).message ?? `Playbook not found: ${name}`);
+      // The HTTP body is JSON like {"error":"Playbook not found: ..."}
+      // Extract the clean message to avoid double-encoding
+      const raw = (result as any).message ?? `Playbook not found: ${name}`;
+      let cleanMessage = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        cleanMessage = parsed.error ?? raw;
+      } catch {
+        // Not JSON — use as-is
+      }
+      throw new Error(cleanMessage);
     }
     return result;
   }
 
+  /**
+   * Fetches a playbook and applies a variant to produce a merged graph.
+   * The agent fills in ${variables} and choices, then calls buildPlan.
+   */
+  async playbookWithVariant(name: string, variantName: string): Promise<PlaybookEntry & { variantApplied: string }> {
+    const entry = await this.playbook(name);
+
+    const variant = entry.variants.find(v => v.name === variantName);
+    if (!variant) {
+      throw new Error(`Variant "${variantName}" not found in playbook "${name}". Available: ${entry.variants.map(v => v.name).join(', ')}`);
+    }
+
+    // Apply variant changes to produce merged graph
+    const mergedPieces = [...entry.graph.pieces];
+    const mergedWires = [...entry.graph.wires];
+
+    for (const change of variant.changes) {
+      // Apply removes
+      if (change.remove) {
+        if (change.remove.piece) {
+          const idx = mergedPieces.findIndex(p => p.id === change.remove!.piece);
+          if (idx !== -1) mergedPieces.splice(idx, 1);
+        }
+        if (change.remove.wire) {
+          const idx = mergedWires.findIndex(w =>
+            w.from === change.remove!.wire!.from && w.to === change.remove!.wire!.to
+          );
+          if (idx !== -1) mergedWires.splice(idx, 1);
+        }
+      }
+      // Apply adds
+      if (change.add) {
+        if (change.add.pieces) mergedPieces.push(...change.add.pieces);
+        if (change.add.wires) mergedWires.push(...change.add.wires);
+      }
+    }
+
+    return {
+      ...entry,
+      graph: { pieces: mergedPieces, wires: mergedWires },
+      variantApplied: variantName,
+    };
+  }
+
   async buildPlan(plan: GraphPlan): Promise<BuildPlanResult> {
+    const warnings: string[] = [];
+
+    // Validate sourcePlaybook if provided
+    if (plan.sourcePlaybook) {
+      try {
+        await this.playbook(plan.sourcePlaybook);
+      } catch {
+        warnings.push(`Source playbook "${plan.sourcePlaybook}" not found. Plan applied without playbook graph.`);
+      }
+    }
+
     // Convert GraphPlan to an OperatorEditBatch
     const batch: OperatorEditBatch = {
       addPieces: plan.pieces,
@@ -325,11 +390,15 @@ export class Operator {
       };
     });
 
-    return {
+    const result: BuildPlanResult = {
       pieces: pieceResults,
       wires: wireResults,
       allApplied: editResult.applied,
     };
+    if (warnings.length > 0) {
+      result.warnings = warnings;
+    }
+    return result;
   }
 
   // ── HTTP primitives ─────────────────────────────────────

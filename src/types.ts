@@ -268,4 +268,5 @@ export interface BuildPlanResult {
   pieces: Array<{ id: string; success: boolean; error?: string }>;
   wires: Array<{ from: string; to: string; success: boolean; error?: string }>;
   allApplied: boolean;
+  warnings?: string[];
 }
