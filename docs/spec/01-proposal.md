@@ -153,6 +153,7 @@ engine/
     editor.ts        Editor — live editing with incremental validation
     loader.ts        Loader — reads blueprint, builds graph
     engine.ts        GraphEngine — the public facade
+    shape-checker.ts Contract shape validation (field-level compatibility)
     types.ts         All type definitions
     index.ts         Public API
 ```
@@ -454,7 +455,9 @@ lang-app/
       join.ts               ← uses collected delivery
       gate.ts               ← uses suspended delivery
     behaviors.ts            ← 7 built-in behavior implementations
+    handler-registry.ts     ← Named handler lookup
     effects.ts              ← pre/wrap/post effect runner
+    params.ts               ← Expression resolution
     state.ts                ← data stores
     types.ts
     index.ts
@@ -522,13 +525,15 @@ Reads app.yaml. Boots everything. Serves HTTP. One command.
 
 ---
 
-## Package 5: @vict/agent — Briefing
+## Package 5: @vict/agent — Briefing + Operator + CLI
 
 ### What it does
 - Merges grammar.yaml from all active languages into one response
 - Serves live state from the running engine
 - Traces the graph from any piece, including contracts
 - Provides interaction protocols (how to debug, how to build, what to check first)
+- Provides a typed HTTP client (Operator) for agents to interact with a running app
+- Provides a CLI (`vict`) for agents to interact with a running app from the shell
 
 ### What it does NOT do
 - Does not derive knowledge (grammar.yaml IS the knowledge)
@@ -551,11 +556,13 @@ agent/
     briefing.ts        ← merges grammar + live state into one response
     trace.ts           ← follows graph from a piece, includes contracts
     protocols.ts       ← interaction patterns: how to debug, build, review
-    types.ts
+    operator.ts        ← typed HTTP client for every Vict endpoint
+    cli.ts             ← CLI shell over the operator (16 commands)
+    types.ts           ← Briefing, TraceResult, Operator types
     index.ts
 ```
 
-Agent is the thinnest package. It reads grammar files and live state, merges them, and serves the result. No derivation. No metadata. No registers.
+Agent has two faces: a library (briefing, trace, protocols) used by the runtime at boot time, and a client (operator, CLI) used by agents to interact with a running app over HTTP.
 
 ---
 

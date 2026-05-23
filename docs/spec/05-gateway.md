@@ -318,10 +318,12 @@ flows:
 ## The CLI
 
 ```
-npx vict ./my-app --port 4321
+npx tsx runtime/src/cli.ts ./my-app --port=4321
 ```
 
 Reads `blueprint.yaml` and `grammar.yaml`. Discovers handlers from `./my-app/handlers/`. Boots everything. Serves HTTP. One command.
+
+This is the **runtime CLI** — it boots the server. The **agent CLI** (`npx tsx agent/src/cli.ts`) is a separate tool for interacting with a running server. See `08-cli.md`.
 
 ### Handler Discovery
 

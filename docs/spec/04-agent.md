@@ -1,4 +1,4 @@
-# @vict/agent — Briefing
+# @vict/agent — Briefing + Operator + CLI
 
 ## Why This Exists
 
@@ -14,13 +14,15 @@ An AI agent arrives to work on a Vict app. It needs to know:
 **With briefing:** one query. Complete picture. Always fresh.
 
 ```
-GET /grammar    → types, connections, contracts, behaviors, guide (from grammar.yaml)
-GET /state      → pieces, stores, events (from live engine)
-GET /trace/:id  → full path from any piece, with contracts
+brief()           → types, contracts, behaviors, connections, guide, pieces, stores, events
+trace(id)         → full path from any piece, with contracts
+protocols         → how to debug, build, review
 
 Before:  12 reads, 30K tokens, guessing, probably stale
 After:   1-3 reads, ~4K tokens, certain, always fresh
 ```
+
+The agent never reads source code. It uses the Operator (a typed HTTP client) or the CLI (`vict` commands) to interact with a running app.
 
 ---
 
@@ -54,7 +56,9 @@ agent/
     briefing.ts        ← merges grammar.yaml + live state into one response
     trace.ts            ← follows graph from a piece, includes contracts
     protocols.ts        ← interaction patterns: how to debug, build, review
-    types.ts
+    operator.ts         ← typed HTTP client for every Vict endpoint
+    cli.ts              ← CLI shell over the operator (16 commands)
+    types.ts            ← Briefing, TraceResult, Operator types
     index.ts
 ```
 
@@ -69,7 +73,7 @@ agent/
 }
 ```
 
-Never depends on runtime or language modules directly. Reads grammar.yaml from any language module's directory. Queries live state through the engine.
+Never depends on runtime or language modules directly. Reads grammar.yaml from any language module's directory. Queries live state through the running engine (briefing, trace) or through HTTP (operator, CLI).
 
 ---
 
@@ -82,14 +86,15 @@ Never depends on runtime or language modules directly. Reads grammar.yaml from a
 
 export function brief(
   grammars: ParsedGrammar[],     // from each language module's grammar.yaml
-  liveState?: LiveState          // from the running engine (optional)
+  liveState?: LiveState,         // from the running engine (optional)
+  crossConnections?: CrossConnection[],
 ): Briefing {
   return {
     // MERGED from all language grammars
     types: mergeTypes(grammars),
     contracts: mergeContracts(grammars),
     behaviors: mergeBehaviors(grammars),
-    connections: mergeConnections(grammars),
+    connections: mergeConnections(grammars, crossConnections),
     guide: mergeGuide(grammars),
 
     // FROM live state (if running)
@@ -101,6 +106,10 @@ export function brief(
 ```
 
 No derivation engine. No metadata merging. No register assembly. Read grammar.yaml, read live state, merge, return.
+
+Briefing is used two ways:
+1. **At boot time** — runtime calls `brief()` directly to produce `GET /grammar` response
+2. **Over HTTP** — the Operator's `brief()` method calls `GET /grammar` + `GET /state` in parallel and merges them
 
 ### Trace: graph following
 
@@ -117,14 +126,16 @@ export function trace(
   return {
     piece: node,
     receivesFrom: engine.getIncoming(pieceId).map(e => ({
-      edge: e.id, source: e.from, scope: e.scope, condition: e.properties?.on ?? null, error: e.properties?.error ?? false
+      edge: e.id, source: e.from, scope: e.scope,
+      condition: e.properties?.on ?? null, error: e.properties?.error ?? false
     })),
     flowsTo: engine.getOutgoing(pieceId).map(e => ({
-      edge: e.id, target: e.to, scope: e.scope, condition: e.properties?.on ?? null, error: e.properties?.error ?? false
+      edge: e.id, target: e.to, scope: e.scope,
+      condition: e.properties?.on ?? null, error: e.properties?.error ?? false
     })),
     contains: engine.getChildren(pieceId),
     containedBy: engine.getParent(pieceId),
-    storeState: node.type === 'store' ? engine.readStore(node.id) : null,
+    storeState: null,
   };
 }
 ```
@@ -137,39 +148,177 @@ Follow the graph from any piece. See where signal comes from, where it goes, wha
 // protocols.ts
 
 export const protocols = {
-  "build": [
-    "1. GET /grammar — learn types, contracts, behaviors, guide",
-    "2. POST /edit — build the graph incrementally (add pieces + wires)",
-    "3. POST /test/{id} — test each piece as you add it",
-    "4. POST /execute — run the full flow when ready",
+  build: [
+    '1. operator.brief() — learn the app',
+    '2. operator.addPiece() — add pieces one by one, or operator.edit() for a batch',
+    '3. operator.addWire() — connect pieces',
+    '4. operator.test(id, payload) — test each piece as you add it',
+    '5. operator.execute(sourceId, payload) — run the full flow',
   ],
-  "debug": [
-    "1. GET /trace/{broken-piece} — see what feeds into it and where it sends",
-    "2. GET /state — check store contents and event log",
-    "3. POST /test/{broken-piece} — test it in isolation with known input",
-    "4. Fix handler or behavior. POST /test again. Verify.",
-    "5. POST /execute — run the full flow to confirm fix",
+  debug: [
+    '1. operator.trace(brokenId) — see what feeds in and where it goes',
+    '2. operator.readState() — check stores and event log',
+    '3. operator.test(brokenId, knownPayload) — reproduce in isolation',
+    '4. Fix with operator.addPiece/operator.edit, then operator.test again',
+    '5. operator.execute(sourceId, payload) — confirm the fix',
   ],
-  "iterate": [
-    "1. GET /graph — see the current live graph",
-    "2. POST /edit — add/remove pieces and wires",
-    "3. POST /test/{changed-piece} — verify the change",
-    "4. POST /execute — run the full flow",
-    "5. Repeat. No reload. State preserved.",
+  iterate: [
+    '1. operator.readGraph() — see the current live graph',
+    '2. operator.addPiece/addWire/edit — make changes',
+    '3. operator.test(changedId, payload) — verify the change',
+    '4. operator.execute(sourceId, payload) — run the full flow',
+    '5. State preserved between calls. No reload.',
   ],
-  "onboard": [
-    "1. Read the grammar.yaml for the language you're working with",
-    "2. Read PRINCIPLES.md — understand the rules",
-    "3. Start building using the 'build' protocol above",
+  onboard: [
+    '1. operator.brief() — learn everything in one call',
+    '2. Read PRINCIPLES.md — understand the rules',
+    '3. Start building — use the build protocol above',
   ],
-};
+} as const;
 ```
+
+Protocols reference Operator methods, not raw HTTP endpoints. The agent uses operator method names as its action vocabulary.
+
+---
+
+## The Operator
+
+### What it is
+
+A typed HTTP client that wraps every Vict endpoint. One class, one method per endpoint. Errors as values, never thrown.
+
+The agent never formats a request body. The agent never parses a raw JSON response. The operator handles all of it.
+
+### Constructor
+
+```ts
+const op = new Operator('http://localhost:4321');
+```
+
+Strips trailing slash. All methods are async. All methods return typed results.
+
+### Error handling
+
+All methods return `{ _operatorError: true, status, message }` on HTTP errors instead of throwing. The agent checks `result._operatorError` to detect failures.
+
+```ts
+const result = await op.trace('nonexistent');
+// result = { _operatorError: true, status: 500, message: "..." }
+```
+
+### Key architectural decisions
+
+**Edge ID resolution:** `removeWire(from, to)` calls `trace(from)` to find the real edge ID (`__edge_N__` format). The engine generates monotonic edge IDs that don't match the `from->to` pattern. The operator handles this transparently.
+
+**Behavior flattening:** `addPiece` flattens `{ type: "route", fields: { field: "x" } }` into `properties.behavior = "route"` + `properties.field = "x"` before sending to the engine. The function processor reconstructs the config.
+
+**Briefing is a merged call:** `brief()` fires `GET /grammar` and `GET /state` in parallel and merges the results.
+
+### Method overview
+
+| Method | Endpoint | Returns |
+|---|---|---|
+| `brief()` | `GET /grammar` + `GET /state` | `Briefing` |
+| `readState()` | `GET /state` | `OperatorAppState` |
+| `readGraph()` | `GET /graph` | `string` (YAML) |
+| `trace(id)` | `GET /trace/:id` | `OperatorTraceResult` |
+| `addPiece(piece)` | `POST /edit` | `OperatorEditResult` |
+| `addWire(wire)` | `POST /edit` | `OperatorEditResult` |
+| `removePiece(id)` | `POST /edit` | `OperatorEditResult` |
+| `removeWire(from, to)` | `POST /edit` | `OperatorEditResult` |
+| `edit(batch)` | `POST /edit` | `OperatorEditResult` |
+| `test(id, payload)` | `POST /test/:id` | `OperatorTestResult` |
+| `execute(nodeId, payload)` | `POST /execute` | `OperatorExecutionResult` |
+| `check(yaml)` | `POST /check` | `OperatorCheckResult` |
+| `resumeGate(id, payload, condition?)` | `POST /resume/:id` | `OperatorResumeResult` |
+| `readEventLog()` | `GET /event-log` | `any[]` |
+| `clearEventLog()` | `DELETE /event-log` | `void` |
+
+### Convenience methods vs raw edit
+
+**Convenience methods** (`addPiece`, `addWire`, `removePiece`, `removeWire`) — build the edit batch internally. The agent passes simple objects.
+
+**Raw edit** (`edit(batch)`) — for complex multi-step operations (add 3 pieces + 2 wires in one atomic batch).
+
+```ts
+// Convenience — simple operation
+await op.addPiece({ id: 'src', type: 'source', does: 'Entry' });
+
+// Raw — batch operation
+await op.edit({
+  addPieces: [
+    { id: 'src', type: 'source', does: 'Entry' },
+    { id: 'fn', type: 'function', does: 'Process', handler: 'my-handler' },
+  ],
+  addWires: [
+    { from: 'src', to: 'fn', carries: 'data' },
+  ],
+});
+```
+
+Full method details, parameter types, and return shapes are documented in `07-operator.md`.
+
+---
+
+## The CLI
+
+### What it is
+
+Named `vict` — the product and the command are the same. A thin shell over the Operator. No logic, no validation, no transformation. Argument parsing → operator call → print JSON.
+
+Zero external dependencies.
+
+```bash
+npx tsx agent/src/cli.ts <command> [options]
+```
+
+### Global options
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--port <number>` | 4321 | Server port |
+| `--host <string>` | localhost | Server host |
+| `--format <json\|compact>` | json | Output format |
+| `--help` | — | Show help text |
+
+### Commands
+
+| Command | Maps to | Positional args | Key flags |
+|---|---|---|---|
+| `brief` | `op.brief()` | none | `--format compact` for summary |
+| `state` | `op.readState()` | none | `--format compact` for summary |
+| `pieces` | `op.readState()` (pieces only) | none | — |
+| `stores` | `op.readState()` (stores only) | none | — |
+| `graph` | `op.readGraph()` | none | outputs raw YAML |
+| `trace <id>` | `op.trace(id)` | id | — |
+| `add-piece <id> <type>` | `op.addPiece(...)` | id, type | `--does`, `--handler`, `--behavior`, `--input`, `--output`, `--kind`, `--field`, `--over`, `--as` |
+| `add-wire <from> <to>` | `op.addWire(...)` | from, to | `--carries`, `--flow`, `--error`, `--condition` |
+| `remove-piece <id>` | `op.removePiece(id)` | id | `--cascade` |
+| `remove-wire <from> <to>` | `op.removeWire(from, to)` | from, to | — |
+| `test <id>` | `op.test(id, payload)` | id | `--payload <json>` or stdin |
+| `execute <id>` | `op.execute(id, payload)` | id | `--payload <json>` or stdin |
+| `check` | `op.check(yaml)` | none | `--yaml <string>` or stdin |
+| `resume-gate <id>` | `op.resumeGate(...)` | id | `--payload <json>`, `--condition` |
+| `event-log` | `op.readEventLog()` | none | — |
+| `clear-log` | `op.clearEventLog()` | none | — |
+
+### Key CLI behaviors
+
+**`--cascade` on remove-piece:** Traces the piece, finds all connected wires, removes them, then removes the piece. Returns `{ ...result, cascade: { wiresRemoved: N } }`.
+
+**Write behavior warning:** When adding a wire to a store piece, the CLI warns if a `write` behavior on the source already stores data — prevents duplicate writes.
+
+**Trace error for non-existent pieces:** Returns `{ error: "Piece not found: <id>" }` instead of crashing.
+
+**Payload from stdin:** `echo '{"q":"test"}' | vict execute search-input` — 100ms timeout on stdin read, non-blocking for TTY.
+
+Full command details, flags, and examples are documented in `08-cli.md`.
 
 ---
 
 ## What the Agent Actually Sees
 
-### GET /grammar
+### brief() response
 
 ```json
 {
@@ -193,14 +342,6 @@ export const protocols = {
       "fields": [
         { "name": "text", "type": "string", "required": true }
       ]
-    },
-    "error-signal": {
-      "fields": [
-        { "name": "pieceId", "type": "string", "required": true },
-        { "name": "error", "type": "string", "required": true },
-        { "name": "payload", "type": "object", "required": true },
-        { "name": "timestamp", "type": "string", "required": true }
-      ]
     }
   },
   "behaviors": {
@@ -212,50 +353,47 @@ export const protocols = {
     "default": { "description": "Fill in missing fields with defaults" },
     "template": { "description": "Produce a string from a template" }
   },
+  "connections": [
+    { "from": "source", "to": "function" },
+    { "from": "source", "to": "store" }
+  ],
   "guide": {
     "procedures": {
       "add-handler": {
-        "steps": ["Create src/handlers/[name].ts", "Export default async function(input, ctx)", "Return value must match piece's output contract"],
-        "pitfalls": ["Filename must match properties.handler value", "Output validated against declared contract at runtime"]
+        "steps": ["Create src/handlers/[name].ts", "Export default async function(input, ctx)"],
+        "pitfalls": ["Filename must match properties.handler value"]
       }
     },
     "rules": [
       "One verb per behavior. Multiple steps = write a handler.",
       "Error paths are optional. No error wire = flow stops."
     ]
-  }
-}
-```
-
-### GET /state
-
-```json
-{
+  },
   "pieces": [
-    { "id": "search-input", "type": "source", "does": "Search box", "output": "search-query" },
-    { "id": "run-search", "type": "function", "does": "Execute search", "input": "search-query", "output": "search-result" }
+    { "id": "search-input", "type": "source", "does": "Search box", "output": "search-query" }
   ],
   "stores": {
-    "search-results": { "count": 3, "items": [...] }
+    "search-results": []
   },
   "events": [
-    { "t": 120, "event": { "type": "node-processed", "nodeId": "search-input" } },
-    { "t": 145, "event": { "type": "node-processed", "nodeId": "run-search" } }
+    { "t": 120, "event": { "type": "node-processed", "nodeId": "search-input" } }
   ]
 }
 ```
 
-### GET /trace/run-search
+### trace(id) response
 
 ```json
 {
-  "piece": { "id": "run-search", "type": "function" },
-  "receivesFrom": [
-    { "edge": "e1", "source": "search-input", "scope": "search-flow", "condition": null, "error": false }
+  "pieceId": "run-search",
+  "nodes": [
+    { "id": "search-input", "type": "source", "properties": { "does": "Search box" } },
+    { "id": "run-search", "type": "function", "properties": { "does": "Execute search", "handler": "searchCode" } }
   ],
-  "flowsTo": [
-    { "edge": "e2", "target": "display-results", "scope": "search-flow", "condition": null, "error": false },
-    { "edge": "e3", "target": "alert-support", "scope": "search-flow", "condition": null, "error": true }
+  "edges": [
+    { "id": "__edge_0__", "from": "search-input", "to": "run-search", "carries": "search-query" },
+    { "id": "__edge_1__", "from": "run-search", "to": "display-results", "carries": "search-results" },
+    { "id": "__edge_2__", "from": "run-search", "to": "alert-support", "carries": "error-signal", "error": true }
   ]
 }
 ```
@@ -275,4 +413,8 @@ Agent briefing is two reads:
 
   No derivation. No metadata. No registers.
   grammar.yaml IS the knowledge. The engine IS the state.
+
+The Operator wraps all HTTP calls into typed methods.
+The CLI wraps the Operator into shell commands.
+Both are zero-dependency, zero-logic shells.
 ```

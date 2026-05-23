@@ -122,8 +122,11 @@ runtime/
     combined-validator.ts   Wraps grammar validation as engine Validator
     combined-processor.ts   Routes processNode to owning language
     combined-editor.ts      Routes edit validation to grammar
+    combined-grammar.ts     GrammarDefinition dispatcher for multi-boot
     boot.ts                 boot() for single-language apps
     multi-boot.ts           bootMulti() for multi-language apps
+    multi-runtime.ts        Multi-runtime orchestration
+    runtime.ts              Runtime single-language orchestration
     app-instance.ts         AppInstance / MultiAppInstance
     http.ts                 HTTP server, routing, JSON serialization
     cli.ts                  CLI: boots from app.yaml, serves
@@ -143,13 +146,15 @@ agent/
     briefing.ts             Merges grammar.yaml + live state into one response
     trace.ts                Follows live graph from a piece, includes contracts
     protocols.ts            Interaction patterns: how to debug, build, review
-    types.ts
+    operator.ts             Typed HTTP client for every Vict endpoint
+    cli.ts                  CLI shell over the operator (16 commands)
+    types.ts                Briefing, TraceResult, Operator types
     index.ts
 ```
 
 **Does NOT know:** how to process nodes, how to validate, how to boot.
 
-**Does know:** how to read grammar.yaml from any language module, how to query live state from the running engine, how to trace the graph from any piece, how to assemble interaction protocols.
+**Does know:** how to read grammar.yaml from any language module, how to query live state from the running engine, how to trace the graph from any piece, how to assemble interaction protocols, how to call every HTTP endpoint via the Operator, how to run CLI commands.
 
 ---
 
