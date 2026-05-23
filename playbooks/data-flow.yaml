@@ -64,6 +64,8 @@
       when: "errors should be stored locally, not sent to an external service"
       changes:
         - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${lookup}", to: "${on-error}" }
         - add:
             pieces:
               - id: ${error-store}
