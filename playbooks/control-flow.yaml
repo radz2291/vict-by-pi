@@ -156,6 +156,11 @@
     payload (like orderId), embed them in each array item before the fan using
     a map or write behavior, or re-attach them after join.
 
+    Source field vs fan: the source piece's `field` property is informational.
+    The fan's `over` must match a top-level key in the actual payload.
+    Send the payload with the fan's `over` key at the top level,
+    not nested inside the source's `field`.
+
   graph:
     pieces:
       - id: ${entry}

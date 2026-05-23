@@ -74,12 +74,16 @@
               - id: ${log-error}
                 type: function
                 does: "Log errors to local store"
+                behavior:
+                  type: write
+                  fields:
+                    store: "${error-store}"
+                    intent: append
             wires:
               - from: ${lookup}
                 to: ${log-error}
                 error: true
-              - from: ${log-error}
-                to: ${error-store}
+              # No wire from log-error to error-store — write behavior handles it
 
 - name: store-then-read
   tags: [source, function, store, sink, write]
