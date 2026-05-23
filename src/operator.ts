@@ -21,6 +21,10 @@ import type {
   OperatorAppState,
   OperatorCheckResult,
   OperatorResumeResult,
+  PlaybookCatalog,
+  PlaybookEntry,
+  GraphPlan,
+  BuildPlanResult,
 } from './types.js';
 
 export class Operator {
@@ -267,6 +271,65 @@ export class Operator {
 
   async clearEventLog(): Promise<void> {
     await this.delete('/event-log');
+  }
+
+  // ── Playbook methods ─────────────────────────────────────
+
+  async playbooks(): Promise<PlaybookCatalog> {
+    const result = await this.get<PlaybookCatalog>('/playbooks');
+    if ((result as any)._operatorError) {
+      return [];
+    }
+    return result;
+  }
+
+  async playbook(name: string): Promise<PlaybookEntry> {
+    const result = await this.get<PlaybookEntry>(`/playbooks/${encodeURIComponent(name)}`);
+    if ((result as any)._operatorError) {
+      throw new Error((result as any).message ?? `Playbook not found: ${name}`);
+    }
+    return result;
+  }
+
+  async buildPlan(plan: GraphPlan): Promise<BuildPlanResult> {
+    // Convert GraphPlan to an OperatorEditBatch
+    const batch: OperatorEditBatch = {
+      addPieces: plan.pieces,
+      addWires: plan.wires,
+    };
+
+    const editResult = await this.edit(batch);
+
+    // Map edit result to BuildPlanResult
+    const pieceResults: BuildPlanResult['pieces'] = plan.pieces.map(p => {
+      const added = editResult.changes.added.includes(p.id);
+      const error = editResult.errors.find(e => e.piece === p.id);
+      return {
+        id: p.id,
+        success: added,
+        error: error?.message,
+      };
+    });
+
+    const wireResults: BuildPlanResult['wires'] = plan.wires.map(w => {
+      // Wires don't have a stable ID in edit results, so we check
+      // if the batch was applied and look for errors
+      const wireError = editResult.errors.find(e =>
+        e.message?.includes(w.from) || e.message?.includes(w.to)
+      );
+      return {
+        from: w.from,
+        to: w.to,
+        success: editResult.applied && !wireError,
+        error: wireError?.message,
+      };
+    });
+
+    return {
+      pieces: pieceResults,
+      wires: wireResults,
+      allApplied: editResult.applied,
+    };
   }
 
   // ── HTTP primitives ─────────────────────────────────────

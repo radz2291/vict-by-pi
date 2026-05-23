@@ -32,4 +32,14 @@ export const protocols = {
     '2. Read PRINCIPLES.md — understand the rules',
     '3. Start building — use the build protocol above',
   ],
+  playbook: [
+    '1. vict brief — learn the app',
+    '2. vict playbooks — browse the catalog',
+    "3. Pick closest pattern — vict playbook <name> for full reasoning",
+    '4. Fill choices and ${variables} based on the task',
+    "5. Apply variant if the task matches a variant's 'when'",
+    '6. vict build-plan --plan <json> — build the graph in one batch',
+    '7. vict test <id> --payload <json> — verify each piece',
+    '8. vict execute <id> --payload <json> — run the full flow',
+  ],
 } as const;

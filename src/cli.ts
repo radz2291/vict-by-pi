@@ -12,6 +12,7 @@
 //   echo '{"q":"hi"}' | npx tsx agent/src/cli.ts execute my-src --port=4321
 
 import { Operator } from './operator.js';
+import type { GraphPlan } from './types.js';
 
 // ── Global state (populated during arg parsing) ───────────
 
@@ -70,6 +71,9 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
     case 'resume-gate': return cmdResumeGate(args);
     case 'event-log':   return cmdEventLog(args);
     case 'clear-log':   return cmdClearLog(args);
+    case 'playbooks':   return cmdPlaybooks(args);
+    case 'playbook':    return cmdPlaybook(args);
+    case 'build-plan':  return cmdBuildPlan(args);
     default:
       console.error(JSON.stringify({ error: `Unknown command: ${cmd}` }));
       process.exit(1);
@@ -399,6 +403,51 @@ async function cmdClearLog(_args: string[]): Promise<void> {
   print({ cleared: true });
 }
 
+async function cmdPlaybooks(_args: string[]): Promise<void> {
+  const catalog = await op.playbooks();
+  print(catalog);
+}
+
+async function cmdPlaybook(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [name] = parsed._positional;
+  if (!name) {
+    console.error(JSON.stringify({ error: 'Usage: vict playbook <name>' }));
+    process.exit(1);
+  }
+  try {
+    print(await op.playbook(name));
+  } catch (err: any) {
+    console.error(JSON.stringify({ error: err.message ?? String(err) }));
+    process.exit(1);
+  }
+}
+
+async function cmdBuildPlan(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  let planJson = parsed.plan as string;
+
+  if (!planJson) {
+    // Try stdin
+    planJson = await readStdin();
+  }
+
+  if (!planJson) {
+    console.error(JSON.stringify({ error: 'Usage: vict build-plan --plan <json>' }));
+    process.exit(1);
+  }
+
+  let plan: GraphPlan;
+  try {
+    plan = JSON.parse(planJson);
+  } catch {
+    console.error(JSON.stringify({ error: 'Invalid JSON in --plan' }));
+    process.exit(1);
+  }
+
+  print(await op.buildPlan(plan));
+}
+
 // ── Help text ──────────────────────────────────────────────
 
 function printHelp(): void {
@@ -421,6 +470,9 @@ Commands:
   resume-gate <id> [--condition <val>]  Resume a suspended gate
   event-log                      Read the event log
   clear-log                      Clear the event log
+  playbooks                      Browse the playbook catalog
+  playbook <name>                Read a full playbook entry
+  build-plan --plan <json>       Build a graph from a plan
 
 Global options:
   --port <number>                Server port (default: 4321)
@@ -448,6 +500,10 @@ Add-wire options:
 Remove-piece options:
   --cascade                      Auto-remove all connected wires before removing the piece
 
+Build-plan options:
+  --plan <json>                  JSON GraphPlan to build
+  stdin                          Read JSON plan from stdin if not a TTY
+
 Payload:
   --payload <json>               JSON payload for test/execute/resume-gate
   stdin                          Read JSON payload from stdin if not a TTY
@@ -455,6 +511,9 @@ Payload:
 Examples:
   vict brief
   vict brief --format compact
+  vict playbooks
+  vict playbook search-with-external-api
+  vict build-plan --plan '{"task":"...","sourcePlaybook":"...","pieces":[],"wires":[],"choices":{},"questions":[],"assumptions":[]}'
   vict pieces
   vict stores
   vict add-piece search-input source --does "Search input" --kind tap --field query

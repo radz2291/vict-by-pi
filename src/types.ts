@@ -183,3 +183,89 @@ export interface OperatorResumeResult {
   events: any[];
   error?: string;
 }
+
+// ── Playbook Types ───────────────────────────────────────────
+
+/** Lightweight catalog entry — served by GET /playbooks */
+export interface PlaybookCatalogEntry {
+  name: string;
+  tags: string[];
+  when: string;
+}
+
+/** Full playbook entry — served by GET /playbooks/:name */
+export interface PlaybookEntry {
+  name: string;
+  tags: string[];
+  when: string;
+  reasoning: string;
+  graph: PlaybookGraph;
+  choices: string[];
+  variants: PlaybookVariant[];
+}
+
+export interface PlaybookGraph {
+  pieces: PlaybookPiece[];
+  wires: PlaybookWire[];
+}
+
+export interface PlaybookPiece {
+  id: string;
+  type: string;
+  does: string;
+  input?: string;
+  output?: string;
+  handler?: string;
+  behavior?: { type: string; fields: Record<string, any> };
+  properties?: Record<string, any>;
+  /** Source-specific */
+  kind?: string;
+  field?: string;
+  /** Fan-specific */
+  over?: string;
+  as?: string;
+}
+
+export interface PlaybookWire {
+  from: string;
+  to: string;
+  carries?: string;
+  flow?: string;
+  error?: boolean;
+  condition?: string;
+}
+
+export interface PlaybookVariant {
+  name: string;
+  when: string;
+  changes: PlaybookVariantChange[];
+}
+
+export interface PlaybookVariantChange {
+  remove?: { piece?: string; wire?: { from: string; to: string } };
+  add?: {
+    pieces?: PlaybookPiece[];
+    wires?: PlaybookWire[];
+  };
+}
+
+/** Catalog response from GET /playbooks */
+export type PlaybookCatalog = PlaybookCatalogEntry[];
+
+/** A resolved plan ready for building — ${variables} filled in */
+export interface GraphPlan {
+  task: string;
+  sourcePlaybook: string;
+  pieces: PieceDef[];
+  wires: WireDef[];
+  choices: Record<string, string>;
+  questions: string[];
+  assumptions: string[];
+}
+
+/** Result from buildPlan() */
+export interface BuildPlanResult {
+  pieces: Array<{ id: string; success: boolean; error?: string }>;
+  wires: Array<{ from: string; to: string; success: boolean; error?: string }>;
+  allApplied: boolean;
+}
