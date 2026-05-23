@@ -1,0 +1,225 @@
+# Data flow patterns — search, store, transform
+#
+# Each pattern is a complete reasoning package:
+#   when:      when to consider this pattern
+#   reasoning: the decision tree (authored, not generated)
+#   graph:     the base structure with ${variables} to fill
+#   choices:   what the agent needs to decide
+#   variants:  named modifications that adapt the pattern
+
+- name: search-with-external-api
+  tags: [source, function, call, sink, error-handling]
+  when: |
+    The task needs an entry point that receives user input,
+    looks something up from an external system,
+    and returns results. Errors should be handled separately.
+
+  reasoning: |
+    1. User input → need a source (entry point)
+    2. Lookup → need a function that calls an external API (call behavior)
+    3. Results → need a sink to output them
+    4. External calls fail → need error handling on a separate wire
+    5. Error handling → function with call behavior to log to external service,
+       OR function with write behavior to store errors locally
+
+    Decision points:
+    - Is the lookup a simple API call? → use call behavior (no handler needed)
+    - Is the lookup complex logic? → use handler
+    - Should errors go to an external service? → call behavior on error function
+    - Should errors go to a local store? → write behavior on error function
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the search}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${lookup}
+        type: function
+        does: "${what the lookup does}"
+      - id: ${output}
+        type: sink
+        does: "${what happens with results}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${lookup}
+      - from: ${lookup}
+        to: ${output}
+      - from: ${lookup}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the search?"
+    - "${lookup}: simple API call (behavior: call with url) or complex logic (handler)?"
+    - "${output}: what format should results take?"
+    - "${on-error}: external error service (call behavior) or local store (write behavior)?"
+
+  variants:
+    - name: search-with-local-store
+      when: "errors should be stored locally, not sent to an external service"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - add:
+            pieces:
+              - id: ${error-store}
+                type: store
+                does: "Error log store"
+              - id: ${log-error}
+                type: function
+                does: "Log errors to local store"
+            wires:
+              - from: ${lookup}
+                to: ${log-error}
+                error: true
+              - from: ${log-error}
+                to: ${error-store}
+
+- name: store-then-read
+  tags: [source, function, store, sink, write]
+  when: |
+    The task needs to accept input, persist it to a store,
+    then read it back for processing or display.
+    Useful for form submissions, data collection, or any
+    write-then-verify workflow.
+
+  reasoning: |
+    1. Input arrives → source as entry point
+    2. Persist data → function with write behavior targeting a store
+    3. Read back → function that reads from the store (handler)
+    4. Display → sink to show the stored data
+
+    Decision points:
+    - What write mode? append (add to list), replace-all (overwrite), upsert (update existing)
+    - Does the read-back need transformation? → add another function before the sink
+    - Should the source validate input? → add input contract to source
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the write}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${writer}
+        type: function
+        does: "${what gets written}"
+      - id: ${data-store}
+        type: store
+        does: "${what the store holds}"
+      - id: ${reader}
+        type: function
+        does: "${how data is read back}"
+      - id: ${output}
+        type: sink
+        does: "${how stored data is displayed}"
+    wires:
+      - from: ${entry}
+        to: ${writer}
+      - from: ${writer}
+        to: ${data-store}
+      - from: ${data-store}
+        to: ${reader}
+      - from: ${reader}
+        to: ${output}
+
+  choices:
+    - "${entry}: what triggers the write?"
+    - "${writer}: write behavior (append, replace-all, upsert) or handler?"
+    - "${data-store}: what data structure does the store hold?"
+    - "${reader}: does reading need transformation (handler) or passthrough?"
+
+  variants:
+    - name: store-only-no-read
+      when: "data just needs to be stored, no immediate read-back"
+      changes:
+        - remove:
+            piece: "${reader}"
+        - remove:
+            piece: "${output}"
+        - remove:
+            wire: { from: "${data-store}", to: "${reader}" }
+        - remove:
+            wire: { from: "${reader}", to: "${output}" }
+
+- name: passthrough-pipeline
+  tags: [source, function, sink, transform]
+  when: |
+    The task needs to accept input, transform it through
+    multiple processing steps, and output the result.
+    Each step transforms the payload and passes it forward.
+
+  reasoning: |
+    1. Input arrives → source as entry point
+    2. Transform chain → sequence of functions, each modifying the payload
+    3. Final output → sink to display or deliver the result
+
+    Decision points:
+    - How many transform steps? → add one function per step
+    - Should any step use a behavior (map, pick, template) or a handler?
+    - Does any step need error handling? → add error wire from that function
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what starts the pipeline}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${step-1}
+        type: function
+        does: "${first transformation}"
+      - id: ${step-2}
+        type: function
+        does: "${second transformation}"
+      - id: ${output}
+        type: sink
+        does: "${final output}"
+    wires:
+      - from: ${entry}
+        to: ${step-1}
+      - from: ${step-1}
+        to: ${step-2}
+      - from: ${step-2}
+        to: ${output}
+
+  choices:
+    - "${entry}: what starts the pipeline?"
+    - "${step-1}: behavior (map, pick, template) or handler?"
+    - "${step-2}: behavior (map, pick, template) or handler?"
+    - "${output}: what format should the final output take?"
+
+  variants:
+    - name: single-step-pipeline
+      when: "only one transformation step is needed"
+      changes:
+        - remove:
+            piece: "${step-2}"
+        - add:
+            wires:
+              - from: ${step-1}
+                to: ${output}
+        - remove:
+            wire: { from: "${step-1}", to: "${step-2}" }
+        - remove:
+            wire: { from: "${step-2}", to: "${output}" }
+
+    - name: pipeline-with-error-handling
+      when: "any transform step may fail and errors need handling"
+      changes:
+        - add:
+            pieces:
+              - id: ${error-handler}
+                type: function
+                does: "Handle pipeline errors"
+            wires:
+              - from: ${step-1}
+                to: ${error-handler}
+                error: true
+              - from: ${step-2}
+                to: ${error-handler}
+                error: true
