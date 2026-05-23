@@ -165,6 +165,12 @@
     - Should any step use a behavior (map, pick, template) or a handler?
     - Does any step need error handling? → add error wire from that function
 
+    For per-step error strategies:
+    - Use the pipeline-with-per-step-errors variant
+    - Each step gets its own error wire and error handler
+    - Compose with error-to-local-store or error-to-external-service for each handler
+    - Example: validation errors → local store, transform errors → external monitoring
+
   graph:
     pieces:
       - id: ${entry}
@@ -225,6 +231,56 @@
               - from: ${step-2}
                 to: ${error-handler}
                 error: true
+
+    - name: pipeline-with-per-step-errors
+      when: |
+        different pipeline steps need different error strategies.
+        For example: validation errors go to local store,
+        transform errors go to external monitoring.
+      changes:
+        - add:
+            pieces:
+              - id: ${step-1-error-handler}
+                type: function
+                does: "Handle step-1 errors"
+              - id: ${step-2-error-handler}
+                type: function
+                does: "Handle step-2 errors"
+            wires:
+              - from: ${step-1}
+                to: ${step-1-error-handler}
+                error: true
+              - from: ${step-2}
+                to: ${step-2-error-handler}
+                error: true
+
+    - name: pipeline-to-store
+      when: |
+        the pipeline output should be persisted to a store
+        instead of going to a sink. Useful for data pipelines
+        where processed data is stored for later retrieval.
+      changes:
+        - remove: { piece: "${output}" }
+        - add:
+            pieces:
+              - id: ${data-store}
+                type: store
+                does: "${what the store holds}"
+              - id: ${store-result}
+                type: function
+                does: "Write pipeline output to store"
+                behavior:
+                  type: write
+                  fields:
+                    store: "${data-store}"
+                    intent: append
+        - remove:
+            wire: { from: "${step-2}", to: "${output}" }
+        - add:
+            wires:
+              - from: ${step-2}
+                to: ${store-result}
+              # No wire from store-result to data-store — write behavior handles it
 
 - name: send-notification
   tags: [function, call, sink, notification]

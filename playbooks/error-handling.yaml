@@ -70,8 +70,12 @@
     2. Error wire → function with write behavior targeting a local store
     3. Error signals accumulate in the store for later retrieval
 
+    The write behavior stores data automatically — do NOT add a separate wire
+    from ${log-error} to ${error-store}. The write behavior is the storage mechanism.
+    Adding a wire would duplicate every error entry.
+
     Decision points:
-    - What store should hold errors? → store ID in write behavior
+    - What store should hold errors? → store ID in write behavior (must match ${error-store} piece id)
     - Should errors append or replace? → write intent (append is typical)
     - Should the error function transform the error before storing? → add a handler
 
@@ -86,12 +90,16 @@
       - id: ${log-error}
         type: function
         does: "Write error to local store"
+        behavior:
+          type: write
+          fields:
+            store: "${error-store}"
+            intent: append
     wires:
       - from: ${failing-function}
         to: ${log-error}
         error: true
-      - from: ${log-error}
-        to: ${error-store}
+      # NO wire from log-error to error-store — write behavior handles it
 
   choices:
     - "${failing-function}: which existing function needs local error logging?"
