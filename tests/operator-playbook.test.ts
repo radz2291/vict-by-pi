@@ -194,7 +194,7 @@ describe('Operator — buildPlan()', () => {
     // Now buildPlan with the same ID should fail
     const result = await operator.buildPlan({
       task: 'Duplicate test',
-      sourcePlaybook: 'test',
+      sourcePlaybook: 'search-with-external-api',
       pieces: [
         { id: 'dup-piece', type: 'source', does: 'Duplicate' },
       ],
@@ -212,7 +212,7 @@ describe('Operator — buildPlan()', () => {
   it('reports failure for invalid wire (missing node)', async () => {
     const result = await operator.buildPlan({
       task: 'Bad wire',
-      sourcePlaybook: 'test',
+      sourcePlaybook: 'search-with-external-api',
       pieces: [
         { id: 'src-only', type: 'source', does: 'Source only' },
       ],
@@ -255,27 +255,30 @@ describe('Operator — buildPlan()', () => {
     expect(result.wires).toHaveLength(3);
   });
 
-  it('includes warnings when sourcePlaybook does not exist', async () => {
+  it('returns error when sourcePlaybook does not exist', async () => {
     const result = await operator.buildPlan({
-      task: 'Test warning',
+      task: 'Test error',
       sourcePlaybook: 'nonexistent',
       pieces: [
-        { id: 'warn-src', type: 'source', does: 'Source' },
-        { id: 'warn-fn', type: 'function', does: 'Function' },
+        { id: 'err-src', type: 'source', does: 'Source' },
+        { id: 'err-fn', type: 'function', does: 'Function' },
       ],
       wires: [
-        { from: 'warn-src', to: 'warn-fn', carries: 'data' },
+        { from: 'err-src', to: 'err-fn', carries: 'data' },
       ],
       choices: {},
       questions: [],
       assumptions: [],
     });
 
-    expect(result.allApplied).toBe(true);
-    expect(result.warnings).toBeDefined();
-    expect(result.warnings!.length).toBe(1);
-    expect(result.warnings![0]).toContain('nonexistent');
-    expect(result.warnings![0]).toContain('not found');
+    expect(result.allApplied).toBe(false);
+    expect(result.pieces).toEqual([]);
+    expect(result.wires).toEqual([]);
+    expect(result.errors).toBeDefined();
+    expect(result.errors!.length).toBe(1);
+    expect(result.errors![0]).toContain('nonexistent');
+    expect(result.errors![0]).toContain('not found');
+    expect(result.errors![0]).toContain('not applied');
   });
 });
 
@@ -325,6 +328,39 @@ describe('Operator — playbookWithVariant()', () => {
     expect(pieceIds).not.toContain('${deliver}');
     expect(pieceIds).toContain('${notification-store}');
     expect(pieceIds).toContain('${log-notification}');
+  });
+
+  it('passthrough-pipeline pipeline-with-per-step-errors adds separate handlers', async () => {
+    const result = await operator.playbookWithVariant('passthrough-pipeline', 'pipeline-with-per-step-errors');
+    expect(result.variantApplied).toBe('pipeline-with-per-step-errors');
+
+    const pieceIds = result.graph.pieces.map(p => p.id);
+    expect(pieceIds).toContain('${step-1-error-handler}');
+    expect(pieceIds).toContain('${step-2-error-handler}');
+    // Original pieces still present
+    expect(pieceIds).toContain('${entry}');
+    expect(pieceIds).toContain('${step-1}');
+    expect(pieceIds).toContain('${step-2}');
+  });
+
+  it('passthrough-pipeline pipeline-to-store replaces output with store', async () => {
+    const result = await operator.playbookWithVariant('passthrough-pipeline', 'pipeline-to-store');
+    expect(result.variantApplied).toBe('pipeline-to-store');
+
+    const pieceIds = result.graph.pieces.map(p => p.id);
+    expect(pieceIds).not.toContain('${output}');
+    expect(pieceIds).toContain('${data-store}');
+    expect(pieceIds).toContain('${store-result}');
+    // No wire from store-result to data-store
+    const hasStoreWire = result.graph.wires.some(
+      w => w.from === '${store-result}' && w.to === '${data-store}'
+    );
+    expect(hasStoreWire).toBe(false);
+    // Wire from step-2 to store-result exists
+    const hasStepWire = result.graph.wires.some(
+      w => w.from === '${step-2}' && w.to === '${store-result}'
+    );
+    expect(hasStepWire).toBe(true);
   });
 });
 

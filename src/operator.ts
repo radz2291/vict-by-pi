@@ -346,14 +346,18 @@ export class Operator {
   }
 
   async buildPlan(plan: GraphPlan): Promise<BuildPlanResult> {
-    const warnings: string[] = [];
-
-    // Validate sourcePlaybook if provided
+    // Validate sourcePlaybook if provided — error, not warning
     if (plan.sourcePlaybook) {
       try {
         await this.playbook(plan.sourcePlaybook);
       } catch {
-        warnings.push(`Source playbook "${plan.sourcePlaybook}" not found. Plan applied without playbook graph.`);
+        return {
+          pieces: [],
+          wires: [],
+          allApplied: false,
+          warnings: [],
+          errors: [`Source playbook "${plan.sourcePlaybook}" not found. Plan not applied.`],
+        };
       }
     }
 
@@ -395,9 +399,6 @@ export class Operator {
       wires: wireResults,
       allApplied: editResult.applied,
     };
-    if (warnings.length > 0) {
-      result.warnings = warnings;
-    }
     return result;
   }
 

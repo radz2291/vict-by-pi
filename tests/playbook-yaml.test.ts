@@ -153,10 +153,14 @@ describe('Playbook YAML validation', () => {
       expect(variantNames).toContain('notification-to-store');
     });
 
-    it('parallel-processing has parallel-with-error-capture variant', () => {
-      const entry = store.get('parallel-processing')!;
-      expect(entry.variants.length).toBeGreaterThan(0);
-      expect(entry.variants[0].name).toBe('parallel-with-error-capture');
+    it('passthrough-pipeline has all variants', () => {
+      const entry = store.get('passthrough-pipeline')!;
+      expect(entry.variants.length).toBe(4);
+      const variantNames = entry.variants.map(v => v.name);
+      expect(variantNames).toContain('single-step-pipeline');
+      expect(variantNames).toContain('pipeline-with-error-handling');
+      expect(variantNames).toContain('pipeline-with-per-step-errors');
+      expect(variantNames).toContain('pipeline-to-store');
     });
 
     it('variant changes have valid structure', () => {
@@ -174,6 +178,65 @@ describe('Playbook YAML validation', () => {
           }
         }
       }
+    });
+
+    it('error-to-local-store uses write behavior (no wire to store)', () => {
+      const entry = store.get('error-to-local-store')!;
+      const logError = entry.graph.pieces.find(p => p.id === '${log-error}');
+      expect(logError).toBeDefined();
+      expect(logError!.behavior).toBeDefined();
+      expect(logError!.behavior!.type).toBe('write');
+      expect(logError!.behavior!.fields.store).toBe('${error-store}');
+      // No wire from log-error to error-store
+      const hasStoreWire = entry.graph.wires.some(
+        w => w.from === '${log-error}' && w.to === '${error-store}'
+      );
+      expect(hasStoreWire).toBe(false);
+    });
+
+    it('error-to-local-store reasoning warns against adding wire', () => {
+      const entry = store.get('error-to-local-store')!;
+      expect(entry.reasoning).toContain('do NOT add a separate wire');
+    });
+
+    it('pipeline-with-per-step-errors adds separate error handlers', () => {
+      const entry = store.get('passthrough-pipeline')!;
+      const variant = entry.variants.find(v => v.name === 'pipeline-with-per-step-errors');
+      expect(variant).toBeDefined();
+      // Should add two separate error handler pieces
+      const addedPieces = variant!.changes
+        .filter(c => c.add?.pieces)
+        .flatMap(c => c.add!.pieces!);
+      const pieceIds = addedPieces.map(p => p.id);
+      expect(pieceIds).toContain('${step-1-error-handler}');
+      expect(pieceIds).toContain('${step-2-error-handler}');
+    });
+
+    it('pipeline-to-store replaces output sink with store + write function', () => {
+      const entry = store.get('passthrough-pipeline')!;
+      const variant = entry.variants.find(v => v.name === 'pipeline-to-store');
+      expect(variant).toBeDefined();
+      // Should remove ${output}
+      const removedPieces = variant!.changes
+        .filter(c => c.remove?.piece)
+        .map(c => c.remove!.piece);
+      expect(removedPieces).toContain('${output}');
+      // Should add store + write function with behavior
+      const addedPieces = variant!.changes
+        .filter(c => c.add?.pieces)
+        .flatMap(c => c.add!.pieces!);
+      const storeResult = addedPieces.find(p => p.id === '${store-result}');
+      expect(storeResult).toBeDefined();
+      expect(storeResult!.behavior).toBeDefined();
+      expect(storeResult!.behavior!.type).toBe('write');
+      // Should NOT add a wire from store-result to data-store
+      const addedWires = variant!.changes
+        .filter(c => c.add?.wires)
+        .flatMap(c => c.add!.wires!);
+      const hasStoreWire = addedWires.some(
+        w => w.from === '${store-result}' && w.to === '${data-store}'
+      );
+      expect(hasStoreWire).toBe(false);
     });
   });
 

@@ -405,6 +405,24 @@ async function cmdClearLog(_args: string[]): Promise<void> {
 
 async function cmdPlaybooks(_args: string[]): Promise<void> {
   const catalog = await op.playbooks();
+  if (format === 'compact') {
+    if (!Array.isArray(catalog) || catalog.length === 0) {
+      console.log('No playbooks available.');
+      return;
+    }
+    const maxName = Math.max(...catalog.map((e: any) => e.name.length), 4);
+    console.log(`${'NAME'.padEnd(maxName)}  TAGS                        WHEN`);
+    console.log(`${'─'.repeat(maxName)}  ──────────────────────────── ────`);
+    for (const entry of catalog as any[]) {
+      const name = entry.name.padEnd(maxName);
+      const tags = (entry.tags ?? []).join(', ').padEnd(28);
+      const when = (entry.when ?? '').split('\n').find((l: string) => l.trim()) ?? '';
+      const whenShort = when.length > 60 ? when.slice(0, 57) + '...' : when;
+      console.log(`${name}  ${tags} ${whenShort}`);
+    }
+    console.log(`\n${catalog.length} playbooks. Use "vict playbook <name>" for details.`);
+    return;
+  }
   print(catalog);
 }
 

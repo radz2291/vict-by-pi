@@ -269,4 +269,5 @@ export interface BuildPlanResult {
   wires: Array<{ from: string; to: string; success: boolean; error?: string }>;
   allApplied: boolean;
   warnings?: string[];
+  errors?: string[]; // Fatal errors that prevented application
 }
