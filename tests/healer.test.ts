@@ -632,6 +632,61 @@ describe('Healer.diagnose', () => {
     expect(addWireAction!.detail.to).toBe('log-error');
   });
 
+  it('routes error wire to write-behavior function in STATE (not just trace)', async () => {
+    // The error wire to log-error was removed for a break test.
+    // log-error is NOT in traceResult.nodes (disconnected) but IS in state.pieces.
+    const failingTest: OperatorTestResult = {
+      pieceId: 'api-call',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'API timeout',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'api-call',
+      nodes: [
+        { id: 'api-call', type: 'function', properties: { does: 'API call' } },
+        // log-error is NOT here — error wire was removed
+        { id: 'error-store', type: 'store', properties: { does: 'Error store' } },
+      ],
+      edges: [
+        { id: '__edge_1__', from: 'api-call', to: 'downstream', carries: 'data', error: false, on: null },
+      ],
+    };
+
+    const state: OperatorAppState = {
+      grammar: {},
+      pieces: [
+        { id: 'api-call', type: 'function', does: 'API call' },
+        { id: 'log-error', type: 'function', does: 'Log errors', behavior: 'write' },
+        { id: 'error-store', type: 'store', does: 'Error store' },
+      ],
+      flows: [],
+      dataStores: { 'error-store': [] },
+      eventLog: [],
+      errors: [],
+      suspendedGates: [],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(state),
+      readEventLog: vi.fn().mockResolvedValue([]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('api-call');
+
+    // Fix should route error wire to log-error (from state), NOT error-store
+    const addWireAction = diagnosis.fix.actions.find(a => a.type === 'add-wire');
+    expect(addWireAction).toBeDefined();
+    expect(addWireAction!.detail.to).toBe('log-error');
+  });
+
   it('detects upstream contract mismatch via input/output contract comparison', async () => {
     // Handler expects {query} (input contract) but upstream outputs {searchQuery, validated}
     const failingTest: OperatorTestResult = {
@@ -685,6 +740,67 @@ describe('Healer.diagnose', () => {
     // Fix should mention the upstream piece and the missing field
     expect(diagnosis.fix.description).toContain('validate-search');
     expect(diagnosis.fix.description).toContain('query');
+  });
+
+  it('detects upstream contract mismatch via event log (no declared contracts)', async () => {
+    // Same as Break 4: no declared input/output contracts on pieces.
+    // Handler throws "Empty search query" — not a property access error.
+    // But the event log shows validate-search sent {searchQuery, validated, originalQuery}.
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Empty search query',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        { id: 'run-search', type: 'function', properties: { does: 'Search', handler: 'search-handler' } },
+        { id: 'validate-search', type: 'function', properties: { does: 'Validate', handler: 'validate-handler' } },
+        // NO contracts declared on either piece
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'validate-search', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__edge_out__', from: 'run-search', to: 'sink', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    // Event log shows validate-search produced data with 'searchQuery' not 'query'
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'validate-search',
+          payload: { searchQuery: 'laptop', validated: true, originalQuery: 'laptop' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should detect contract-mismatch even without declared contracts
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    // Root cause should be contract-mismatch (upstream shape is different)
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    // Fix should mention the upstream piece and its output fields
+    expect(diagnosis.fix.description).toContain('validate-search');
+    expect(diagnosis.fix.description).toContain('searchQuery');
+    // Confidence should be low (no declared contracts, heuristic evidence)
+    expect(diagnosis.confidence).toBe('low');
   });
 });
 

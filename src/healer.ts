@@ -104,6 +104,19 @@ function findOrCreateErrorTarget(
     }
   }
 
+  // 1.5. Check ALL pieces in full state for write behavior (not just trace neighborhood).
+  //      When the error wire to log-error is removed, log-error drops out of the trace
+  //      but still exists in the graph.
+  for (const piece of state.pieces ?? []) {
+    if (piece.type === 'function' && piece.id !== pieceId) {
+      const hasWriteBehavior = piece.behavior === 'write'
+        || piece.properties?.behavior === 'write';
+      if (hasWriteBehavior) {
+        return piece.id;
+      }
+    }
+  }
+
   // 2. Check if there's already a store in the trace neighborhood
   const storeNode = traceResult.nodes?.find(n => n.type === 'store');
   if (storeNode) return storeNode.id;
@@ -356,6 +369,56 @@ export class Healer {
           }
         }
       }
+
+      // Event-log based contract mismatch fallback
+      // When pieces don't declare input/output contracts, we can still detect
+      // shape mismatches by checking what data actually flowed from upstream.
+      // This fires when handler-error exists AND no contract-mismatch was already found
+      // AND there's upstream event log data available.
+      if (
+        !symptoms.some(s => s.type === 'contract-mismatch' && s.pieceId === pieceId)
+        && handlerError
+        && incomingEdgesForUpstream.length > 0
+      ) {
+        for (const edge of incomingEdgesForUpstream) {
+          const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
+          if (!upstreamNode) continue;
+
+          // Find the most recent output from the upstream piece in the event log
+          const recentUpstream = eventLog
+            .filter((e: any) => {
+              const evt = e?.event ?? e;
+              return evt?.type === 'node-processed' && evt?.nodeId === upstreamNode.id;
+            })
+            .slice(-1);
+
+          if (recentUpstream.length > 0) {
+            const payload = recentUpstream[0]?.event?.payload;
+            if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+              const upstreamOutputFields = Object.keys(payload);
+              // Skip if this looks like an error signal, not a data payload
+              const isErrorLike = upstreamOutputFields.length <= 3
+                && upstreamOutputFields.includes('error')
+                && upstreamOutputFields.includes('timestamp');
+              if (!isErrorLike && upstreamOutputFields.length > 0) {
+                symptoms.push({
+                  type: 'contract-mismatch',
+                  pieceId,
+                  detail: `Upstream '${upstreamNode.id}' output fields: [${upstreamOutputFields.join(', ')}]. ` +
+                    `If '${pieceId}' expects different field names (e.g., from an earlier data shape), ` +
+                    `adjust the upstream handler or the downstream input.`,
+                  evidence: {
+                    upstreamPieceId: upstreamNode.id,
+                    upstreamOutputFields,
+                    upstreamPayload: payload,
+                  },
+                });
+                break; // One upstream mismatch is enough
+              }
+            }
+          }
+        }
+      }
     }
 
     // ── Build diagnosis ──────────────────────────────────────
@@ -511,17 +574,18 @@ export class Healer {
                   pieceId: contractMismatch.evidence.upstreamPieceId,
                   detail: {
                     note: `Upstream piece '${contractMismatch.evidence.upstreamPieceId}' transforms data in a way that breaks '${pieceId}'. ` +
-                      `Fix: adjust the upstream handler to include the '${contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', ')}' field, ` +
-                      `or adjust '${pieceId}' to read from the transformed shape.`,
+                      `Fix: adjust the upstream handler to include the '${contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', ') ?? 'expected'}' field, ` +
+                      `or adjust '${pieceId}' to read from the transformed shape. ` +
+                      `Upstream output fields: [${(contractMismatch.evidence.upstreamKeys ?? contractMismatch.evidence.upstreamOutputFields ?? []).join(', ')}]`,
                     upstreamPieceId: contractMismatch.evidence.upstreamPieceId,
-                    missingField: contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', '),
-                    upstreamKeys: contractMismatch.evidence.upstreamKeys,
+                    missingField: contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', ') ?? 'check upstream output fields',
+                    upstreamKeys: contractMismatch.evidence.upstreamKeys ?? contractMismatch.evidence.upstreamOutputFields,
                   },
                 },
               ],
               risk: 'moderate',
             },
-            confidence: 'medium',
+            confidence: contractMismatch.evidence?.missingField || contractMismatch.evidence?.missingFields ? 'medium' : 'low',
           };
         }
 
