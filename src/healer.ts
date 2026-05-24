@@ -385,8 +385,11 @@ export class Healer {
           /cannot read propert.*?'(\w+)'/i,
           /undefined.*\.(\w+)/i,
           /property.*?'(\w+)'.*?not exist/i,
-          /empty\s+\w+\s+(\w+)/i,  // "Empty search query" → "query"
-          /empty\s+(\w+)/i,         // "Empty query" → "query"
+          /(\w+)\s+is\s+empty/i,    // "Search query is empty" → "query"
+          /(\w+)\s+is\s+required/i,  // "Query is required" → "query"
+          /(\w+)\s+not\s+found/i,    // "Query not found" → "query"
+          /empty\s+\w+\s+(\w+)/i,   // "Empty search query" → "query"
+          /empty\s+(\w+)/i,          // "Empty query" → "query"
           /missing\s+(?:field\s+)?['"?]?(\w+)['"?]?/i,
           /invalid\s+(\w+)/i,
         ];
@@ -672,11 +675,18 @@ export class Healer {
         }
 
         // Note that the handler code needs fixing
+        let handlerNote = `Handler on '${pieceId}' throws: "${primary.detail}". Fix the handler source code.`;
+        // If upstream data evidence is available, suggest what might need to change
+        if (primary.evidence?.upstreamPieceId && primary.evidence?.upstreamOutputFields) {
+          const upstreamFields = primary.evidence.upstreamOutputFields;
+          handlerNote += ` Upstream '${primary.evidence.upstreamPieceId}' provides: [${upstreamFields.join(', ')}]. ` +
+            `Check if the handler reads a field that was renamed or removed upstream.`;
+        }
         actions.push({
           type: 'replace-handler',
           pieceId,
           detail: {
-            note: `Handler on '${pieceId}' throws: "${primary.detail}". Fix the handler source code.`,
+            note: handlerNote,
             error: primary.evidence?.testError ?? primary.evidence?.errorSignal?.error,
           },
         });

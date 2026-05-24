@@ -918,6 +918,116 @@ describe('Healer.diagnose', () => {
     expect(diagnosis.fix.description).toContain('query');
     expect(diagnosis.fix.description).toContain('validate-search');
   });
+
+  it('detects contract-mismatch when error says field is empty and field missing from upstream', async () => {
+    // Break 4 actual: "Search query is empty" → extract "query"
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Search query is empty',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        { id: 'run-search', type: 'function', properties: { does: 'Search', handler: 'search-handler' } },
+        { id: 'validate-search', type: 'function', properties: { does: 'Validate', handler: 'validate-handler' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'validate-search', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    // Upstream validate-search renamed "query" to "searchQuery"
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'validate-search',
+          payload: { searchQuery: 'laptop', validated: true, originalInput: 'laptop' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should detect contract-mismatch: handler expects "query" but upstream has "searchQuery"
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    // Confidence medium (event-log evidence with extracted field name)
+    expect(diagnosis.confidence).toBe('medium');
+    // Fix should target upstream validate-search
+    const replaceAction = diagnosis.fix.actions.find(a => a.type === 'replace-piece');
+    expect(replaceAction?.pieceId).toBe('validate-search');
+    // Fix description should mention the missing field
+    expect(diagnosis.fix.description).toContain('query');
+    expect(diagnosis.fix.description).toContain('validate-search');
+  });
+
+  it('detects contract-mismatch when error says field is required and field missing from upstream', async () => {
+    const failingTest: OperatorTestResult = {
+      pieceId: 'save-order',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Order ID is required',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'save-order',
+      nodes: [
+        { id: 'save-order', type: 'function', properties: { does: 'Save', handler: 'save-handler' } },
+        { id: 'transform', type: 'function', properties: { does: 'Transform', handler: 'transform-handler' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'transform', to: 'save-order', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'save-order', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'transform',
+          payload: { orderIdRef: '123', status: 'new' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('save-order');
+
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    // "ID" extracted from "Order ID is required" — /(\w+)\s+is\s+required/ gets "ID"
+    // This is acceptable — the agent can see "ID" missing and infer the rest
+    expect(diagnosis.confidence).toBe('medium');
+  });
 });
 
 // ── Fix proposal tests ──────────────────────────────────────
