@@ -799,8 +799,124 @@ describe('Healer.diagnose', () => {
     // Fix should mention the upstream piece and its output fields
     expect(diagnosis.fix.description).toContain('validate-search');
     expect(diagnosis.fix.description).toContain('searchQuery');
-    // Confidence should be low (no declared contracts, heuristic evidence)
-    expect(diagnosis.confidence).toBe('low');
+    // Confidence should be medium (has missingField evidence from event log)
+    expect(diagnosis.confidence).toBe('medium');
+  });
+
+  it('does NOT add contract-mismatch when upstream data matches handler expectation', async () => {
+    // Break 1 scenario: handler is broken (throws "Database connection failed"),
+    // but upstream search-input correctly provides {query: "laptop"}.
+    // The handler error doesn't reference a field name, so no contract-mismatch
+    // should be added.
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Database connection failed',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        { id: 'run-search', type: 'function', properties: { does: 'Search', handler: 'search-handler' } },
+        { id: 'search-input', type: 'function', properties: { does: 'Input source' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'search-input', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    // Event log shows search-input correctly provides {query: "laptop"}
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'search-input',
+          payload: { query: 'laptop' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should NOT detect contract-mismatch — the error doesn't reference a field
+    // name, and even if it did, upstream provides it
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(false);
+    // Root cause should be handler-error (the handler is broken)
+    expect(diagnosis.rootCause).toBe('handler-error');
+    // Upstream data should be included as evidence on the handler-error symptom
+    const handlerSymptom = diagnosis.symptoms.find(s => s.type === 'handler-error');
+    expect(handlerSymptom?.evidence?.upstreamPieceId).toBe('search-input');
+    expect(handlerSymptom?.evidence?.upstreamOutputFields).toEqual(['query']);
+    // Description should include upstream info
+    expect(diagnosis.fix.description).toContain('search-input');
+    expect(diagnosis.fix.description).toContain('query');
+  });
+
+  it('detects contract-mismatch when error mentions field missing from upstream output', async () => {
+    // Error "Empty search query" → extract "query" → upstream has "searchQuery" not "query"
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Empty search query',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        { id: 'run-search', type: 'function', properties: { does: 'Search', handler: 'search-handler' } },
+        { id: 'validate-search', type: 'function', properties: { does: 'Validate' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'validate-search', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    // Upstream validate-search renamed "query" to "searchQuery"
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'validate-search',
+          payload: { searchQuery: 'laptop', validated: true, originalQuery: 'laptop' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should detect contract-mismatch: handler expects "query" but upstream has "searchQuery"
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    expect(diagnosis.fix.description).toContain('query');
+    expect(diagnosis.fix.description).toContain('validate-search');
   });
 });
 

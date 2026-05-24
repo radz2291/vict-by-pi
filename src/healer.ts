@@ -370,50 +370,114 @@ export class Healer {
         }
       }
 
-      // Event-log based contract mismatch fallback
-      // When pieces don't declare input/output contracts, we can still detect
-      // shape mismatches by checking what data actually flowed from upstream.
-      // This fires when handler-error exists AND no contract-mismatch was already found
-      // AND there's upstream event log data available.
+      // Event-log field verification: extract field names from the handler error
+      // message and check whether they exist in the upstream output. Only adds
+      // contract-mismatch when there's POSITIVE EVIDENCE the field is missing.
       if (
         !symptoms.some(s => s.type === 'contract-mismatch' && s.pieceId === pieceId)
         && handlerError
         && incomingEdgesForUpstream.length > 0
       ) {
-        for (const edge of incomingEdgesForUpstream) {
-          const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
-          if (!upstreamNode) continue;
+        // Try to extract a field name from the error message using common patterns
+        const errorStr = handlerError.detail ?? '';
+        let extractedField: string | null = null;
+        const fieldPatterns = [
+          /cannot read propert.*?'(\w+)'/i,
+          /undefined.*\.(\w+)/i,
+          /property.*?'(\w+)'.*?not exist/i,
+          /empty\s+\w+\s+(\w+)/i,  // "Empty search query" → "query"
+          /empty\s+(\w+)/i,         // "Empty query" → "query"
+          /missing\s+(?:field\s+)?['"?]?(\w+)['"?]?/i,
+          /invalid\s+(\w+)/i,
+        ];
+        for (const pattern of fieldPatterns) {
+          const m = errorStr.match(pattern);
+          if (m) {
+            extractedField = m[1];
+            break;
+          }
+        }
 
-          // Find the most recent output from the upstream piece in the event log
-          const recentUpstream = eventLog
-            .filter((e: any) => {
-              const evt = e?.event ?? e;
-              return evt?.type === 'node-processed' && evt?.nodeId === upstreamNode.id;
-            })
-            .slice(-1);
+        if (extractedField) {
+          for (const edge of incomingEdgesForUpstream) {
+            const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
+            if (!upstreamNode) continue;
 
-          if (recentUpstream.length > 0) {
-            const payload = recentUpstream[0]?.event?.payload;
-            if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-              const upstreamOutputFields = Object.keys(payload);
-              // Skip if this looks like an error signal, not a data payload
-              const isErrorLike = upstreamOutputFields.length <= 3
-                && upstreamOutputFields.includes('error')
-                && upstreamOutputFields.includes('timestamp');
-              if (!isErrorLike && upstreamOutputFields.length > 0) {
-                symptoms.push({
-                  type: 'contract-mismatch',
-                  pieceId,
-                  detail: `Upstream '${upstreamNode.id}' output fields: [${upstreamOutputFields.join(', ')}]. ` +
-                    `If '${pieceId}' expects different field names (e.g., from an earlier data shape), ` +
-                    `adjust the upstream handler or the downstream input.`,
-                  evidence: {
-                    upstreamPieceId: upstreamNode.id,
-                    upstreamOutputFields,
-                    upstreamPayload: payload,
-                  },
-                });
-                break; // One upstream mismatch is enough
+            // Get the upstream output shape from event log
+            const recentUpstream = eventLog
+              .filter((e: any) => {
+                const evt = e?.event ?? e;
+                return evt?.type === 'node-processed' && evt?.nodeId === upstreamNode.id;
+              })
+              .slice(-1);
+
+            if (recentUpstream.length > 0) {
+              const payload = recentUpstream[0]?.event?.payload;
+              if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+                const upstreamKeys = Object.keys(payload);
+                // Skip error-signal-shaped payloads
+                const isErrorLike = upstreamKeys.length <= 3
+                  && upstreamKeys.includes('error')
+                  && upstreamKeys.includes('timestamp');
+                if (isErrorLike) continue;
+
+                // Check: does the extracted field exist in the upstream output?
+                const fieldExists = upstreamKeys.includes(extractedField);
+                if (!fieldExists) {
+                  // Positive evidence: the handler references a field that
+                  // doesn't exist in the upstream output → contract mismatch
+                  symptoms.push({
+                    type: 'contract-mismatch',
+                    pieceId,
+                    detail: `Handler expects '${extractedField}' but upstream '${upstreamNode.id}' outputs: [${upstreamKeys.join(', ')}]. ` +
+                      `The data shape changed between '${upstreamNode.id}' and '${pieceId}'.`,
+                    evidence: {
+                      missingField: extractedField,
+                      upstreamPieceId: upstreamNode.id,
+                      upstreamKeys,
+                    },
+                  });
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // If no contract-mismatch was found, add upstream data shape as evidence
+        // on the handler-error symptom (not a new symptom — just enrichment)
+        // This gives the agent enough info to investigate further.
+        if (!symptoms.some(s => s.type === 'contract-mismatch' && s.pieceId === pieceId)) {
+          for (const edge of incomingEdgesForUpstream) {
+            const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
+            if (!upstreamNode) continue;
+
+            const recentUpstream = eventLog
+              .filter((e: any) => {
+                const evt = e?.event ?? e;
+                return evt?.type === 'node-processed' && evt?.nodeId === upstreamNode.id;
+              })
+              .slice(-1);
+
+            if (recentUpstream.length > 0) {
+              const payload = recentUpstream[0]?.event?.payload;
+              if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+                const upstreamKeys = Object.keys(payload);
+                const isErrorLike = upstreamKeys.length <= 3
+                  && upstreamKeys.includes('error')
+                  && upstreamKeys.includes('timestamp');
+                if (!isErrorLike && upstreamKeys.length > 0) {
+                  // Enrich the handler-error symptom with upstream data evidence
+                  const handlerSymptom = symptoms.find(s => s.type === 'handler-error' && s.pieceId === pieceId);
+                  if (handlerSymptom) {
+                    handlerSymptom.evidence = {
+                      ...handlerSymptom.evidence,
+                      upstreamPieceId: upstreamNode.id,
+                      upstreamOutputFields: upstreamKeys,
+                    };
+                  }
+                  break;
+                }
               }
             }
           }
@@ -617,12 +681,16 @@ export class Healer {
           },
         });
 
+        const upstreamNote = primary.evidence?.upstreamPieceId && primary.evidence?.upstreamOutputFields
+          ? ` Upstream '${primary.evidence.upstreamPieceId}' provides: [${primary.evidence.upstreamOutputFields.join(', ')}]`
+          : '';
+
         return {
           pieceId,
           symptoms,
           rootCause: 'handler-error',
           fix: {
-            description: `Handler on '${pieceId}' throws: "${primary.detail}"`,
+            description: `Handler on '${pieceId}' throws: "${primary.detail}"${upstreamNote}`,
             actions,
             risk: hasMissingErrorWire ? 'safe' : 'moderate',
           },
@@ -724,7 +792,7 @@ export class Healer {
             ],
             risk: 'destructive',
           },
-          confidence: 'high',
+          confidence: 'low',
         };
       }
 
