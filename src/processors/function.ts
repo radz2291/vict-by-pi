@@ -254,8 +254,8 @@ function buildTargets(
   let navigateTo: string | undefined;
 
   if (result && typeof result === 'object') {
-    if (result.branch) {
-      branch = result.branch;
+    if (result.branch !== undefined && result.branch !== null) {
+      branch = String(result.branch);
       data = result.data;
     }
     if (result.__navigate__) {

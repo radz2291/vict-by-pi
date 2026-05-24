@@ -293,7 +293,20 @@ async function executeRoute(
   _ctx: BehaviorContext
 ): Promise<any> {
   const { field, branches } = config.fields;
-  const value = String(payload[field]);
+
+  if (!field) {
+    throw new Error(`Route behavior on piece requires a 'field' property — got: ${JSON.stringify(config.fields)}`);
+  }
+  if (!branches || typeof branches !== 'object') {
+    throw new Error(`Route behavior on piece requires a 'branches' object — got: ${JSON.stringify(branches)}`);
+  }
+
+  const rawValue = payload[field];
+  if (rawValue === undefined || rawValue === null) {
+    throw new Error(`Route behavior: field '${field}' not found in payload — available keys: ${Object.keys(payload).join(', ')}`);
+  }
+
+  const value = String(rawValue);
   const branch = branches[value] ?? branches['_'] ?? value;
   return { branch, data: payload };
 }

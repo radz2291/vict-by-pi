@@ -582,6 +582,65 @@ describe('route behavior', () => {
 
     expect(result.branch).toBe('pending');
   });
+
+  it('throws when field is missing from config', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        branches: { ok: 'success' },
+      },
+    };
+
+    await expect(
+      executeBehavior(config, { status: 'ok' }, makeCtx())
+    ).rejects.toThrow(/requires a 'field' property/);
+  });
+
+  it('throws when branches is missing from config', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'status',
+      },
+    };
+
+    await expect(
+      executeBehavior(config, { status: 'ok' }, makeCtx())
+    ).rejects.toThrow(/requires a 'branches' object/);
+  });
+
+  it('throws when field value is not in payload', async () => {
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'category',
+        branches: { billing: 'finance' },
+      },
+    };
+
+    await expect(
+      executeBehavior(config, { status: 'ok' }, makeCtx())
+    ).rejects.toThrow(/field 'category' not found in payload/);
+  });
+
+  it('handles empty-string branch value', async () => {
+    // Edge case: branch resolves to empty string
+    const config: BehaviorConfig = {
+      type: 'route',
+      fields: {
+        field: 'status',
+        branches: { '': 'empty-branch' },
+      },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { status: '', text: 'empty status' },
+      makeCtx()
+    );
+
+    expect(result.branch).toBe('empty-branch');
+  });
 });
 
 // ── 5. pick ─────────────────────────────────────────────────
