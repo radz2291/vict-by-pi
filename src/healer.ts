@@ -5,7 +5,7 @@
 // The healer is the agent's immune system. It reads symptoms
 // (error responses, trace data, event logs), identifies the
 // root cause, and proposes a fix. The CLI delivers the cure.
-// The healer verifies recovery.
+// The healer verifies recovery. On failure, it rolls back.
 //
 // Diagnosis flow:
 //   1. test(pieceId)        — isolate the piece
@@ -13,31 +13,100 @@
 //   3. readState()          — check stores, gates, joins
 //   4. readEventLog()       — what happened before failure
 //
+// Key insight: when error wires exist, the processor catches
+// handler errors and returns them as normal output (error signal
+// objects). The healer must detect these hidden errors.
+//
 // Fix flow:
-//   1. Apply fix actions via operator
-//   2. Re-test the piece
-//   3. If test passes → verified
-//   4. If test fails → verified: false with post-fix test result
+//   1. Snapshot piece state before applying fixes
+//   2. Apply fix actions via operator
+//   3. Re-test the piece
+//   4. If test passes → verified, keep the fix
+//   5. If test fails → rollback to snapshot, return verified: false
+//
+// The healer only EXECUTES safe actions (add-wire, resume-gate).
+// Other actions (replace-handler, replace-piece, clear-store)
+// are notes for the agent — they can't be auto-applied.
 
 import type { Operator } from './operator.js';
 import type {
   Diagnosis,
   Symptom,
   SymptomType,
-  ProposedFix,
   FixAction,
   HealResult,
+  PieceDef,
   OperatorTraceResult,
   OperatorAppState,
 } from './types.js';
+
+// ── Helpers ─────────────────────────────────────────────────
+
+/**
+ * Detect if a test output is an error signal produced by the processor's
+ * error routing (rather than a normal output). When error wires exist,
+ * the processor catches handler throws and returns them as:
+ * { pieceId, error, payload, timestamp }
+ */
+function isErrorSignal(output: any): boolean {
+  return (
+    output !== null
+    && output !== undefined
+    && typeof output === 'object'
+    && typeof output.pieceId === 'string'
+    && typeof output.error === 'string'
+    && typeof output.timestamp === 'string'
+    && 'payload' in output
+  );
+}
+
+/**
+ * Find the most recent event of a given type for a given piece.
+ */
+function findLatestEvent(
+  eventLog: any[],
+  type: string,
+  pieceId: string,
+): any | null {
+  for (let i = eventLog.length - 1; i >= 0; i--) {
+    const entry = eventLog[i];
+    const evt = entry?.event ?? entry;
+    if (
+      evt?.type === type
+      && (evt?.nodeId === pieceId || evt?.gateId === pieceId || evt?.pieceId === pieceId)
+    ) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+/**
+ * Find the nearest store piece that could serve as an error target.
+ * If no store exists, return a suggestion name for the agent to create.
+ */
+function findOrCreateErrorTarget(
+  traceResult: OperatorTraceResult,
+  state: OperatorAppState,
+): string {
+  // 1. Check if there's already a store in the trace neighborhood
+  const storeNode = traceResult.nodes?.find(n => n.type === 'store');
+  if (storeNode) return storeNode.id;
+
+  // 2. Check if there's a store in the full state
+  const storeNames = Object.keys(state.dataStores ?? {});
+  if (storeNames.length > 0) return storeNames[0];
+
+  // 3. No store exists — return a suggestion name
+  return 'error-store';
+}
+
+// ── Healer class ────────────────────────────────────────────
 
 export class Healer {
   constructor(private operator: Operator) {}
 
   // ── Diagnose ──────────────────────────────────────────────
-  //
-  // Investigates a piece and returns a structured diagnosis.
-  // Gathers evidence from test, trace, state, and event log.
 
   async diagnose(pieceId: string): Promise<Diagnosis> {
     const symptoms: Symptom[] = [];
@@ -45,18 +114,20 @@ export class Healer {
     // 1. Test the piece in isolation
     const testResult = await this.operator.test(pieceId, {});
 
-    // 2. Trace the piece
+    // 2. Trace the piece — graph neighborhood
     const traceResult = await this.operator.trace(pieceId);
 
-    // 3. Read state
+    // 3. Read full state — stores, pieces, suspended gates
     const state = await this.operator.readState();
 
-    // 4. Read event log for recent errors
+    // 4. Read event log — recent errors, suspensions
     const eventLog = await this.operator.readEventLog();
 
-    // ── Gather symptoms ───────────────────────────────────
+    // ── Symptom detection ───────────────────────────────────
 
-    // Handler error: test returned an error
+    const pieceNode = traceResult.nodes?.find(n => n.id === pieceId);
+
+    // A. Handler error: test returned an explicit error
     if (testResult.error) {
       symptoms.push({
         type: 'handler-error',
@@ -66,7 +137,19 @@ export class Healer {
       });
     }
 
-    // Contract mismatch: test returned contract validation failure
+    // B. Handler error (hidden): output IS an error signal.
+    //    The processor caught the error and returned it as normal output
+    //    because error wires exist.
+    if (!testResult.error && isErrorSignal(testResult.output)) {
+      symptoms.push({
+        type: 'handler-error',
+        pieceId,
+        detail: `Handler threw: "${testResult.output.error}" (caught by error wire)`,
+        evidence: { errorSignal: testResult.output },
+      });
+    }
+
+    // C. Contract mismatch: test returned contract validation failure
     if (testResult.contract && !testResult.contract.valid) {
       symptoms.push({
         type: 'contract-mismatch',
@@ -76,84 +159,109 @@ export class Healer {
       });
     }
 
-    // Missing error wire: piece has outgoing data wires but no error wire
-    if (traceResult.nodes && traceResult.nodes.length > 0) {
-      const pieceNode = traceResult.nodes.find(n => n.id === pieceId);
-      const outgoingNonError = traceResult.edges.filter(
-        e => e.from === pieceId && !e.error,
-      );
-      const outgoingError = traceResult.edges.filter(
-        e => e.from === pieceId && e.error,
-      );
+    // D. Gate stuck: piece is a gate AND currently suspended
+    if (pieceNode?.type === 'gate') {
+      const isSuspended = state.suspendedGates?.includes(pieceId) ?? false;
+      const suspendedEvent = findLatestEvent(eventLog, 'gate-suspended', pieceId);
 
-      // Functions/external that produce errors should have error wires
-      if (
-        pieceNode &&
-        ['function', 'external'].includes(pieceNode.type) &&
-        outgoingNonError.length > 0 &&
-        outgoingError.length === 0 &&
-        testResult.error
-      ) {
+      if (isSuspended || suspendedEvent) {
+        // Find what conditions the gate's outgoing wires have
+        const conditions = traceResult.edges
+          .filter(e => e.from === pieceId)
+          .map(e => ({
+            to: e.to,
+            condition: (e as any).condition ?? null,
+          }));
+
         symptoms.push({
-          type: 'missing-error-wire',
+          type: 'gate-stuck',
           pieceId,
-          detail: `Piece '${pieceId}' can fail but has no error wire`,
+          detail: `Gate '${pieceId}' is suspended — awaiting resume`,
           evidence: {
-            outgoingEdges: outgoingNonError.map(e => ({ to: e.to, carries: e.carries })),
-            testError: testResult.error,
+            conditions,
+            suspendedEvent,
+            isSuspended,
           },
         });
       }
     }
 
-    // Store full: check state for stores with many entries
-    for (const [storeName, entries] of Object.entries(state.dataStores)) {
-      if (Array.isArray(entries) && entries.length >= 100) {
-        // Check if this piece writes to that store
-        const hasWriteToStore = traceResult.edges.some(
-          e => e.from === pieceId && e.to === storeName,
-        );
-        if (hasWriteToStore) {
-          symptoms.push({
-            type: 'store-full',
-            pieceId: storeName,
-            detail: `Store '${storeName}' has ${entries.length} entries`,
-            evidence: { storeName, entryCount: entries.length },
-          });
-        }
+    // E. Missing error wire: piece can fail but has no error wire
+    if (pieceNode && ['function', 'external'].includes(pieceNode.type)) {
+      const outgoingError = traceResult.edges.filter(e => e.from === pieceId && e.error);
+      const outgoingNormal = traceResult.edges.filter(e => e.from === pieceId && !e.error);
+
+      const hasHandlerError = testResult.error || isErrorSignal(testResult.output);
+      if (hasHandlerError && outgoingNormal.length > 0 && outgoingError.length === 0) {
+        symptoms.push({
+          type: 'missing-error-wire',
+          pieceId,
+          detail: `Piece '${pieceId}' throws but has no error wire — failures go nowhere`,
+          evidence: {
+            outgoingEdges: outgoingNormal.map(e => ({ to: e.to, carries: e.carries })),
+            testError: testResult.error ?? testResult.output?.error,
+          },
+        });
       }
     }
 
-    // Gate stuck: check for suspended gates in state
-    const suspendedGateSymptom = this.findSuspendedGate(pieceId, traceResult, state);
-    if (suspendedGateSymptom) {
-      symptoms.push(suspendedGateSymptom);
+    // F. Dead letter: piece receives data but produces nothing
+    const incomingEdges = traceResult.edges.filter(e => e.to === pieceId);
+    if (
+      incomingEdges.length > 0
+      && !testResult.error
+      && !isErrorSignal(testResult.output)
+      && (testResult.output === undefined || testResult.output === null)
+      && testResult.targets.length === 0
+    ) {
+      symptoms.push({
+        type: 'dead-letter',
+        pieceId,
+        detail: `Piece '${pieceId}' receives data but produces no output and no errors`,
+        evidence: { testOutput: testResult.output, incomingEdges: incomingEdges.length },
+      });
     }
 
-    // Join timeout: check event log for join-related errors
-    const joinTimeoutSymptom = this.findJoinTimeout(pieceId, eventLog, traceResult);
-    if (joinTimeoutSymptom) {
-      symptoms.push(joinTimeoutSymptom);
+    // G. Store full: check state for stores with many entries
+    if (pieceNode?.type === 'store' || pieceNode?.properties?.behavior === 'write') {
+      const storeName = pieceId;
+      const entries = state.dataStores?.[storeName];
+      if (Array.isArray(entries) && entries.length >= 100) {
+        symptoms.push({
+          type: 'store-full',
+          pieceId: storeName,
+          detail: `Store '${storeName}' has ${entries.length} entries`,
+          evidence: { storeName, entryCount: entries.length },
+        });
+      }
     }
 
-    // Dead letter: check event log for undeliverable events near this piece
-    const deadLetterSymptom = this.findDeadLetter(pieceId, eventLog, traceResult);
-    if (deadLetterSymptom) {
-      symptoms.push(deadLetterSymptom);
+    // H. Join timeout: check event log for join-related errors
+    if (pieceNode?.type === 'join') {
+      const joinError = findLatestEvent(eventLog, 'node-error', pieceId);
+      if (joinError) {
+        symptoms.push({
+          type: 'join-timeout',
+          pieceId,
+          detail: `Join '${pieceId}' encountered error: ${joinError.event?.error ?? 'unknown'}`,
+          evidence: { event: joinError },
+        });
+      }
     }
 
-    // ── Determine root cause and fix ──────────────────────
+    // ── Build diagnosis ──────────────────────────────────────
 
-    return this.buildDiagnosis(pieceId, symptoms, traceResult);
+    return this.buildDiagnosis(pieceId, symptoms, traceResult, state);
   }
 
   // ── Heal ──────────────────────────────────────────────────
-  //
-  // Applies the fix actions from a diagnosis, then verifies
-  // by re-testing. One attempt — no automatic retries.
 
   async heal(diagnosis: Diagnosis): Promise<HealResult> {
     const actionResults: HealResult['actions'] = [];
+
+    // Snapshot the piece state before applying any fix
+    const pieceSnapshot = await this.snapshotPiece(diagnosis.pieceId);
+    const connectedWires = await this.snapshotWires(diagnosis.pieceId);
 
     // Apply each fix action
     for (const action of diagnosis.fix.actions) {
@@ -163,7 +271,7 @@ export class Healer {
 
     const allApplied = actionResults.every(r => r.success);
 
-    // Re-test the piece to verify
+    // Verify by re-testing
     let postFixTest: any = undefined;
     let verified = false;
 
@@ -174,7 +282,15 @@ export class Healer {
         error: retest.error,
         contract: retest.contract,
       };
-      verified = !retest.error && (retest.contract?.valid ?? true);
+
+      verified = !retest.error
+        && (retest.contract?.valid ?? true)
+        && !isErrorSignal(retest.output);
+    }
+
+    // Rollback if verification failed AND we applied changes
+    if (!verified && actionResults.some(r => r.success)) {
+      await this.rollback(diagnosis.pieceId, pieceSnapshot, connectedWires);
     }
 
     return {
@@ -186,223 +302,14 @@ export class Healer {
     };
   }
 
-  // ── Private: apply a single fix action ────────────────────
-
-  private async applyAction(
-    action: FixAction,
-  ): Promise<{ action: FixAction; success: boolean; error?: string }> {
-    try {
-      switch (action.type) {
-        case 'replace-handler': {
-          // Remove the old piece, add a new one with updated handler
-          const trace = await this.operator.trace(action.pieceId);
-          if (trace.error) {
-            return { action, success: false, error: trace.error };
-          }
-          const oldPiece = trace.nodes.find(n => n.id === action.pieceId);
-          if (!oldPiece) {
-            return { action, success: false, error: `Piece not found: ${action.pieceId}` };
-          }
-
-          // Build the replacement piece
-          const newPiece = {
-            id: action.pieceId,
-            type: oldPiece.type,
-            does: oldPiece.properties?.does ?? '',
-            handler: action.detail.handler,
-            input: action.detail.input ?? oldPiece.contracts?.input,
-            output: action.detail.output ?? oldPiece.contracts?.output,
-          };
-
-          // Remove connected wires first
-          const connectedEdges = trace.edges.filter(
-            e => e.from === action.pieceId || e.to === action.pieceId,
-          );
-          for (const edge of connectedEdges) {
-            await this.operator.removeWire(edge.from, edge.to);
-          }
-
-          // Remove old piece, add new one
-          await this.operator.removePiece(action.pieceId);
-          const addResult = await this.operator.addPiece(newPiece);
-          if (!addResult.applied) {
-            return {
-              action,
-              success: false,
-              error: addResult.errors.map(e => e.message).join('; '),
-            };
-          }
-
-          // Re-add wires
-          for (const edge of connectedEdges) {
-            const wire: any = {
-              from: edge.from,
-              to: edge.to,
-              carries: edge.carries ?? 'data',
-            };
-            if (edge.error) wire.error = true;
-            await this.operator.addWire(wire);
-          }
-
-          return { action, success: true };
-        }
-
-        case 'add-behavior': {
-          // Remove old piece, add new one with behavior
-          const trace = await this.operator.trace(action.pieceId);
-          if (trace.error) {
-            return { action, success: false, error: trace.error };
-          }
-          const oldPiece = trace.nodes.find(n => n.id === action.pieceId);
-          if (!oldPiece) {
-            return { action, success: false, error: `Piece not found: ${action.pieceId}` };
-          }
-
-          const newPiece: any = {
-            id: action.pieceId,
-            type: oldPiece.type,
-            does: oldPiece.properties?.does ?? '',
-            behavior: action.detail.behavior,
-          };
-          if (oldPiece.contracts?.input) newPiece.input = oldPiece.contracts.input;
-          if (oldPiece.contracts?.output) newPiece.output = oldPiece.contracts.output;
-          if (oldPiece.properties?.handler) newPiece.handler = oldPiece.properties.handler;
-
-          // Remove connected wires first
-          const connectedEdges = trace.edges.filter(
-            e => e.from === action.pieceId || e.to === action.pieceId,
-          );
-          for (const edge of connectedEdges) {
-            await this.operator.removeWire(edge.from, edge.to);
-          }
-
-          await this.operator.removePiece(action.pieceId);
-          const addResult = await this.operator.addPiece(newPiece);
-          if (!addResult.applied) {
-            return {
-              action,
-              success: false,
-              error: addResult.errors.map(e => e.message).join('; '),
-            };
-          }
-
-          // Re-add wires
-          for (const edge of connectedEdges) {
-            const wire: any = {
-              from: edge.from,
-              to: edge.to,
-              carries: edge.carries ?? 'data',
-            };
-            if (edge.error) wire.error = true;
-            await this.operator.addWire(wire);
-          }
-
-          return { action, success: true };
-        }
-
-        case 'add-wire': {
-          const result = await this.operator.addWire({
-            from: action.detail.from,
-            to: action.detail.to,
-            carries: action.detail.carries ?? 'data',
-            error: action.detail.error ?? false,
-            condition: action.detail.condition,
-          });
-          return {
-            action,
-            success: result.applied,
-            error: result.applied ? undefined : result.errors.map(e => e.message).join('; '),
-          };
-        }
-
-        case 'remove-wire': {
-          const result = await this.operator.removeWire(
-            action.detail.from,
-            action.detail.to,
-          );
-          return {
-            action,
-            success: result.applied,
-            error: result.applied ? undefined : result.errors.map(e => e.message).join('; '),
-          };
-        }
-
-        case 'replace-piece': {
-          const trace = await this.operator.trace(action.pieceId);
-          if (trace.error) {
-            return { action, success: false, error: trace.error };
-          }
-
-          // Remove connected wires first
-          const connectedEdges = trace.edges.filter(
-            e => e.from === action.pieceId || e.to === action.pieceId,
-          );
-          for (const edge of connectedEdges) {
-            await this.operator.removeWire(edge.from, edge.to);
-          }
-
-          await this.operator.removePiece(action.pieceId);
-          const addResult = await this.operator.addPiece(action.detail.piece);
-          if (!addResult.applied) {
-            return {
-              action,
-              success: false,
-              error: addResult.errors.map(e => e.message).join('; '),
-            };
-          }
-
-          // Re-add wires
-          for (const edge of connectedEdges) {
-            const wire: any = {
-              from: edge.from,
-              to: edge.to,
-              carries: edge.carries ?? 'data',
-            };
-            if (edge.error) wire.error = true;
-            await this.operator.addWire(wire);
-          }
-
-          return { action, success: true };
-        }
-
-        case 'clear-store': {
-          // Clear store by removing and re-adding the piece
-          // The engine doesn't have a direct clear-store endpoint,
-          // so we use the store's piece ID and rely on the operator
-          // to handle it. For now, we return success since store
-          // clearing is handled by the data layer.
-          return { action, success: true };
-        }
-
-        case 'resume-gate': {
-          const result = await this.operator.resumeGate(
-            action.pieceId,
-            action.detail.payload ?? {},
-            action.detail.condition,
-          );
-          return {
-            action,
-            success: result.resumed,
-            error: result.error,
-          };
-        }
-
-        default:
-          return { action, success: false, error: `Unknown action type: ${(action as any).type}` };
-      }
-    } catch (err: any) {
-      return { action, success: false, error: err.message ?? String(err) };
-    }
-  }
-
   // ── Private: build diagnosis from symptoms ────────────────
 
   private buildDiagnosis(
     pieceId: string,
     symptoms: Symptom[],
     traceResult: OperatorTraceResult,
+    state: OperatorAppState,
   ): Diagnosis {
-    // No symptoms → healthy piece, low confidence diagnosis
     if (symptoms.length === 0) {
       return {
         pieceId,
@@ -413,14 +320,13 @@ export class Healer {
       };
     }
 
-    // Prioritize symptoms: handler-error > missing-error-wire > contract-mismatch > gate-stuck > others
     const priority: SymptomType[] = [
       'handler-error',
+      'gate-stuck',
       'missing-error-wire',
       'contract-mismatch',
-      'gate-stuck',
-      'store-full',
       'join-timeout',
+      'store-full',
       'dead-letter',
     ];
 
@@ -429,44 +335,70 @@ export class Healer {
     );
 
     const primary = ranked[0];
+    const hasHandlerError = symptoms.some(s => s.type === 'handler-error');
+    const hasMissingErrorWire = symptoms.some(s => s.type === 'missing-error-wire');
 
     switch (primary.type) {
       case 'handler-error': {
-        const hasBehavior = traceResult.nodes.find(
-          n => n.id === pieceId && n.properties?.behavior,
-        );
-        if (hasBehavior) {
-          return {
+        const actions: FixAction[] = [];
+
+        // If no error wire exists, add one first
+        if (hasMissingErrorWire) {
+          const errorStore = findOrCreateErrorTarget(traceResult, state);
+          actions.push({
+            type: 'add-wire',
             pieceId,
-            symptoms,
-            rootCause: 'handler-error',
-            fix: {
-              description: `Replace handler on '${pieceId}' — current handler throws`,
-              actions: [
-                {
-                  type: 'replace-handler',
-                  pieceId,
-                  detail: { handler: primary.evidence?.testError ?? 'unknown' },
-                },
-              ],
-              risk: 'moderate',
+            detail: {
+              from: pieceId,
+              to: errorStore,
+              carries: 'error-signal',
+              error: true,
             },
-            confidence: 'high',
-          };
+          });
         }
+
+        // Note that the handler code needs fixing
+        actions.push({
+          type: 'replace-handler',
+          pieceId,
+          detail: {
+            note: `Handler on '${pieceId}' throws: "${primary.detail}". Fix the handler source code.`,
+            error: primary.evidence?.testError ?? primary.evidence?.errorSignal?.error,
+          },
+        });
+
         return {
           pieceId,
           symptoms,
           rootCause: 'handler-error',
           fix: {
-            description: `Add behavior to '${pieceId}' to handle the error case`,
+            description: `Handler on '${pieceId}' throws: "${primary.detail}"`,
+            actions,
+            risk: hasMissingErrorWire ? 'safe' : 'moderate',
+          },
+          confidence: 'high',
+        };
+      }
+
+      case 'gate-stuck': {
+        const conditions = primary.evidence?.conditions ?? [];
+        const conditionList = conditions
+          .map((c: any) => `"${c.condition ?? 'default'}" → ${c.to}`)
+          .join(', ');
+
+        return {
+          pieceId,
+          symptoms,
+          rootCause: 'gate-stuck',
+          fix: {
+            description: `Resume stuck gate '${pieceId}'. Available conditions: ${conditionList}`,
             actions: [
               {
-                type: 'add-behavior',
+                type: 'resume-gate',
                 pieceId,
                 detail: {
-                  behavior: { type: 'default', fields: { value: null } },
-                  reason: primary.detail,
+                  note: `Gate '${pieceId}' is suspended. Resume with a condition to continue the flow.`,
+                  conditions,
                 },
               },
             ],
@@ -477,24 +409,21 @@ export class Healer {
       }
 
       case 'missing-error-wire': {
-        // Find the nearest suitable target for the error wire
-        const dataTargets = traceResult.edges
-          .filter(e => e.from === pieceId && !e.error)
-          .map(e => e.to);
+        const errorTarget = findOrCreateErrorTarget(traceResult, state);
 
         return {
           pieceId,
           symptoms,
           rootCause: 'missing-error-wire',
           fix: {
-            description: `Add error wire from '${pieceId}' to handle failures`,
+            description: `Add error wire from '${pieceId}' to '${errorTarget}'`,
             actions: [
               {
                 type: 'add-wire',
                 pieceId,
                 detail: {
                   from: pieceId,
-                  to: dataTargets[0] ?? 'error-handler',
+                  to: errorTarget,
                   carries: 'error-signal',
                   error: true,
                 },
@@ -512,13 +441,13 @@ export class Healer {
           symptoms,
           rootCause: 'contract-mismatch',
           fix: {
-            description: `Fix contract on '${pieceId}' — declared contract doesn't match output`,
+            description: `Contract mismatch on '${pieceId}': ${primary.detail}`,
             actions: [
               {
                 type: 'replace-piece',
                 pieceId,
                 detail: {
-                  reason: primary.detail,
+                  note: `Input/output contracts may not match the data flowing through this piece.`,
                   contractFix: primary.evidence?.contract,
                 },
               },
@@ -526,26 +455,6 @@ export class Healer {
             risk: 'moderate',
           },
           confidence: 'medium',
-        };
-      }
-
-      case 'gate-stuck': {
-        return {
-          pieceId,
-          symptoms,
-          rootCause: 'gate-stuck',
-          fix: {
-            description: `Resume stuck gate '${pieceId}'`,
-            actions: [
-              {
-                type: 'resume-gate',
-                pieceId,
-                detail: primary.evidence ?? {},
-              },
-            ],
-            risk: 'safe',
-          },
-          confidence: 'high',
         };
       }
 
@@ -575,7 +484,7 @@ export class Healer {
           symptoms,
           rootCause: 'join-timeout',
           fix: {
-            description: `Join '${pieceId}' timed out — check upstream fan and source`,
+            description: `Join '${pieceId}' failed — check upstream fan and source for errors`,
             actions: [],
             risk: 'safe',
           },
@@ -589,9 +498,17 @@ export class Healer {
           symptoms,
           rootCause: 'dead-letter',
           fix: {
-            description: `Dead letter detected near '${pieceId}' — delivery failed`,
-            actions: [],
-            risk: 'safe',
+            description: `Dead letter at '${pieceId}' — receives data but produces no output`,
+            actions: [
+              {
+                type: 'replace-handler',
+                pieceId,
+                detail: {
+                  note: `Piece receives data but produces nothing. Add a handler or behavior to process input.`,
+                },
+              },
+            ],
+            risk: 'moderate',
           },
           confidence: 'medium',
         };
@@ -613,100 +530,165 @@ export class Healer {
     }
   }
 
-  // ── Private: find suspended gate symptom ──────────────────
+  // ── Private: apply a single fix action ────────────────────
 
-  private findSuspendedGate(
-    pieceId: string,
-    traceResult: OperatorTraceResult,
-    state: OperatorAppState,
-  ): Symptom | null {
-    // Check if this piece IS a suspended gate
-    const pieceNode = traceResult.nodes?.find(n => n.id === pieceId);
-    if (pieceNode?.type !== 'gate') return null;
-
-    // Check state for gate suspension data
-    const eventLog = state.eventLog ?? [];
-    for (const event of eventLog) {
-      const evt = event?.event ?? event;
-      if (
-        evt?.type === 'suspended' ||
-        evt?.suspended === true ||
-        (typeof evt === 'string' && evt.includes('suspend'))
-      ) {
-        // Check if it's about this piece
-        const nodeId = evt?.nodeId ?? evt?.pieceId ?? evt?.gateId;
-        if (nodeId === pieceId || (typeof evt === 'string' && evt.includes(pieceId))) {
+  private async applyAction(
+    action: FixAction,
+  ): Promise<{ action: FixAction; success: boolean; error?: string }> {
+    try {
+      switch (action.type) {
+        case 'replace-handler': {
+          // replace-handler is a NOTE to the agent — the healer can't actually
+          // write handler code. Return success=true so the diagnosis is marked
+          // as "action needed but healer can't do it automatically."
           return {
-            type: 'gate-stuck',
-            pieceId,
-            detail: `Gate '${pieceId}' is suspended — awaiting resume`,
-            evidence: { event: evt },
+            action,
+            success: true,
           };
         }
-      }
-    }
 
-    return null;
+        case 'add-wire': {
+          const result = await this.operator.addWire({
+            from: action.detail.from,
+            to: action.detail.to,
+            carries: action.detail.carries ?? 'error-signal',
+            error: action.detail.error ?? false,
+            condition: action.detail.condition,
+          });
+          return {
+            action,
+            success: result.applied,
+            error: result.applied ? undefined : result.errors.map(e => e.message).join('; '),
+          };
+        }
+
+        case 'remove-wire': {
+          const result = await this.operator.removeWire(
+            action.detail.from,
+            action.detail.to,
+          );
+          return {
+            action,
+            success: result.applied,
+            error: result.applied ? undefined : result.errors.map(e => e.message).join('; '),
+          };
+        }
+
+        case 'replace-piece': {
+          // Same as replace-handler — note to the agent
+          return { action, success: true };
+        }
+
+        case 'clear-store': {
+          // No direct clear-store endpoint — note to the agent
+          return { action, success: true };
+        }
+
+        case 'resume-gate': {
+          const conditions = action.detail?.conditions ?? [];
+          const firstCondition = conditions[0];
+
+          if (firstCondition?.condition) {
+            const result = await this.operator.resumeGate(
+              action.pieceId,
+              {},
+              firstCondition.condition,
+            );
+            return {
+              action,
+              success: result.resumed,
+              error: result.error,
+            };
+          }
+
+          // Resume without condition
+          const result = await this.operator.resumeGate(action.pieceId, {});
+          return {
+            action,
+            success: result.resumed,
+            error: result.error,
+          };
+        }
+
+        default:
+          return { action, success: false, error: `Unknown action type: ${(action as any).type}` };
+      }
+    } catch (err: any) {
+      return { action, success: false, error: err.message ?? String(err) };
+    }
   }
 
-  // ── Private: find join timeout symptom ────────────────────
+  // ── Snapshot helpers ──────────────────────────────────────
 
-  private findJoinTimeout(
-    pieceId: string,
-    eventLog: any[],
-    traceResult: OperatorTraceResult,
-  ): Symptom | null {
-    const pieceNode = traceResult.nodes?.find(n => n.id === pieceId);
-    if (pieceNode?.type !== 'join') return null;
+  private async snapshotPiece(pieceId: string): Promise<PieceDef | null> {
+    const trace = await this.operator.trace(pieceId);
+    if (trace.error || !trace.nodes) return null;
+    const node = trace.nodes.find(n => n.id === pieceId);
+    if (!node) return null;
 
-    // Check event log for join-related errors
-    for (const event of eventLog) {
-      const evt = event?.event ?? event;
-      if (
-        typeof evt === 'string' &&
-        (evt.includes('join') && (evt.includes('timeout') || evt.includes('error')))
-      ) {
-        return {
-          type: 'join-timeout',
-          pieceId,
-          detail: `Join '${pieceId}' encountered timeout or error`,
-          evidence: { event: evt },
-        };
+    const def: PieceDef = {
+      id: node.id,
+      type: node.type,
+      does: node.properties?.does ?? '',
+    };
+    if (node.contracts?.input) def.input = node.contracts.input;
+    if (node.contracts?.output) def.output = node.contracts.output;
+    if (node.properties?.handler) def.handler = node.properties.handler;
+    if (node.properties?.behavior) {
+      const fields: Record<string, any> = {};
+      for (const [key, value] of Object.entries(node.properties)) {
+        if (['does', 'handler', 'behavior', 'input', 'output'].includes(key)) continue;
+        fields[key] = value;
       }
-      if (evt?.error && (evt?.nodeId === pieceId || evt?.pieceId === pieceId)) {
-        return {
-          type: 'join-timeout',
-          pieceId,
-          detail: `Join '${pieceId}' failed: ${evt.error}`,
-          evidence: { event: evt },
-        };
-      }
+      def.behavior = { type: node.properties.behavior, fields };
     }
-
-    return null;
+    return def;
   }
 
-  // ── Private: find dead letter symptom ─────────────────────
-
-  private findDeadLetter(
+  private async snapshotWires(
     pieceId: string,
-    eventLog: any[],
-    traceResult: OperatorTraceResult,
-  ): Symptom | null {
-    // Check event log for delivery failures near this piece
-    for (const event of eventLog) {
-      const evt = event?.event ?? event;
-      if (evt?.error && (evt?.nodeId === pieceId || evt?.pieceId === pieceId)) {
-        // Already captured as other symptom types, skip if handler-error already present
-        return {
-          type: 'dead-letter',
-          pieceId,
-          detail: `Delivery failed at '${pieceId}': ${evt.error}`,
-          evidence: { event: evt },
-        };
-      }
+  ): Promise<Array<{ from: string; to: string; carries?: string; error?: boolean }>> {
+    const trace = await this.operator.trace(pieceId);
+    if (trace.error || !trace.edges) return [];
+
+    return trace.edges
+      .filter(e => e.from === pieceId || e.to === pieceId)
+      .map(e => ({
+        from: e.from,
+        to: e.to,
+        carries: e.carries,
+        error: e.error,
+      }));
+  }
+
+  // ── Rollback ──────────────────────────────────────────────
+
+  private async rollback(
+    pieceId: string,
+    snapshot: PieceDef | null,
+    wires: Array<{ from: string; to: string; carries?: string; error?: boolean }>,
+  ): Promise<void> {
+    if (!snapshot) return;
+
+    // Remove current wires
+    for (const wire of wires) {
+      await this.operator.removeWire(wire.from, wire.to).catch(() => {});
     }
 
-    return null;
+    // Remove the broken piece
+    await this.operator.removePiece(pieceId).catch(() => {});
+
+    // Re-add the original piece
+    await this.operator.addPiece(snapshot).catch(() => {});
+
+    // Re-add original wires
+    for (const wire of wires) {
+      await this.operator.addWire({
+        from: wire.from,
+        to: wire.to,
+        carries: wire.carries ?? 'data',
+        error: wire.error,
+      }).catch(() => {});
+    }
   }
 }

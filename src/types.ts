@@ -165,6 +165,7 @@ export interface OperatorAppState {
   dataStores: Record<string, any[]>;
   eventLog: any[];
   errors: string[];
+  suspendedGates?: string[];
 }
 
 /** Result from checking a blueprint */
