@@ -273,7 +273,15 @@ async function cmdAddPiece(args: string[]): Promise<void> {
   if (parsed.output) piece.output = parsed.output;
   if (parsed.behavior) {
     try {
-      piece.behavior = JSON.parse(parsed.behavior as string);
+      const behavior = JSON.parse(parsed.behavior as string);
+      // Normalize: if type exists but fields don't, move top-level keys into fields.
+      // Accepts both {type, fields: {field, branches}} and {type, field, branches}.
+      if (behavior.type && !behavior.fields) {
+        const { type, ...rest } = behavior;
+        piece.behavior = { type, fields: rest };
+      } else {
+        piece.behavior = behavior;
+      }
     } catch {
       console.error(JSON.stringify({ error: 'Invalid JSON in --behavior' }));
       process.exit(1);
@@ -301,7 +309,7 @@ async function cmdAddWire(args: string[]): Promise<void> {
     to,
     carries: (parsed.carries as string) || 'data',
     flow: parsed.flow as string | undefined,
-    error: parsed.error === true,
+    error: parsed.error === true || parsed.error === 'true',
     condition: parsed.condition as string | undefined,
   }));
 }

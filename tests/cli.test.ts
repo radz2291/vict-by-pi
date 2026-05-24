@@ -301,7 +301,7 @@ describe('CLI add-piece arg building', () => {
     });
   });
 
-  it('builds piece with behavior JSON', () => {
+  it('builds piece with behavior JSON (already nested)', () => {
     const parsed = parseArgs([
       'my-fn', 'function',
       '--does', 'My function',
@@ -311,10 +311,75 @@ describe('CLI add-piece arg building', () => {
 
     const piece: any = { id, type, does: (parsed.does as string) || '' };
     if (parsed.behavior) {
-      piece.behavior = JSON.parse(parsed.behavior as string);
+      const behavior = JSON.parse(parsed.behavior as string);
+      if (behavior.type && !behavior.fields) {
+        const { type, ...rest } = behavior;
+        piece.behavior = { type, fields: rest };
+      } else {
+        piece.behavior = behavior;
+      }
     }
 
     expect(piece.behavior).toEqual({ type: 'map', fields: { from: 'x', to: 'y' } });
+  });
+
+  it('normalizes flat behavior JSON with top-level fields into nested format', () => {
+    // Flat format: {"type":"route","field":"status","branches":{...}}
+    // Should be normalized to: {"type":"route","fields":{"field":"status","branches":{...}}}
+    const parsed = parseArgs([
+      'router', 'function',
+      '--does', 'Route',
+      '--behavior', '{"type":"route","field":"status","branches":{"auto":"auto","review":"review"}}',
+    ]);
+    const [id, type] = parsed._positional;
+
+    const piece: any = { id, type, does: (parsed.does as string) || '' };
+    if (parsed.behavior) {
+      const behavior = JSON.parse(parsed.behavior as string);
+      if (behavior.type && !behavior.fields) {
+        const { type, ...rest } = behavior;
+        piece.behavior = { type, fields: rest };
+      } else {
+        piece.behavior = behavior;
+      }
+    }
+
+    expect(piece.behavior).toEqual({
+      type: 'route',
+      fields: {
+        field: 'status',
+        branches: { auto: 'auto', review: 'review' },
+      },
+    });
+  });
+
+  it('passes through already-nested behavior JSON unchanged', () => {
+    // Already nested: {"type":"route","fields":{"field":"status","branches":{...}}}
+    const parsed = parseArgs([
+      'router', 'function',
+      '--does', 'Route',
+      '--behavior', '{"type":"route","fields":{"field":"status","branches":{"auto":"auto"}}}',
+    ]);
+    const [id, type] = parsed._positional;
+
+    const piece: any = { id, type, does: (parsed.does as string) || '' };
+    if (parsed.behavior) {
+      const behavior = JSON.parse(parsed.behavior as string);
+      if (behavior.type && !behavior.fields) {
+        const { type, ...rest } = behavior;
+        piece.behavior = { type, fields: rest };
+      } else {
+        piece.behavior = behavior;
+      }
+    }
+
+    expect(piece.behavior).toEqual({
+      type: 'route',
+      fields: {
+        field: 'status',
+        branches: { auto: 'auto' },
+      },
+    });
   });
 
   it('builds piece with type-specific properties', () => {
@@ -389,6 +454,38 @@ describe('CLI add-wire arg building', () => {
       error: true,
       condition: 'approved',
     });
+  });
+
+  it('accepts --error true (string) as equivalent to --error (boolean)', () => {
+    // When CLI parses "--error true", parseArgs sets error to string "true".
+    // The wire builder must treat string "true" the same as boolean true.
+    const parsed = parseArgs(['src', 'fn', '--error', 'true']);
+    const [from, to] = parsed._positional;
+
+    const wire = {
+      from, to,
+      carries: (parsed.carries as string) || 'data',
+      flow: parsed.flow as string | undefined,
+      error: parsed.error === true || parsed.error === 'true',
+      condition: parsed.condition as string | undefined,
+    };
+
+    expect(wire.error).toBe(true);
+  });
+
+  it('bare --error still creates error wire (backward compatible)', () => {
+    const parsed = parseArgs(['src', 'fn', '--error']);
+    const [from, to] = parsed._positional;
+
+    const wire = {
+      from, to,
+      carries: (parsed.carries as string) || 'data',
+      flow: parsed.flow as string | undefined,
+      error: parsed.error === true || parsed.error === 'true',
+      condition: parsed.condition as string | undefined,
+    };
+
+    expect(wire.error).toBe(true);
   });
 });
 
