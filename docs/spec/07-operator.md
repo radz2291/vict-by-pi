@@ -606,6 +606,7 @@ interface OperatorTraceResult {
     to: string;
     carries?: string;
     error?: boolean;
+    on?: string | null;
   }>;
   error?: string;
 }
@@ -618,6 +619,7 @@ interface OperatorAppState {
   dataStores: Record<string, any[]>;
   eventLog: any[];
   errors: string[];
+  suspendedGates?: string[];
 }
 
 /** Result from checking a blueprint */

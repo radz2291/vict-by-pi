@@ -593,6 +593,88 @@ echo '<json>' | vict build-plan
 
 **Error case:** If `sourcePlaybook` is not found, returns `{ pieces: [], wires: [], allApplied: false, errors: ["Source playbook not found"] }`.
 
+### diagnose \<piece-id\>
+
+Diagnose a broken piece. Tests, traces, reads state and events, identifies root cause.
+
+**Maps to:** `healer.diagnose(id)` (creates a `Healer` instance internally)
+
+```bash
+vict diagnose <piece-id>
+```
+
+**Positional args:**
+- `piece-id` (required) — piece ID to diagnose
+
+**Output:** `Diagnosis` as JSON — symptoms, root cause, fix proposal, confidence level.
+
+```json
+{
+  "pieceId": "broken-handler",
+  "symptoms": [
+    { "type": "handler-error", "pieceId": "broken-handler", "detail": "...", "evidence": {...} },
+    { "type": "missing-error-wire", "pieceId": "broken-handler", "detail": "...", "evidence": {...} }
+  ],
+  "rootCause": "handler-error",
+  "fix": {
+    "description": "Handler on 'broken-handler' throws: ...",
+    "actions": [
+      { "type": "add-wire", "pieceId": "broken-handler", "detail": { "from": "broken-handler", "to": "log-error", "carries": "error-signal", "error": true } },
+      { "type": "replace-handler", "pieceId": "broken-handler", "detail": { "note": "..." } }
+    ],
+    "risk": "safe"
+  },
+  "confidence": "high"
+}
+```
+
+---
+
+### heal --diagnosis \<json\>
+
+Apply a diagnosis and fix. Executes safe actions (add-wire, remove-wire, resume-gate), reports advisory actions (replace-handler, replace-piece, clear-store) for the agent to act on.
+
+**Maps to:** `healer.heal(diagnosis)` (creates a `Healer` instance internally)
+
+```bash
+vict heal --diagnosis '<json>'
+```
+
+**Flags:**
+
+| Flag | Purpose |
+|---|---|
+| `--diagnosis <json>` | JSON Diagnosis object (or stdin) |
+
+**Input from stdin:** If `--diagnosis` is not provided and stdin is not a TTY, reads JSON from stdin.
+
+**The pipe pattern:**
+
+```bash
+DIAGNOSIS=$(vict diagnose broken-piece)
+vict heal --diagnosis "$DIAGNOSIS"
+```
+
+This separation lets the agent inspect the diagnosis before healing. The agent can modify the diagnosis JSON before passing it to `heal`.
+
+**Output:** `HealResult` as JSON — applied, verified, action results, post-fix test.
+
+```json
+{
+  "applied": true,
+  "verified": true,
+  "diagnosis": { ... },
+  "actions": [
+    { "action": { "type": "add-wire", ... }, "success": true }
+  ],
+  "postFixTest": {
+    "output": { ... },
+    "error": null,
+    "contract": { "declared": "", "valid": true }
+  }
+}
+```
+
 ---
 
 ## Input Patterns
@@ -728,7 +810,7 @@ These commands are planned for future phases.
 | Phase | Commands | Status | Purpose |
 |---|---|---|---|
 | 13 | `playbooks`, `playbook <name>`, `build-plan` | **DONE** — shipped in Phase 13 | Reusable workflow templates |
-| 14 | `diagnose <id>`, `heal --diagnosis <json>` | Planned | Automated debugging and repair |
+| 14 | `diagnose <id>`, `heal --diagnosis <json>` | **DONE** — shipped in Phase 14 | Automated debugging and repair |
 | 16 | `build --plan`, `debug --piece`, `iterate --plan` | Planned | Full agent orchestration |
 
 ---
@@ -736,9 +818,9 @@ These commands are planned for future phases.
 ## Summary
 
 ```
-19 commands. 1 command per operator method.
+21 commands. 1 command per operator method + diagnose and heal via Healer.
 No logic. No validation. No transformation.
-Argument parsing → operator call → print.
+Argument parsing → operator/healer call → print.
 
 The agent types commands. The CLI calls the Operator.
 The Operator calls HTTP. The results print as JSON.

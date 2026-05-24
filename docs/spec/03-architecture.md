@@ -89,13 +89,13 @@ grammar/
 
 ```
 lang-app/
-  grammar.yaml              ← types, connections, contracts, behaviors, guide
+  grammar.yaml              ← 8 types: source, function, sink, store, external, fan, gate, join
   playbooks/                ← reusable workflow patterns (YAML)
     data-flow.yaml           ← search, store, pipeline, notification patterns
     control-flow.yaml        ← approval, parallel processing patterns
     error-handling.yaml      ← error routing patterns
   src/
-    grammar.ts              ← AppGrammar (GrammarDefinition + BootableGrammar)
+    module.ts               ← LanguageModule implementation
     processors/             ← one per type
       source.ts
       function.ts           ← behavior + handler + contract enforcement + error paths
@@ -106,7 +106,7 @@ lang-app/
       gate.ts                ← uses suspended delivery
       join.ts                ← uses collected delivery
     behaviors.ts            ← 7 built-in behavior implementations
-    data-layer.ts           ← reactive store implementation
+    state.ts                ← reactive store implementation
     handler-registry.ts     ← named handler lookup
     effects.ts              ← pre/wrap/post effect runner
     params.ts               ← expression resolution
@@ -117,35 +117,6 @@ lang-app/
 **Does NOT know:** how to validate connections, how to parse YAML, what other languages exist.
 
 **Does know:** what each type does when activated, whether handler output matches declared contracts, how to manage state and effects, how to run built-in behaviors.
-
-### `@vict/lang-app` — Application Flow Language
-
-```
-lang-app/
-  grammar.yaml              ← 8 types: source, function, sink, store, external, fan, gate, join
-  playbooks/                ← reusable workflow patterns (YAML)
-    data-flow.yaml           ← search, store, pipeline, notification patterns
-    control-flow.yaml        ← approval, parallel processing patterns
-    error-handling.yaml      ← error routing patterns
-  src/
-    grammar.ts              ← AppGrammar (GrammarDefinition + BootableGrammar)
-    processors/
-      source.ts
-      function.ts           ← behavior + handler + contract enforcement + error paths
-      sink.ts
-      store.ts               ← state management
-      external.ts            ← external system calls
-      fan.ts                 ← uses parallel delivery
-      gate.ts                ← uses suspended delivery
-      join.ts                ← uses collected delivery
-    behaviors.ts            ← 7 built-in behavior implementations
-    data-layer.ts           ← reactive store implementation
-    handler-registry.ts     ← named handler lookup
-    effects.ts              ← pre/wrap/post effect runner
-    params.ts               ← expression resolution
-    types.ts
-    index.ts
-```
 
 **Key rule:** Language modules can only import `@vict/engine` and `@vict/grammar`. Never `@vict/runtime`. Never other language modules.
 
@@ -181,10 +152,11 @@ agent/
   src/
     briefing.ts             Merges grammar.yaml + live state into one response
     trace.ts                Follows live graph from a piece, includes contracts
-    protocols.ts            Interaction patterns: how to debug, build, review
+    protocols.ts            Interaction patterns: build, debug, iterate, onboard, playbook, heal
     operator.ts              Typed HTTP client for every Vict endpoint + playbook methods
-    cli.ts                   CLI shell over the operator (19 commands)
-    types.ts                 Briefing, TraceResult, Operator, Playbook types
+    healer.ts                Diagnose broken pieces + apply safe fixes
+    cli.ts                   CLI shell over the operator (21 commands)
+    types.ts                 Briefing, TraceResult, Operator, Playbook, Healer types
     index.ts
 ```
 

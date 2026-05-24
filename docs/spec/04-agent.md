@@ -55,10 +55,11 @@ agent/
   src/
     briefing.ts        ← merges grammar.yaml + live state into one response
     trace.ts            ← follows graph from a piece, includes contracts
-    protocols.ts        ← interaction patterns: how to debug, build, review
+    protocols.ts        ← interaction patterns: build, debug, iterate, onboard, playbook, heal
     operator.ts         ← typed HTTP client for every Vict endpoint + playbook methods
-    cli.ts              ← CLI shell over the operator (19 commands)
-    types.ts            ← Briefing, TraceResult, Operator, Playbook types
+    healer.ts           ← diagnose broken pieces + apply safe fixes
+    cli.ts              ← CLI shell over the operator (21 commands)
+    types.ts            ← Briefing, TraceResult, Operator, Playbook, Healer types
     index.ts
 ```
 
@@ -173,6 +174,22 @@ export const protocols = {
     '1. operator.brief() — learn everything in one call',
     '2. Read PRINCIPLES.md — understand the rules',
     '3. Start building — use the build protocol above',
+  ],
+  playbook: [
+    '1. vict brief — learn the app',
+    '2. vict playbooks — browse the catalog',
+    '3. Pick closest pattern — vict playbook <name> for full reasoning',
+    '4. Fill choices and ${variables} based on the task',
+    '5. Apply variant if the task matches a variant\'s when',
+    '6. vict build-plan --plan <json> — build the graph in one batch',
+    '7. vict test <id> --payload <json> — verify each piece',
+    '8. vict execute <id> --payload <json> — run the full flow',
+  ],
+  heal: [
+    '1. vict diagnose <broken-piece-id> — investigate and find root cause',
+    '2. Review the diagnosis — is the fix safe? Does it make sense?',
+    '3. vict heal --diagnosis \'<json>\' — apply the fix and verify',
+    '4. If verified: done. If not: read diagnosis.fix.risk, decide manually.',
   ],
 } as const;
 ```
@@ -308,6 +325,8 @@ npx tsx agent/src/cli.ts <command> [options]
 | `build-plan` | `op.buildPlan(plan)` | none | `--plan <json>` or stdin |
 | `event-log` | `op.readEventLog()` | none | — |
 | `clear-log` | `op.clearEventLog()` | none | — |
+| `diagnose <id>` | `healer.diagnose(id)` | id | — |
+| `heal` | `healer.heal(diagnosis)` | none | `--diagnosis <json>` or stdin |
 
 ### Key CLI behaviors
 
