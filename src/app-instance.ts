@@ -417,6 +417,7 @@ function buildTrace(app: AppInstance, pieceId: string) {
       to: edge.to,
       carries: edge.properties?.carries,
       error: edge.properties?.error ?? false,
+      on: edge.properties?.on ?? null,
     });
     incomingNodes.add(edge.from);
   }
@@ -462,6 +463,7 @@ function buildTrace(app: AppInstance, pieceId: string) {
         to: edge.to,
         carries: edge.properties?.carries,
         error: edge.properties?.error ?? false,
+        on: edge.properties?.on ?? null,
       });
       walk(edge.to);
     }
