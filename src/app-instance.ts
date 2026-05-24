@@ -164,6 +164,8 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
 
+      const suspendedGates = engine.getSuspendedGates();
+
       return {
         grammar: grammarSchema,
         pieces,
@@ -171,6 +173,7 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
         dataStores,
         eventLog,
         errors,
+        suspendedGates,
       };
     },
 

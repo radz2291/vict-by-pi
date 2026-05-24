@@ -76,6 +76,9 @@ export interface InspectionResult {
 
   /** Errors */
   errors: string[];
+
+  /** Currently suspended gate IDs */
+  suspendedGates?: string[];
 }
 
 // ── Trace Result ────────────────────────────────────────────
