@@ -136,7 +136,8 @@ export interface EdgeDefinition {
 export type RuntimeEventType =
   | 'node-processed'
   | 'node-error'
-  | 'flow-done';
+  | 'flow-done'
+  | 'gate-suspended';
 
 export interface RuntimeEvent {
   type: RuntimeEventType;

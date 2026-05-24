@@ -337,6 +337,7 @@ export class Runtime {
 
     this.suspensions.set(gateId, suspension);
 
+    this.emit({ type: 'gate-suspended', nodeId: node.id, payload: { gateId } });
     this.emit({ type: 'flow-done', nodeId: node.id, payload: result.result });
   }
 
