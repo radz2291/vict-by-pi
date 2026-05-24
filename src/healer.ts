@@ -239,7 +239,7 @@ export class Healer {
     }
 
     // G. Store full: check ALL stores in state (not just the diagnosed piece)
-    const STORE_THRESHOLD = 50;
+    const STORE_THRESHOLD = 20;
     for (const [storeName, entries] of Object.entries(state.dataStores ?? {})) {
       if (Array.isArray(entries) && entries.length >= STORE_THRESHOLD) {
         if (!symptoms.some(s => s.type === 'store-full' && s.pieceId === storeName)) {
@@ -316,6 +316,46 @@ export class Healer {
           }
         }
       }
+
+      // Additional heuristic: compare input contract with upstream output contract
+      // This catches cases like: handler expects {query} but upstream sends {searchQuery}
+      // Only run if we haven't already detected a contract-mismatch from the property-access heuristic
+      if (!symptoms.some(s => s.type === 'contract-mismatch' && s.pieceId === pieceId) && handlerError && incomingEdgesForUpstream.length > 0) {
+        const pieceNode = traceResult.nodes?.find(n => n.id === pieceId);
+        const inputContract = pieceNode?.contracts?.input ?? pieceNode?.properties?.input;
+
+        if (inputContract && typeof inputContract === 'object' && !Array.isArray(inputContract)) {
+          const expectedFields = Object.keys(inputContract);
+
+          for (const edge of incomingEdgesForUpstream) {
+            const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
+            if (!upstreamNode) continue;
+
+            const upstreamContract = upstreamNode?.contracts?.output ?? upstreamNode?.properties?.output;
+            if (!upstreamContract || typeof upstreamContract !== 'object' || Array.isArray(upstreamContract)) continue;
+
+            const upstreamOutputFields = Object.keys(upstreamContract);
+            const mismatchedFields = expectedFields.filter(f => !upstreamOutputFields.includes(f));
+
+            if (mismatchedFields.length > 0) {
+              symptoms.push({
+                type: 'contract-mismatch',
+                pieceId,
+                detail: `Contract mismatch: '${pieceId}' expects [${mismatchedFields.join(', ')}] ` +
+                  `but upstream '${upstreamNode.id}' outputs [${upstreamOutputFields.join(', ')}]. ` +
+                  `The data shape changed between '${upstreamNode.id}' and '${pieceId}'.`,
+                evidence: {
+                  missingFields: mismatchedFields,
+                  upstreamPieceId: upstreamNode.id,
+                  expectedFields,
+                  upstreamOutputFields,
+                },
+              });
+              break; // One upstream mismatch is enough
+            }
+          }
+        }
+      }
     }
 
     // ── Build diagnosis ──────────────────────────────────────
@@ -336,6 +376,32 @@ export class Healer {
     const advisory = diagnosis.fix.actions.filter(a =>
       ['replace-handler', 'replace-piece', 'clear-store'].includes(a.type),
     );
+
+    // Check: if resume-gate has multiple conditions, don't auto-resume.
+    // Return available conditions and let the agent choose.
+    const gateAction = executable.find(a => a.type === 'resume-gate');
+    if (gateAction) {
+      const conditions = gateAction.detail?.conditions ?? [];
+      if (conditions.length > 1) {
+        const conditionNames = conditions
+          .map((c: any) => c.condition)
+          .filter(Boolean);
+
+        // Don't auto-resume — return a note telling the agent the options
+        return {
+          applied: false,
+          verified: false,
+          diagnosis,
+          actions: [{
+            action: gateAction,
+            success: false,
+            error: `Gate '${diagnosis.pieceId}' has multiple conditions: [${conditionNames.join(', ')}]. ` +
+              `Choose one: vict resume-gate ${diagnosis.pieceId} --condition <name>`,
+          }],
+          postFixTest: undefined,
+        };
+      }
+    }
 
     // Apply executable actions only
     for (const action of executable) {
@@ -445,10 +511,10 @@ export class Healer {
                   pieceId: contractMismatch.evidence.upstreamPieceId,
                   detail: {
                     note: `Upstream piece '${contractMismatch.evidence.upstreamPieceId}' transforms data in a way that breaks '${pieceId}'. ` +
-                      `Fix: adjust the upstream handler to include the '${contractMismatch.evidence.missingField}' field, ` +
+                      `Fix: adjust the upstream handler to include the '${contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', ')}' field, ` +
                       `or adjust '${pieceId}' to read from the transformed shape.`,
                     upstreamPieceId: contractMismatch.evidence.upstreamPieceId,
-                    missingField: contractMismatch.evidence.missingField,
+                    missingField: contractMismatch.evidence.missingField ?? contractMismatch.evidence.missingFields?.join(', '),
                     upstreamKeys: contractMismatch.evidence.upstreamKeys,
                   },
                 },

@@ -430,7 +430,7 @@ describe('Healer.diagnose', () => {
       edges: [],
     };
 
-    const entries = Array.from({ length: 75 }, (_, i) => ({ error: `err-${i}` }));
+    const entries = Array.from({ length: 25 }, (_, i) => ({ error: `err-${i}` }));
     const state: OperatorAppState = {
       grammar: {},
       pieces: [{ id: 'some-fn', type: 'function', does: 'Some fn' }],
@@ -453,6 +453,49 @@ describe('Healer.diagnose', () => {
 
     // Store-full should be detected even though we diagnosed 'some-fn'
     expect(diagnosis.symptoms.some(s => s.type === 'store-full' && s.pieceId === 'error-log')).toBe(true);
+  });
+
+  it('does NOT flag store with 19 entries (below threshold)', async () => {
+    const test: OperatorTestResult = {
+      pieceId: 'some-fn',
+      output: { ok: true },
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 2,
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'some-fn',
+      nodes: [
+        { id: 'some-fn', type: 'function', properties: { does: 'Some fn' } },
+      ],
+      edges: [],
+    };
+
+    const entries = Array.from({ length: 19 }, (_, i) => ({ error: `err-${i}` }));
+    const state: OperatorAppState = {
+      grammar: {},
+      pieces: [{ id: 'some-fn', type: 'function', does: 'Some fn' }],
+      flows: [],
+      dataStores: { 'error-log': entries },
+      eventLog: [],
+      errors: [],
+      suspendedGates: [],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(test),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(state),
+      readEventLog: vi.fn().mockResolvedValue([]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('some-fn');
+
+    // 19 entries is below the threshold — should NOT flag store-full
+    expect(diagnosis.symptoms.some(s => s.type === 'store-full')).toBe(false);
   });
 
   it('detects handler-error AND missing-error-wire simultaneously', async () => {
@@ -587,6 +630,61 @@ describe('Healer.diagnose', () => {
     const addWireAction = diagnosis.fix.actions.find(a => a.type === 'add-wire');
     expect(addWireAction).toBeDefined();
     expect(addWireAction!.detail.to).toBe('log-error');
+  });
+
+  it('detects upstream contract mismatch via input/output contract comparison', async () => {
+    // Handler expects {query} (input contract) but upstream outputs {searchQuery, validated}
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Empty search query', // Not a property-access error
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        {
+          id: 'run-search',
+          type: 'function',
+          properties: { does: 'Search', handler: 'search-handler' },
+          contracts: { input: { query: 'string' }, output: { results: 'array' } },
+        },
+        {
+          id: 'validate-search',
+          type: 'function',
+          properties: { does: 'Validate', handler: 'validate-handler' },
+          contracts: { output: { searchQuery: 'string', validated: 'boolean', originalQuery: 'string' } },
+        },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'validate-search', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__edge_out__', from: 'run-search', to: 'sink', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue([]), // No event log data needed
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should detect handler-error AND contract-mismatch
+    expect(diagnosis.symptoms.some(s => s.type === 'handler-error')).toBe(true);
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    // Root cause should be contract-mismatch (upstream shape is wrong)
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    // Fix should mention the upstream piece and the missing field
+    expect(diagnosis.fix.description).toContain('validate-search');
+    expect(diagnosis.fix.description).toContain('query');
   });
 });
 
@@ -1029,6 +1127,60 @@ describe('Healer.heal', () => {
     // Overall: executable action was applied
     expect(result.applied).toBe(true);
     expect(result.verified).toBe(true);
+  });
+
+  it('does NOT auto-resume multi-branch gate — exposes conditions for agent choice', async () => {
+    const diagnosis = {
+      pieceId: 'decision-gate',
+      symptoms: [{ type: 'gate-stuck' as const, pieceId: 'decision-gate', detail: 'Gate suspended', evidence: {} }],
+      rootCause: 'gate-stuck',
+      fix: {
+        description: 'Resume gate',
+        actions: [{
+          type: 'resume-gate' as const,
+          pieceId: 'decision-gate',
+          detail: {
+            note: 'Resume the gate',
+            conditions: [
+              { to: 'on-approved', condition: 'approved' },
+              { to: 'on-rejected', condition: 'rejected' },
+            ],
+          },
+        }],
+        risk: 'safe' as const,
+      },
+      confidence: 'high' as const,
+    };
+
+    const op = createMockOperator({
+      resumeGate: vi.fn().mockResolvedValue({
+        resumed: true,
+        gateId: 'decision-gate',
+        events: [],
+      } as OperatorResumeResult),
+      test: vi.fn().mockResolvedValue({
+        pieceId: 'decision-gate',
+        output: {},
+        targets: [],
+        contract: { declared: '', valid: true },
+        sideEffects: false,
+        duration: 1,
+      }),
+    });
+
+    const healer = new Healer(op);
+    const result = await healer.heal(diagnosis);
+
+    // Should NOT have auto-resumed
+    expect(result.applied).toBe(false);
+    expect(result.verified).toBe(false);
+    // Should tell the agent the available conditions
+    expect(result.actions[0].success).toBe(false);
+    expect(result.actions[0].error).toContain('approved');
+    expect(result.actions[0].error).toContain('rejected');
+    expect(result.actions[0].error).toContain('vict resume-gate');
+    // resumeGate should NOT have been called
+    expect(op.resumeGate).not.toHaveBeenCalled();
   });
 });
 
