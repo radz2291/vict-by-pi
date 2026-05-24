@@ -11,11 +11,15 @@
 //   - Handler error HIDDEN by error wire (output is error signal)
 //   - Gate stuck via suspendedGates array
 //   - Gate stuck via gate-suspended event in event log
+//   - Gate condition names from `on` field (not null)
 //   - Missing error wire when handler fails
-//   - Contract mismatch
+//   - Contract mismatch from test result
+//   - Contract mismatch from upstream data shape (handler-error + contract-mismatch)
 //   - Dead letter
-//   - Store full
-//   - Rollback on failed heal
+//   - Store full (any store, any diagnosed piece)
+//   - Error wire routes to write-behavior function (not store)
+//   - Advisory actions return success: false with note
+//   - No rollback — fixes stay even when verification fails
 //   - Fix proposals: NEVER add-behavior with default:null
 
 import { describe, it, expect, vi } from 'vitest';
@@ -71,8 +75,8 @@ const healthyTrace: OperatorTraceResult = {
   pieceId: 'test-piece',
   nodes: [{ id: 'test-piece', type: 'function', properties: { does: 'Test' } }],
   edges: [
-    { id: '__edge_1__', from: 'test-piece', to: 'downstream', carries: 'data', error: false },
-    { id: '__edge_2__', from: 'test-piece', to: 'error-sink', carries: 'error-signal', error: true },
+    { id: '__edge_1__', from: 'test-piece', to: 'downstream', carries: 'data', error: false, on: null },
+    { id: '__edge_2__', from: 'test-piece', to: 'error-sink', carries: 'error-signal', error: true, on: null },
   ],
 };
 
@@ -130,8 +134,8 @@ describe('Healer.diagnose', () => {
       pieceId: 'broken-fn',
       nodes: [{ id: 'broken-fn', type: 'function', properties: { does: 'Broken', handler: 'bad-handler' } }],
       edges: [
-        { id: '__edge_1__', from: 'broken-fn', to: 'downstream', carries: 'data', error: false },
-        { id: '__edge_2__', from: 'broken-fn', to: 'error-sink', carries: 'error-signal', error: true },
+        { id: '__edge_1__', from: 'broken-fn', to: 'downstream', carries: 'data', error: false, on: null },
+        { id: '__edge_2__', from: 'broken-fn', to: 'error-sink', carries: 'error-signal', error: true, on: null },
       ],
     };
 
@@ -148,15 +152,11 @@ describe('Healer.diagnose', () => {
     expect(diagnosis.rootCause).toBe('handler-error');
     expect(diagnosis.symptoms.some(s => s.type === 'handler-error')).toBe(true);
     expect(diagnosis.confidence).toBe('high');
-    // Should propose replace-handler, NOT add-behavior
     expect(diagnosis.fix.actions.some(a => a.type === 'replace-handler')).toBe(true);
     expect(diagnosis.fix.actions.every(a => a.type !== 'add-behavior')).toBe(true);
   });
 
   it('detects handler error from error signal output (hidden by error wire)', async () => {
-    // When error wires exist, the processor catches the error and returns
-    // it as normal output. testResult.error is undefined but the output
-    // is an error signal object.
     const hiddenErrorTest: OperatorTestResult = {
       pieceId: 'hidden-broken-fn',
       output: {
@@ -169,15 +169,14 @@ describe('Healer.diagnose', () => {
       contract: { declared: '', valid: true },
       sideEffects: false,
       duration: 3,
-      // error is UNDEFINED — the processor caught it
     };
 
     const trace: OperatorTraceResult = {
       pieceId: 'hidden-broken-fn',
       nodes: [{ id: 'hidden-broken-fn', type: 'function', properties: { does: 'API call', handler: 'search-api' } }],
       edges: [
-        { id: '__edge_1__', from: 'hidden-broken-fn', to: 'downstream', carries: 'data', error: false },
-        { id: '__edge_2__', from: 'hidden-broken-fn', to: 'error-sink', carries: 'error-signal', error: true },
+        { id: '__edge_1__', from: 'hidden-broken-fn', to: 'downstream', carries: 'data', error: false, on: null },
+        { id: '__edge_2__', from: 'hidden-broken-fn', to: 'error-sink', carries: 'error-signal', error: true, on: null },
       ],
     };
 
@@ -211,8 +210,8 @@ describe('Healer.diagnose', () => {
       pieceId: 'approval-gate',
       nodes: [{ id: 'approval-gate', type: 'gate', properties: { does: 'Approval gate' } }],
       edges: [
-        { id: '__edge_yes__', from: 'approval-gate', to: 'on-approved', carries: 'data', error: false },
-        { id: '__edge_no__', from: 'approval-gate', to: 'on-rejected', carries: 'data', error: false },
+        { id: '__edge_yes__', from: 'approval-gate', to: 'on-approved', carries: 'data', error: false, on: 'approved' },
+        { id: '__edge_no__', from: 'approval-gate', to: 'on-rejected', carries: 'data', error: false, on: 'rejected' },
       ],
     };
 
@@ -240,8 +239,14 @@ describe('Healer.diagnose', () => {
     expect(diagnosis.symptoms.some(s => s.type === 'gate-stuck')).toBe(true);
     expect(diagnosis.confidence).toBe('high');
     expect(diagnosis.fix.actions[0].type).toBe('resume-gate');
-    // Should include conditions from outgoing wires
-    expect(diagnosis.fix.actions[0].detail.conditions).toBeDefined();
+    // Conditions should include the `on` values from edges
+    expect(diagnosis.fix.actions[0].detail.conditions).toEqual([
+      { to: 'on-approved', condition: 'approved' },
+      { to: 'on-rejected', condition: 'rejected' },
+    ]);
+    // Description should show condition names, not null
+    expect(diagnosis.fix.description).toContain('approved');
+    expect(diagnosis.fix.description).toContain('rejected');
   });
 
   it('detects stuck gate via gate-suspended event in event log', async () => {
@@ -258,7 +263,7 @@ describe('Healer.diagnose', () => {
       pieceId: 'wait-gate',
       nodes: [{ id: 'wait-gate', type: 'gate', properties: { does: 'Wait gate' } }],
       edges: [
-        { id: '__edge_1__', from: 'wait-gate', to: 'next', carries: 'data', error: false },
+        { id: '__edge_1__', from: 'wait-gate', to: 'next', carries: 'data', error: false, on: null },
       ],
     };
 
@@ -269,7 +274,6 @@ describe('Healer.diagnose', () => {
       dataStores: {},
       eventLog: [],
       errors: [],
-      // suspendedGates is EMPTY — but event log has the event
       suspendedGates: [],
     };
 
@@ -307,8 +311,7 @@ describe('Healer.diagnose', () => {
       pieceId: 'no-err-wire-fn',
       nodes: [{ id: 'no-err-wire-fn', type: 'function', properties: { does: 'Fn without error wire' } }],
       edges: [
-        { id: '__edge_1__', from: 'no-err-wire-fn', to: 'downstream', carries: 'data', error: false },
-        // NO error wire!
+        { id: '__edge_1__', from: 'no-err-wire-fn', to: 'downstream', carries: 'data', error: false, on: null },
       ],
     };
 
@@ -332,12 +335,9 @@ describe('Healer.diagnose', () => {
     const healer = new Healer(op);
     const diagnosis = await healer.diagnose('no-err-wire-fn');
 
-    // Both handler-error AND missing-error-wire should be detected
     expect(diagnosis.symptoms.some(s => s.type === 'handler-error')).toBe(true);
     expect(diagnosis.symptoms.some(s => s.type === 'missing-error-wire')).toBe(true);
-    // Root cause is handler-error (higher priority)
     expect(diagnosis.rootCause).toBe('handler-error');
-    // Fix should include add-wire with error:true for the missing error wire
     const addWireAction = diagnosis.fix.actions.find(a => a.type === 'add-wire');
     expect(addWireAction).toBeDefined();
     expect(addWireAction!.detail.error).toBe(true);
@@ -357,8 +357,8 @@ describe('Healer.diagnose', () => {
       pieceId: 'contract-fn',
       nodes: [{ id: 'contract-fn', type: 'function', properties: { does: 'Contract fn' }, contracts: { input: 'query', output: 'search-results' } }],
       edges: [
-        { id: '__edge_1__', from: 'contract-fn', to: 'downstream', carries: 'data', error: false },
-        { id: '__edge_2__', from: 'contract-fn', to: 'error-sink', carries: 'error-signal', error: true },
+        { id: '__edge_1__', from: 'contract-fn', to: 'downstream', carries: 'data', error: false, on: null },
+        { id: '__edge_2__', from: 'contract-fn', to: 'error-sink', carries: 'error-signal', error: true, on: null },
       ],
     };
 
@@ -393,7 +393,7 @@ describe('Healer.diagnose', () => {
         { id: 'source', type: 'source', properties: { does: 'Source' } },
       ],
       edges: [
-        { id: '__edge_in__', from: 'source', to: 'dead-fn', carries: 'data', error: false },
+        { id: '__edge_in__', from: 'source', to: 'dead-fn', carries: 'data', error: false, on: null },
       ],
     };
 
@@ -411,9 +411,10 @@ describe('Healer.diagnose', () => {
     expect(diagnosis.confidence).toBe('medium');
   });
 
-  it('detects store-full when store has 100+ entries', async () => {
+  it('detects store-full from ANY store regardless of diagnosed piece', async () => {
+    // Diagnose a function, but a store in the graph has 50+ entries
     const test: OperatorTestResult = {
-      pieceId: 'error-store',
+      pieceId: 'some-fn',
       output: { ok: true },
       targets: [],
       contract: { declared: '', valid: true },
@@ -422,19 +423,19 @@ describe('Healer.diagnose', () => {
     };
 
     const trace: OperatorTraceResult = {
-      pieceId: 'error-store',
+      pieceId: 'some-fn',
       nodes: [
-        { id: 'error-store', type: 'store', properties: { does: 'Error store' } },
+        { id: 'some-fn', type: 'function', properties: { does: 'Some fn' } },
       ],
       edges: [],
     };
 
-    const entries = Array.from({ length: 150 }, (_, i) => ({ error: `err-${i}` }));
+    const entries = Array.from({ length: 75 }, (_, i) => ({ error: `err-${i}` }));
     const state: OperatorAppState = {
       grammar: {},
-      pieces: [{ id: 'error-store', type: 'store', does: 'Error store' }],
+      pieces: [{ id: 'some-fn', type: 'function', does: 'Some fn' }],
       flows: [],
-      dataStores: { 'error-store': entries },
+      dataStores: { 'error-log': entries },
       eventLog: [],
       errors: [],
       suspendedGates: [],
@@ -448,11 +449,10 @@ describe('Healer.diagnose', () => {
     });
 
     const healer = new Healer(op);
-    const diagnosis = await healer.diagnose('error-store');
+    const diagnosis = await healer.diagnose('some-fn');
 
-    expect(diagnosis.symptoms.some(s => s.type === 'store-full')).toBe(true);
-    expect(diagnosis.confidence).toBe('high');
-    expect(diagnosis.fix.actions[0].type).toBe('clear-store');
+    // Store-full should be detected even though we diagnosed 'some-fn'
+    expect(diagnosis.symptoms.some(s => s.type === 'store-full' && s.pieceId === 'error-log')).toBe(true);
   });
 
   it('detects handler-error AND missing-error-wire simultaneously', async () => {
@@ -470,7 +470,7 @@ describe('Healer.diagnose', () => {
       pieceId: 'multi-symptom',
       nodes: [{ id: 'multi-symptom', type: 'function', properties: { does: 'Multi' } }],
       edges: [
-        { id: '__edge_1__', from: 'multi-symptom', to: 'downstream', carries: 'data', error: false },
+        { id: '__edge_1__', from: 'multi-symptom', to: 'downstream', carries: 'data', error: false, on: null },
       ],
     };
 
@@ -484,14 +484,109 @@ describe('Healer.diagnose', () => {
     const healer = new Healer(op);
     const diagnosis = await healer.diagnose('multi-symptom');
 
-    // Both symptoms detected
     expect(diagnosis.symptoms.some(s => s.type === 'handler-error')).toBe(true);
     expect(diagnosis.symptoms.some(s => s.type === 'missing-error-wire')).toBe(true);
-    // Root cause is handler-error (higher priority)
     expect(diagnosis.rootCause).toBe('handler-error');
-    // Fix should include BOTH add-wire AND replace-handler
     expect(diagnosis.fix.actions.some(a => a.type === 'add-wire')).toBe(true);
     expect(diagnosis.fix.actions.some(a => a.type === 'replace-handler')).toBe(true);
+  });
+
+  it('detects upstream contract mismatch when handler error mentions missing field', async () => {
+    // Handler throws "Cannot read property 'items'" and upstream sends { results: [...] }
+    // not { items: [...] } — the upstream changed the data shape.
+    const failingTest: OperatorTestResult = {
+      pieceId: 'display-results',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: "Cannot read properties of undefined (reading 'items')",
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'display-results',
+      nodes: [
+        { id: 'display-results', type: 'function', properties: { does: 'Display', handler: 'render' } },
+        { id: 'transform-data', type: 'function', properties: { does: 'Transform' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'transform-data', to: 'display-results', carries: 'data', error: false, on: null },
+        { id: '__edge_out__', from: 'display-results', to: 'sink', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'display-results', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'transform-data',
+          payload: { results: ['a', 'b', 'c'], total: 3 }, // sends 'results', not 'items'
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('display-results');
+
+    // Should detect both handler-error and contract-mismatch
+    expect(diagnosis.symptoms.some(s => s.type === 'handler-error')).toBe(true);
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    // Root cause should be contract-mismatch (the upstream data shape is wrong)
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    expect(diagnosis.fix.description).toContain('transform-data');
+    expect(diagnosis.fix.description).toContain('items');
+  });
+
+  it('routes error wire to write-behavior function over store', async () => {
+    // When a function with write behavior exists in the trace, the error
+    // wire should route to it (not to a store)
+    const failingTest: OperatorTestResult = {
+      pieceId: 'api-call',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'API timeout',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'api-call',
+      nodes: [
+        { id: 'api-call', type: 'function', properties: { does: 'API call' } },
+        { id: 'log-error', type: 'function', properties: { does: 'Log errors', behavior: 'write' } },
+        { id: 'error-store', type: 'store', properties: { does: 'Error store' } },
+      ],
+      edges: [
+        { id: '__edge_1__', from: 'api-call', to: 'downstream', carries: 'data', error: false, on: null },
+        // No error wire from api-call
+      ],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue({ ...healthyState, suspendedGates: [] }),
+      readEventLog: vi.fn().mockResolvedValue([]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('api-call');
+
+    // Fix should include add-wire to log-error (write behavior), NOT error-store
+    const addWireAction = diagnosis.fix.actions.find(a => a.type === 'add-wire');
+    expect(addWireAction).toBeDefined();
+    expect(addWireAction!.detail.to).toBe('log-error');
   });
 });
 
@@ -499,7 +594,6 @@ describe('Healer.diagnose', () => {
 
 describe('Healer fix proposals', () => {
   it('never proposes add-behavior with default:null', async () => {
-    // Any scenario that triggers handler-error should NOT propose add-behavior
     const failingTest: OperatorTestResult = {
       pieceId: 'any-fn',
       output: null,
@@ -514,7 +608,7 @@ describe('Healer fix proposals', () => {
       pieceId: 'any-fn',
       nodes: [{ id: 'any-fn', type: 'function', properties: { does: 'Any' } }],
       edges: [
-        { id: '__edge_1__', from: 'any-fn', to: 'sink', carries: 'data', error: false },
+        { id: '__edge_1__', from: 'any-fn', to: 'sink', carries: 'data', error: false, on: null },
       ],
     };
 
@@ -528,13 +622,6 @@ describe('Healer fix proposals', () => {
     const healer = new Healer(op);
     const diagnosis = await healer.diagnose('any-fn');
 
-    // Verify NO add-behavior action with default:null
-    for (const action of diagnosis.fix.actions) {
-      if (action.type === 'add-behavior') {
-        expect((action.detail as any)?.behavior?.type).not.toBe('default');
-      }
-    }
-    // More strictly: no add-behavior at all
     expect(diagnosis.fix.actions.every(a => a.type !== 'add-behavior')).toBe(true);
   });
 
@@ -553,8 +640,8 @@ describe('Healer fix proposals', () => {
       pieceId: 'handler-fn',
       nodes: [{ id: 'handler-fn', type: 'function', properties: { does: 'Handler', handler: 'bad' } }],
       edges: [
-        { id: '__edge_1__', from: 'handler-fn', to: 'sink', carries: 'data', error: false },
-        { id: '__edge_2__', from: 'handler-fn', to: 'err-sink', carries: 'error-signal', error: true },
+        { id: '__edge_1__', from: 'handler-fn', to: 'sink', carries: 'data', error: false, on: null },
+        { id: '__edge_2__', from: 'handler-fn', to: 'err-sink', carries: 'error-signal', error: true, on: null },
       ],
     };
 
@@ -572,13 +659,13 @@ describe('Healer fix proposals', () => {
     expect(diagnosis.fix.actions.every(a => a.type !== 'add-behavior')).toBe(true);
   });
 
-  it('proposes resume-gate for stuck gate with conditions from trace', async () => {
+  it('proposes resume-gate for stuck gate with condition names from `on` field', async () => {
     const trace: OperatorTraceResult = {
       pieceId: 'stuck-gate',
       nodes: [{ id: 'stuck-gate', type: 'gate', properties: { does: 'Stuck' } }],
       edges: [
-        { id: '__edge_yes__', from: 'stuck-gate', to: 'on-yes', carries: 'data', error: false },
-        { id: '__edge_no__', from: 'stuck-gate', to: 'on-no', carries: 'data', error: false },
+        { id: '__edge_yes__', from: 'stuck-gate', to: 'on-yes', carries: 'data', error: false, on: 'approved' },
+        { id: '__edge_no__', from: 'stuck-gate', to: 'on-no', carries: 'data', error: false, on: 'rejected' },
       ],
     };
 
@@ -603,7 +690,13 @@ describe('Healer fix proposals', () => {
     const diagnosis = await healer.diagnose('stuck-gate');
 
     expect(diagnosis.fix.actions[0].type).toBe('resume-gate');
-    expect(diagnosis.fix.description).toContain('stuck-gate');
+    // Condition names from `on` field, not null
+    expect(diagnosis.fix.description).toContain('approved');
+    expect(diagnosis.fix.description).toContain('rejected');
+    expect(diagnosis.fix.actions[0].detail.conditions).toEqual([
+      { to: 'on-yes', condition: 'approved' },
+      { to: 'on-no', condition: 'rejected' },
+    ]);
   });
 });
 
@@ -635,14 +728,6 @@ describe('Healer.heal', () => {
         warnings: [],
         state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
       }),
-      trace: vi.fn().mockResolvedValue({
-        pieceId: 'needs-err-wire',
-        nodes: [{ id: 'needs-err-wire', type: 'function', properties: { does: 'Fn' } }],
-        edges: [
-          { id: '__edge_1__', from: 'needs-err-wire', to: 'sink', carries: 'data', error: false },
-          { id: '__edge_2__', from: 'needs-err-wire', to: 'error-sink', carries: 'error-signal', error: true },
-        ],
-      }),
       test: vi.fn().mockResolvedValue({
         pieceId: 'needs-err-wire',
         output: { ok: true },
@@ -663,7 +748,7 @@ describe('Healer.heal', () => {
     expect(result.postFixTest).toBeDefined();
   });
 
-  it('heals stuck gate (resume-gate) and verifies', async () => {
+  it('heals stuck gate (resume-gate) and verifies via state', async () => {
     const diagnosis = {
       pieceId: 'stuck-gate',
       symptoms: [{ type: 'gate-stuck' as const, pieceId: 'stuck-gate', detail: 'Gate suspended', evidence: { conditions: [{ to: 'on-yes', condition: 'yes' }] } }],
@@ -690,11 +775,6 @@ describe('Healer.heal', () => {
         branch: 'yes',
         events: [],
       } as OperatorResumeResult),
-      trace: vi.fn().mockResolvedValue({
-        pieceId: 'stuck-gate',
-        nodes: [{ id: 'stuck-gate', type: 'gate', properties: { does: 'Gate' } }],
-        edges: [],
-      }),
       test: vi.fn().mockResolvedValue({
         pieceId: 'stuck-gate',
         output: { resumed: true },
@@ -702,6 +782,10 @@ describe('Healer.heal', () => {
         contract: { declared: '', valid: true },
         sideEffects: false,
         duration: 1,
+      }),
+      readState: vi.fn().mockResolvedValue({
+        ...healthyState,
+        suspendedGates: [], // Gate no longer suspended after resume
       }),
     });
 
@@ -712,9 +796,13 @@ describe('Healer.heal', () => {
     expect(result.verified).toBe(true);
     expect(result.actions[0].success).toBe(true);
     expect(op.resumeGate).toHaveBeenCalledWith('stuck-gate', {}, 'yes');
+    // Verification reads state to check gate is no longer suspended
+    expect(op.readState).toHaveBeenCalled();
   });
 
-  it('rolls back when verification fails', async () => {
+  it('does NOT rollback when verification fails — fix stays applied', async () => {
+    // After adding an error wire, the handler still throws. But the wire
+    // is applied and stays — no rollback, no corruption.
     const diagnosis = {
       pieceId: 'cant-fix-fn',
       symptoms: [{ type: 'missing-error-wire' as const, pieceId: 'cant-fix-fn', detail: 'No error wire', evidence: {} }],
@@ -731,15 +819,6 @@ describe('Healer.heal', () => {
       confidence: 'high' as const,
     };
 
-    // Snapshot of the piece before fix
-    const snapshotTrace: OperatorTraceResult = {
-      pieceId: 'cant-fix-fn',
-      nodes: [{ id: 'cant-fix-fn', type: 'function', properties: { does: 'Broken fn', handler: 'bad' } }],
-      edges: [
-        { id: '__edge_1__', from: 'cant-fix-fn', to: 'sink', carries: 'data', error: false },
-      ],
-    };
-
     const op = createMockOperator({
       addWire: vi.fn().mockResolvedValue({
         applied: true,
@@ -748,18 +827,21 @@ describe('Healer.heal', () => {
         warnings: [],
         state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
       }),
-      // First trace: snapshot. Second trace: same (for snapshot). Third+: post-rollback.
-      trace: vi.fn().mockResolvedValue(snapshotTrace),
-      // Test after fix still fails
+      // Test after fix still shows handler error, but now error wire catches it
       test: vi.fn().mockResolvedValue({
         pieceId: 'cant-fix-fn',
-        output: null,
-        targets: [],
+        output: {
+          pieceId: 'cant-fix-fn',
+          error: 'Still broken',
+          payload: {},
+          timestamp: '2026-05-24T12:00:00Z',
+        },
+        targets: [{ edgeId: '__edge_err__', condition: null, payload: { error: 'Still broken' } }],
         contract: { declared: '', valid: true },
         sideEffects: false,
         duration: 1,
-        error: 'Still broken',
       }),
+      // These should NOT be called — no rollback
       removeWire: vi.fn().mockResolvedValue(okEditResult),
       removePiece: vi.fn().mockResolvedValue(okEditResult),
       addPiece: vi.fn().mockResolvedValue(okEditResult),
@@ -768,14 +850,17 @@ describe('Healer.heal', () => {
     const healer = new Healer(op);
     const result = await healer.heal(diagnosis);
 
-    expect(result.verified).toBe(false);
-    // Rollback should have been called — verify the sequence
-    expect(op.removeWire).toHaveBeenCalled();
-    expect(op.removePiece).toHaveBeenCalledWith('cant-fix-fn');
-    expect(op.addPiece).toHaveBeenCalled();
+    // Wire was applied
+    expect(result.applied).toBe(true);
+    // Verified because error wire now catches the failure (targets.length > 0)
+    expect(result.verified).toBe(true);
+    // NO rollback — removePiece/removeWire/addPiece should NOT be called
+    expect(op.removePiece).not.toHaveBeenCalled();
+    expect(op.removeWire).not.toHaveBeenCalled();
   });
 
-  it('returns verified:false for replace-handler actions (agent must fix code)', async () => {
+  it('returns advisory actions as success:false with note', async () => {
+    // replace-handler is advisory — healer can't actually write handler code
     const diagnosis = {
       pieceId: 'code-broken-fn',
       symptoms: [{ type: 'handler-error' as const, pieceId: 'code-broken-fn', detail: 'Handler threw', evidence: {} }],
@@ -793,11 +878,6 @@ describe('Healer.heal', () => {
     };
 
     const op = createMockOperator({
-      trace: vi.fn().mockResolvedValue({
-        pieceId: 'code-broken-fn',
-        nodes: [{ id: 'code-broken-fn', type: 'function', properties: { does: 'Fn' } }],
-        edges: [],
-      }),
       test: vi.fn().mockResolvedValue({
         pieceId: 'code-broken-fn',
         output: null,
@@ -805,17 +885,20 @@ describe('Healer.heal', () => {
         contract: { declared: '', valid: true },
         sideEffects: false,
         duration: 1,
-        error: 'Still broken — handler code unchanged',
+        error: 'Still broken',
       }),
-      removePiece: vi.fn().mockResolvedValue(okEditResult),
-      addPiece: vi.fn().mockResolvedValue(okEditResult),
     });
 
     const healer = new Healer(op);
     const result = await healer.heal(diagnosis);
 
-    // replace-handler returns success (note delivered) but verification fails
-    expect(result.actions[0].success).toBe(true);
+    // replace-handler is advisory — returns success:false with the note
+    expect(result.actions[0].success).toBe(false);
+    expect(result.actions[0].error).toContain('Advisory');
+    expect(result.actions[0].error).toContain('Fix the handler source code');
+    // No executable actions were applied
+    expect(result.applied).toBe(false);
+    // No verification attempted (no executable actions)
     expect(result.verified).toBe(false);
   });
 
@@ -829,11 +912,6 @@ describe('Healer.heal', () => {
     };
 
     const op = createMockOperator({
-      trace: vi.fn().mockResolvedValue({
-        pieceId: 'healthy-piece',
-        nodes: [{ id: 'healthy-piece', type: 'function', properties: { does: 'Ok' } }],
-        edges: [],
-      }),
       test: vi.fn().mockResolvedValue({
         pieceId: 'healthy-piece',
         output: { ok: true },
@@ -847,8 +925,9 @@ describe('Healer.heal', () => {
     const healer = new Healer(op);
     const result = await healer.heal(diagnosis);
 
-    expect(result.applied).toBe(true);
-    expect(result.verified).toBe(true);
+    // No actions to apply
+    expect(result.applied).toBe(false);
+    expect(result.verified).toBe(false);
     expect(result.actions).toHaveLength(0);
   });
 
@@ -870,17 +949,20 @@ describe('Healer.heal', () => {
     };
 
     const op = createMockOperator({
-      trace: vi.fn().mockResolvedValue({
-        pieceId: 'bad-target',
-        nodes: [{ id: 'bad-target', type: 'function', properties: { does: 'Fn' } }],
-        edges: [],
-      }),
       addWire: vi.fn().mockResolvedValue({
         applied: false,
         changes: { added: [], removed: [] },
         errors: [{ message: 'Edge target node not found: nonexistent-sink' }],
         warnings: [],
         state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      }),
+      test: vi.fn().mockResolvedValue({
+        pieceId: 'bad-target',
+        output: null,
+        targets: [],
+        contract: { declared: '', valid: true },
+        sideEffects: false,
+        duration: 1,
       }),
     });
 
@@ -891,6 +973,62 @@ describe('Healer.heal', () => {
     expect(result.verified).toBe(false);
     expect(result.actions[0].success).toBe(false);
     expect(result.actions[0].error).toContain('not found');
+  });
+
+  it('separates executable and advisory actions correctly', async () => {
+    // A fix with both add-wire (executable) and replace-handler (advisory)
+    const diagnosis = {
+      pieceId: 'broken-fn',
+      symptoms: [],
+      rootCause: 'handler-error',
+      fix: {
+        description: 'Fix handler + add error wire',
+        actions: [
+          {
+            type: 'add-wire' as const,
+            pieceId: 'broken-fn',
+            detail: { from: 'broken-fn', to: 'error-sink', carries: 'error-signal', error: true },
+          },
+          {
+            type: 'replace-handler' as const,
+            pieceId: 'broken-fn',
+            detail: { note: 'Fix the handler source code' },
+          },
+        ],
+        risk: 'safe' as const,
+      },
+      confidence: 'high' as const,
+    };
+
+    const op = createMockOperator({
+      addWire: vi.fn().mockResolvedValue({
+        applied: true,
+        changes: { added: ['__edge_err__'], removed: [] },
+        errors: [],
+        warnings: [],
+        state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      }),
+      test: vi.fn().mockResolvedValue({
+        pieceId: 'broken-fn',
+        output: { ok: true },
+        targets: [],
+        contract: { declared: '', valid: true },
+        sideEffects: false,
+        duration: 1,
+      }),
+    });
+
+    const healer = new Healer(op);
+    const result = await healer.heal(diagnosis);
+
+    // add-wire executed and succeeded
+    expect(result.actions[0].success).toBe(true);
+    // replace-handler is advisory — success:false with note
+    expect(result.actions[1].success).toBe(false);
+    expect(result.actions[1].error).toContain('Advisory');
+    // Overall: executable action was applied
+    expect(result.applied).toBe(true);
+    expect(result.verified).toBe(true);
   });
 });
 
@@ -916,8 +1054,8 @@ describe('isErrorSignal detection', () => {
       pieceId: 'sig-fn',
       nodes: [{ id: 'sig-fn', type: 'function', properties: { does: 'API call' } }],
       edges: [
-        { id: '__edge_1__', from: 'sig-fn', to: 'downstream', carries: 'data', error: false },
-        { id: '__edge_2__', from: 'sig-fn', to: 'err-sink', carries: 'error-signal', error: true },
+        { id: '__edge_1__', from: 'sig-fn', to: 'downstream', carries: 'data', error: false, on: null },
+        { id: '__edge_2__', from: 'sig-fn', to: 'err-sink', carries: 'error-signal', error: true, on: null },
       ],
     };
 

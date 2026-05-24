@@ -153,7 +153,7 @@ export interface OperatorExecutionResult {
 export interface OperatorTraceResult {
   pieceId: string;
   nodes: Array<{ id: string; type: string; properties: Record<string, any>; contracts?: { input?: string; output?: string } }>;
-  edges: Array<{ id: string; from: string; to: string; carries?: string; error?: boolean }>;
+  edges: Array<{ id: string; from: string; to: string; carries?: string; error?: boolean; on?: string | null }>;;
   error?: string;
 }
 

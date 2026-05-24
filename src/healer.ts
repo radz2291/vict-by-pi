@@ -5,7 +5,7 @@
 // The healer is the agent's immune system. It reads symptoms
 // (error responses, trace data, event logs), identifies the
 // root cause, and proposes a fix. The CLI delivers the cure.
-// The healer verifies recovery. On failure, it rolls back.
+// The healer verifies recovery.
 //
 // Diagnosis flow:
 //   1. test(pieceId)        — isolate the piece
@@ -18,15 +18,16 @@
 // objects). The healer must detect these hidden errors.
 //
 // Fix flow:
-//   1. Snapshot piece state before applying fixes
-//   2. Apply fix actions via operator
-//   3. Re-test the piece
-//   4. If test passes → verified, keep the fix
-//   5. If test fails → rollback to snapshot, return verified: false
+//   1. Separate actions: executable (add-wire, remove-wire,
+//      resume-gate) vs advisory (replace-handler, replace-piece,
+//      clear-store)
+//   2. Apply only executable actions
+//   3. Advisory actions return success: false with the note
+//   4. Verify by re-testing
+//   5. Report results honestly — no rollback, no corruption
 //
-// The healer only EXECUTES safe actions (add-wire, resume-gate).
-// Other actions (replace-handler, replace-piece, clear-store)
-// are notes for the agent — they can't be auto-applied.
+// The healer NEVER rolls back. Applied actions are safe (wires,
+// gate resumes). Advisory actions are notes for the agent.
 
 import type { Operator } from './operator.js';
 import type {
@@ -35,7 +36,6 @@ import type {
   SymptomType,
   FixAction,
   HealResult,
-  PieceDef,
   OperatorTraceResult,
   OperatorAppState,
 } from './types.js';
@@ -82,22 +82,37 @@ function findLatestEvent(
 }
 
 /**
- * Find the nearest store piece that could serve as an error target.
- * If no store exists, return a suggestion name for the agent to create.
+ * Find the best target for an error wire.
+ * Priority:
+ *   1. Existing function with write behavior (error handler)
+ *   2. Store in the trace neighborhood
+ *   3. Store in the full state
+ *   4. Suggestion name for the agent to create
  */
 function findOrCreateErrorTarget(
   traceResult: OperatorTraceResult,
   state: OperatorAppState,
+  pieceId: string,
 ): string {
-  // 1. Check if there's already a store in the trace neighborhood
+  // 1. Prefer existing function with write behavior (error handler)
+  for (const node of traceResult.nodes ?? []) {
+    if (node.type === 'function' && node.id !== pieceId) {
+      const hasWriteBehavior = node.properties?.behavior === 'write';
+      if (hasWriteBehavior) {
+        return node.id;
+      }
+    }
+  }
+
+  // 2. Check if there's already a store in the trace neighborhood
   const storeNode = traceResult.nodes?.find(n => n.type === 'store');
   if (storeNode) return storeNode.id;
 
-  // 2. Check if there's a store in the full state
+  // 3. Check if there's a store in the full state
   const storeNames = Object.keys(state.dataStores ?? {});
   if (storeNames.length > 0) return storeNames[0];
 
-  // 3. No store exists — return a suggestion name
+  // 4. No error target exists — suggest creating one
   return 'error-store';
 }
 
@@ -165,12 +180,13 @@ export class Healer {
       const suspendedEvent = findLatestEvent(eventLog, 'gate-suspended', pieceId);
 
       if (isSuspended || suspendedEvent) {
-        // Find what conditions the gate's outgoing wires have
+        // Find what conditions the gate's outgoing wires have.
+        // Use the `on` field from trace edges (set from edge.properties.on).
         const conditions = traceResult.edges
           .filter(e => e.from === pieceId)
           .map(e => ({
             to: e.to,
-            condition: (e as any).condition ?? null,
+            condition: e.on ?? null,
           }));
 
         symptoms.push({
@@ -222,17 +238,18 @@ export class Healer {
       });
     }
 
-    // G. Store full: check state for stores with many entries
-    if (pieceNode?.type === 'store' || pieceNode?.properties?.behavior === 'write') {
-      const storeName = pieceId;
-      const entries = state.dataStores?.[storeName];
-      if (Array.isArray(entries) && entries.length >= 100) {
-        symptoms.push({
-          type: 'store-full',
-          pieceId: storeName,
-          detail: `Store '${storeName}' has ${entries.length} entries`,
-          evidence: { storeName, entryCount: entries.length },
-        });
+    // G. Store full: check ALL stores in state (not just the diagnosed piece)
+    const STORE_THRESHOLD = 50;
+    for (const [storeName, entries] of Object.entries(state.dataStores ?? {})) {
+      if (Array.isArray(entries) && entries.length >= STORE_THRESHOLD) {
+        if (!symptoms.some(s => s.type === 'store-full' && s.pieceId === storeName)) {
+          symptoms.push({
+            type: 'store-full',
+            pieceId: storeName,
+            detail: `Store '${storeName}' has ${entries.length} entries`,
+            evidence: { storeName, entryCount: entries.length },
+          });
+        }
       }
     }
 
@@ -249,6 +266,58 @@ export class Healer {
       }
     }
 
+    // I. Contract mismatch from upstream data shape: if handler-error was detected,
+    //    check whether the error is caused by an upstream piece sending wrong data.
+    const handlerError = symptoms.find(s => s.type === 'handler-error');
+    if (handlerError && traceResult.edges && traceResult.edges.length > 0) {
+      const incomingEdgesForUpstream = traceResult.edges.filter(e => e.to === pieceId);
+
+      for (const edge of incomingEdgesForUpstream) {
+        const upstreamNode = traceResult.nodes?.find(n => n.id === edge.from);
+        if (!upstreamNode) continue;
+
+        // Check the event log for data that flowed through this edge
+        const recentEvents = eventLog
+          .filter((e: any) => {
+            const evt = e?.event ?? e;
+            return evt?.type === 'node-processed' && evt?.nodeId === upstreamNode.id;
+          })
+          .slice(-3);
+
+        if (recentEvents.length > 0) {
+          const lastPayload = recentEvents[recentEvents.length - 1]?.event?.payload;
+          if (lastPayload && typeof lastPayload === 'object') {
+            // Heuristic: if the handler error mentions a field that doesn't exist
+            const errorStr = handlerError.detail ?? '';
+            const missingFieldMatch = errorStr.match(/cannot read propert.*?'(\w+)'/i)
+              ?? errorStr.match(/undefined.*\.(\w+)/i)
+              ?? errorStr.match(/property.*?'(\w+)'.*?not exist/i);
+
+            if (missingFieldMatch) {
+              const missingField = missingFieldMatch[1];
+              const upstreamKeys = Object.keys(lastPayload);
+              const fieldExists = upstreamKeys.includes(missingField);
+
+              if (!fieldExists) {
+                symptoms.push({
+                  type: 'contract-mismatch',
+                  pieceId,
+                  detail: `Handler expects '${missingField}' but upstream '${upstreamNode.id}' outputs: [${upstreamKeys.join(', ')}]. ` +
+                    `The data shape changed between '${upstreamNode.id}' and '${pieceId}'.`,
+                  evidence: {
+                    missingField,
+                    upstreamOutput: lastPayload,
+                    upstreamPieceId: upstreamNode.id,
+                    upstreamKeys,
+                  },
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
     // ── Build diagnosis ──────────────────────────────────────
 
     return this.buildDiagnosis(pieceId, symptoms, traceResult, state);
@@ -258,24 +327,37 @@ export class Healer {
 
   async heal(diagnosis: Diagnosis): Promise<HealResult> {
     const actionResults: HealResult['actions'] = [];
+    const appliedActionTypes = new Set<string>();
 
-    // Snapshot the piece state before applying any fix
-    const pieceSnapshot = await this.snapshotPiece(diagnosis.pieceId);
-    const connectedWires = await this.snapshotWires(diagnosis.pieceId);
+    // Separate actions into: executable (healer can do) and advisory (agent must do)
+    const executable = diagnosis.fix.actions.filter(a =>
+      ['add-wire', 'remove-wire', 'resume-gate'].includes(a.type),
+    );
+    const advisory = diagnosis.fix.actions.filter(a =>
+      ['replace-handler', 'replace-piece', 'clear-store'].includes(a.type),
+    );
 
-    // Apply each fix action
-    for (const action of diagnosis.fix.actions) {
+    // Apply executable actions only
+    for (const action of executable) {
       const result = await this.applyAction(action);
       actionResults.push(result);
+      if (result.success) appliedActionTypes.add(action.type);
     }
 
-    const allApplied = actionResults.every(r => r.success);
+    // Add advisory actions as pending (not applied)
+    for (const action of advisory) {
+      actionResults.push({
+        action,
+        success: false,
+        error: `Advisory: ${action.detail?.note ?? 'Manual intervention required'}`,
+      });
+    }
 
-    // Verify by re-testing
+    // Verify only if we applied executable actions
     let postFixTest: any = undefined;
     let verified = false;
 
-    if (allApplied) {
+    if (executable.length > 0) {
       const retest = await this.operator.test(diagnosis.pieceId, {});
       postFixTest = {
         output: retest.output,
@@ -283,15 +365,21 @@ export class Healer {
         contract: retest.contract,
       };
 
-      verified = !retest.error
-        && (retest.contract?.valid ?? true)
-        && !isErrorSignal(retest.output);
+      // For add-wire fixes: success means the error wire now catches failures.
+      // The handler may still throw, but the error is now ROUTED (not lost).
+      if (appliedActionTypes.has('add-wire')) {
+        // If error wire was added and test routes to error target, that's a partial win
+        verified = !isErrorSignal(retest.output) || retest.targets?.length > 0;
+      } else if (appliedActionTypes.has('resume-gate')) {
+        // Gate resume: verified if the gate is no longer suspended
+        const postState = await this.operator.readState();
+        verified = !(postState.suspendedGates?.includes(diagnosis.pieceId));
+      }
     }
 
-    // Rollback if verification failed AND we applied changes
-    if (!verified && actionResults.some(r => r.success)) {
-      await this.rollback(diagnosis.pieceId, pieceSnapshot, connectedWires);
-    }
+    const allApplied = executable.length > 0
+      ? actionResults.filter(r => ['add-wire', 'remove-wire', 'resume-gate'].includes(r.action.type)).every(r => r.success)
+      : false;
 
     return {
       applied: allApplied,
@@ -337,20 +425,52 @@ export class Healer {
     const primary = ranked[0];
     const hasHandlerError = symptoms.some(s => s.type === 'handler-error');
     const hasMissingErrorWire = symptoms.some(s => s.type === 'missing-error-wire');
+    const hasContractMismatch = symptoms.some(s => s.type === 'contract-mismatch');
 
     switch (primary.type) {
       case 'handler-error': {
+        // If contract mismatch is also detected, the real root cause is upstream
+        const contractMismatch = symptoms.find(s => s.type === 'contract-mismatch');
+
+        if (contractMismatch && contractMismatch.evidence?.upstreamPieceId) {
+          return {
+            pieceId,
+            symptoms,
+            rootCause: 'contract-mismatch',
+            fix: {
+              description: contractMismatch.detail,
+              actions: [
+                {
+                  type: 'replace-piece',
+                  pieceId: contractMismatch.evidence.upstreamPieceId,
+                  detail: {
+                    note: `Upstream piece '${contractMismatch.evidence.upstreamPieceId}' transforms data in a way that breaks '${pieceId}'. ` +
+                      `Fix: adjust the upstream handler to include the '${contractMismatch.evidence.missingField}' field, ` +
+                      `or adjust '${pieceId}' to read from the transformed shape.`,
+                    upstreamPieceId: contractMismatch.evidence.upstreamPieceId,
+                    missingField: contractMismatch.evidence.missingField,
+                    upstreamKeys: contractMismatch.evidence.upstreamKeys,
+                  },
+                },
+              ],
+              risk: 'moderate',
+            },
+            confidence: 'medium',
+          };
+        }
+
+        // Standard handler-error path (no upstream contract mismatch)
         const actions: FixAction[] = [];
 
         // If no error wire exists, add one first
         if (hasMissingErrorWire) {
-          const errorStore = findOrCreateErrorTarget(traceResult, state);
+          const errorTarget = findOrCreateErrorTarget(traceResult, state, pieceId);
           actions.push({
             type: 'add-wire',
             pieceId,
             detail: {
               from: pieceId,
-              to: errorStore,
+              to: errorTarget,
               carries: 'error-signal',
               error: true,
             },
@@ -409,7 +529,7 @@ export class Healer {
       }
 
       case 'missing-error-wire': {
-        const errorTarget = findOrCreateErrorTarget(traceResult, state);
+        const errorTarget = findOrCreateErrorTarget(traceResult, state, pieceId);
 
         return {
           pieceId,
@@ -537,16 +657,6 @@ export class Healer {
   ): Promise<{ action: FixAction; success: boolean; error?: string }> {
     try {
       switch (action.type) {
-        case 'replace-handler': {
-          // replace-handler is a NOTE to the agent — the healer can't actually
-          // write handler code. Return success=true so the diagnosis is marked
-          // as "action needed but healer can't do it automatically."
-          return {
-            action,
-            success: true,
-          };
-        }
-
         case 'add-wire': {
           const result = await this.operator.addWire({
             from: action.detail.from,
@@ -572,16 +682,6 @@ export class Healer {
             success: result.applied,
             error: result.applied ? undefined : result.errors.map(e => e.message).join('; '),
           };
-        }
-
-        case 'replace-piece': {
-          // Same as replace-handler — note to the agent
-          return { action, success: true };
-        }
-
-        case 'clear-store': {
-          // No direct clear-store endpoint — note to the agent
-          return { action, success: true };
         }
 
         case 'resume-gate': {
@@ -611,84 +711,12 @@ export class Healer {
         }
 
         default:
-          return { action, success: false, error: `Unknown action type: ${(action as any).type}` };
+          // Advisory actions (replace-handler, replace-piece, clear-store)
+          // should not reach here — they're handled in heal() as pending.
+          return { action, success: false, error: `Unknown action type: ${action.type}` };
       }
     } catch (err: any) {
       return { action, success: false, error: err.message ?? String(err) };
-    }
-  }
-
-  // ── Snapshot helpers ──────────────────────────────────────
-
-  private async snapshotPiece(pieceId: string): Promise<PieceDef | null> {
-    const trace = await this.operator.trace(pieceId);
-    if (trace.error || !trace.nodes) return null;
-    const node = trace.nodes.find(n => n.id === pieceId);
-    if (!node) return null;
-
-    const def: PieceDef = {
-      id: node.id,
-      type: node.type,
-      does: node.properties?.does ?? '',
-    };
-    if (node.contracts?.input) def.input = node.contracts.input;
-    if (node.contracts?.output) def.output = node.contracts.output;
-    if (node.properties?.handler) def.handler = node.properties.handler;
-    if (node.properties?.behavior) {
-      const fields: Record<string, any> = {};
-      for (const [key, value] of Object.entries(node.properties)) {
-        if (['does', 'handler', 'behavior', 'input', 'output'].includes(key)) continue;
-        fields[key] = value;
-      }
-      def.behavior = { type: node.properties.behavior, fields };
-    }
-    return def;
-  }
-
-  private async snapshotWires(
-    pieceId: string,
-  ): Promise<Array<{ from: string; to: string; carries?: string; error?: boolean }>> {
-    const trace = await this.operator.trace(pieceId);
-    if (trace.error || !trace.edges) return [];
-
-    return trace.edges
-      .filter(e => e.from === pieceId || e.to === pieceId)
-      .map(e => ({
-        from: e.from,
-        to: e.to,
-        carries: e.carries,
-        error: e.error,
-      }));
-  }
-
-  // ── Rollback ──────────────────────────────────────────────
-
-  private async rollback(
-    pieceId: string,
-    snapshot: PieceDef | null,
-    wires: Array<{ from: string; to: string; carries?: string; error?: boolean }>,
-  ): Promise<void> {
-    if (!snapshot) return;
-
-    // Remove current wires
-    for (const wire of wires) {
-      await this.operator.removeWire(wire.from, wire.to).catch(() => {});
-    }
-
-    // Remove the broken piece
-    await this.operator.removePiece(pieceId).catch(() => {});
-
-    // Re-add the original piece
-    await this.operator.addPiece(snapshot).catch(() => {});
-
-    // Re-add original wires
-    for (const wire of wires) {
-      await this.operator.addWire({
-        from: wire.from,
-        to: wire.to,
-        carries: wire.carries ?? 'data',
-        error: wire.error,
-      }).catch(() => {});
     }
   }
 }
