@@ -253,6 +253,15 @@ export class Healer {
 
     // G. Store full: check ALL stores in state (not just the diagnosed piece)
     const STORE_THRESHOLD = 20;
+
+    // Words that commonly appear in error messages but are error circumstances,
+    // not data field names. Used to filter field-extraction results.
+    const NON_FIELD_WORDS = new Set([
+      'database', 'server', 'network', 'connection', 'request', 'response',
+      'timeout', 'error', 'failed', 'refused', 'unavailable', 'service',
+      'handler', 'invalid', 'missing', 'empty', 'null', 'undefined',
+      'api', 'http', 'url', 'file', 'module',
+    ]);
     for (const [storeName, entries] of Object.entries(state.dataStores ?? {})) {
       if (Array.isArray(entries) && entries.length >= STORE_THRESHOLD) {
         if (!symptoms.some(s => s.type === 'store-full' && s.pieceId === storeName)) {
@@ -385,9 +394,9 @@ export class Healer {
           /cannot read propert.*?'(\w+)'/i,
           /undefined.*\.(\w+)/i,
           /property.*?'(\w+)'.*?not exist/i,
-          /(\w+)\s+is\s+empty/i,    // "Search query is empty" → "query"
-          /(\w+)\s+is\s+required/i,  // "Query is required" → "query"
-          /(\w+)\s+not\s+found/i,    // "Query not found" → "query"
+          /(?:\w+\s+)?(\w+)\s+is\s+empty/i,     // "Search query is empty" → "query"; "Query is empty" → "Query"
+          /(?:\w+\s+)?(\w+)\s+is\s+required/i,   // "Search query is required" → "query"; "Query is required" → "Query"
+          /(?:\w+\s+)?(\w+)\s+not\s+found/i,     // "Search query not found" → "query"; "Query not found" → "Query"
           /empty\s+\w+\s+(\w+)/i,   // "Empty search query" → "query"
           /empty\s+(\w+)/i,          // "Empty query" → "query"
           /missing\s+(?:field\s+)?['"?]?(\w+)['"?]?/i,
@@ -399,6 +408,11 @@ export class Healer {
             extractedField = m[1];
             break;
           }
+        }
+
+        // Reject extracted "fields" that are error circumstances, not data field names
+        if (extractedField && NON_FIELD_WORDS.has(extractedField.toLowerCase())) {
+          extractedField = null;
         }
 
         if (extractedField) {

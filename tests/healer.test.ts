@@ -978,6 +978,109 @@ describe('Healer.diagnose', () => {
     expect(diagnosis.fix.description).toContain('validate-search');
   });
 
+  it('does NOT add contract-mismatch when extracted field is a stop-word', async () => {
+    // "Database is empty" extracts "Database" — but "database" is a stop-word.
+    // Should NOT produce contract-mismatch.
+    const failingTest: OperatorTestResult = {
+      pieceId: 'save-order',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Database is empty',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'save-order',
+      nodes: [
+        { id: 'save-order', type: 'function', properties: { does: 'Save', handler: 'save-handler' } },
+        { id: 'source', type: 'function', properties: { does: 'Source' } },
+      ],
+      edges: [
+        { id: '__edge_in__', from: 'source', to: 'save-order', carries: 'data', error: false, on: null },
+        { id: '__edge_err__', from: 'save-order', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'source',
+          payload: { orderId: '123' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('save-order');
+
+    // "Database" extracted but rejected as stop-word → no contract-mismatch
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(false);
+    expect(diagnosis.rootCause).toBe('handler-error');
+  });
+
+  it('extracts field name from compound phrase like "Search query is empty"', async () => {
+    // "Search query is empty" → should extract "query" (not "Search")
+    const failingTest: OperatorTestResult = {
+      pieceId: 'run-search',
+      output: null,
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+      error: 'Search query is empty',
+    };
+
+    const trace: OperatorTraceResult = {
+      pieceId: 'run-search',
+      nodes: [
+        { id: 'run-search', type: 'function', properties: { does: 'Search' } },
+        { id: 'validate-input', type: 'function', properties: { does: 'Validate' } },
+      ],
+      edges: [
+        { id: '__e1__', from: 'validate-input', to: 'run-search', carries: 'data', error: false, on: null },
+        { id: '__e2__', from: 'run-search', to: 'error-sink', carries: 'error-signal', error: true, on: null },
+      ],
+    };
+
+    const eventLog = [
+      {
+        t: 1,
+        event: {
+          type: 'node-processed',
+          nodeId: 'validate-input',
+          payload: { searchQuery: 'laptop', validated: true, originalInput: 'laptop' },
+        },
+      },
+    ];
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(failingTest),
+      trace: vi.fn().mockResolvedValue(trace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue(eventLog),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('run-search');
+
+    // Should extract "query" (not "Search"), find it missing from upstream → contract-mismatch
+    expect(diagnosis.symptoms.some(s => s.type === 'contract-mismatch')).toBe(true);
+    expect(diagnosis.rootCause).toBe('contract-mismatch');
+    const mismatch = diagnosis.symptoms.find(s => s.type === 'contract-mismatch');
+    expect(mismatch?.evidence?.missingField).toBe('query');
+  });
+
   it('detects contract-mismatch when error says field is required and field missing from upstream', async () => {
     const failingTest: OperatorTestResult = {
       pieceId: 'save-order',
