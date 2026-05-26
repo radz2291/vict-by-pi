@@ -17,7 +17,9 @@ export async function processChatStore(
 ): Promise<ProcessResult> {
   const piece = ctx.pieces.get(node.id);
   if (!piece) {
-    return { result: payload, targets: [] };
+    const outgoing = ctx.getOutgoing(node.id);
+    const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+    return { result: payload, targets };
   }
 
   // Check for explicit write intent

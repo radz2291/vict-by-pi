@@ -15,7 +15,7 @@ export async function processSessionControl(
 ): Promise<ProcessResult> {
   const piece = ctx.pieces.get(node.id);
   if (!piece) {
-    return { result: payload, targets: [] };
+    return buildPassthrough(node, payload, ctx);
   }
 
   const command = piece.properties?.command;

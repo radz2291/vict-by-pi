@@ -16,13 +16,19 @@ export async function processAgent(
 ): Promise<ProcessResult> {
   const piece = ctx.pieces.get(node.id);
   if (!piece) {
-    return { result: payload, targets: [] };
+    // Unknown piece: forward to outgoing edges
+    const outgoing = ctx.getOutgoing(node.id);
+    const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+    return { result: payload, targets };
   }
 
   // Extract text from payload
   const text = payload?.text ?? (typeof payload === 'string' ? payload : '');
   if (!text) {
-    return { result: payload, targets: [] };
+    // No text to process: forward payload to outgoing edges
+    const outgoing = ctx.getOutgoing(node.id);
+    const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+    return { result: payload, targets };
   }
 
   // Build prompt options from piece properties + payload
