@@ -200,6 +200,12 @@ export interface MultiAppInstance {
   /** The combined grammar dispatcher */
   grammar: GrammarDefinition;
 
+  /** Boot errors by grammar ID */
+  bootErrors?: Map<string, string>;
+
+  /** Sub-grammar definitions (for advanced inspection) */
+  grammarDefs?: Map<string, GrammarDefinition>;
+
   /** Inject data at a node */
   inject(nodeId: string, payload: any): Promise<void>;
 
@@ -329,6 +335,10 @@ export interface LanguageSummary {
   contractCount: number;
   behaviorCount: number;
   effectCount: number;
+  /** Boot status: 'ready' | 'degraded' | 'fallback' */
+  status?: string;
+  /** Boot error message if status is degraded/fallback */
+  bootError?: string;
 }
 
 export interface LanguageDetail {
@@ -357,6 +367,10 @@ export interface LanguageDetail {
   crossConnections?: Array<{ from: string; to: string }>;
   /** True if this language is using a fallback pass-through processor */
   fallback?: boolean;
+  /** Boot status: 'ready' | 'degraded' | 'fallback' */
+  status?: string;
+  /** Boot error message if status is degraded/fallback */
+  bootError?: string;
 }
 
 export interface LanguageValidateResult {

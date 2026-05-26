@@ -740,3 +740,271 @@ describe('Phase 15C Gap — Fallback language indicator', () => {
     }
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap #1: Offline agent delivery
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — Offline agent delivery forwards to downstream', () => {
+  it('data flows through all nodes including unknown types', async () => {
+    const app = await bootTestApp();
+
+    // Execute should reach all 3 nodes: user-msg → ai-respond → show-response
+    const result = await app.execute('user-msg', { text: 'Hello' });
+    const processedEvents = result.events.filter(e => e.event.type === 'node-processed');
+    const processedNodes = processedEvents.map(e => e.event.nodeId);
+
+    expect(processedNodes).toContain('user-msg');
+    expect(processedNodes).toContain('ai-respond');
+    expect(processedNodes).toContain('show-response');
+    expect(result.success).toBe(true);
+  });
+
+  it('flow-done fires at the final sink, not at the agent', async () => {
+    const app = await bootTestApp();
+
+    const result = await app.execute('user-msg', { text: 'Hello' });
+    const flowDoneEvents = result.events.filter(e => e.event.type === 'flow-done');
+
+    // flow-done should fire at show-response (the sink), not at ai-respond (the agent)
+    expect(flowDoneEvents.length).toBeGreaterThan(0);
+    const flowDoneNodes = flowDoneEvents.map(e => e.event.nodeId);
+    expect(flowDoneNodes).toContain('show-response');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap #2: Language boot status
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — Language boot status visibility', () => {
+  it('LanguageStore tracks boot errors', async () => {
+    const store = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(CHAT_GRAMMAR));
+
+    expect(store.getStatus('pi-chat')).toBe('ready');
+
+    store.recordBootError('pi-chat', 'PiService boot failed: offline');
+    expect(store.getStatus('pi-chat')).toBe('degraded');
+  });
+
+  it('LanguageSummary includes status and bootError when degraded', async () => {
+    const store = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(CHAT_GRAMMAR));
+    store.recordBootError('pi-chat', 'PiService boot failed: offline');
+
+    const summary = store.list();
+    const piChat = summary.find(l => l.id === 'pi-chat');
+    expect(piChat).toBeDefined();
+    expect(piChat!.status).toBe('degraded');
+    expect(piChat!.bootError).toBe('PiService boot failed: offline');
+  });
+
+  it('LanguageDetail includes status and bootError when degraded', async () => {
+    const store = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(CHAT_GRAMMAR));
+    store.recordBootError('pi-chat', 'PiService boot failed: offline');
+
+    const detail = store.get('pi-chat');
+    expect(detail).toBeDefined();
+    expect(detail!.status).toBe('degraded');
+    expect(detail!.bootError).toBe('PiService boot failed: offline');
+  });
+
+  it('Ready languages have no status field', async () => {
+    const store = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(APP_GRAMMAR));
+
+    const summary = store.list();
+    const araApp = summary.find(l => l.id === 'ara-app');
+    expect(araApp).toBeDefined();
+    expect(araApp!.status).toBeUndefined();
+    expect(araApp!.bootError).toBeUndefined();
+  });
+
+  it('HTTP /language returns boot status', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+    languageStore.recordBootError('pi-chat', 'PiService boot failed: offline');
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      const languages = await op.languages();
+
+      const piChat = languages.find(l => l.id === 'pi-chat');
+      expect(piChat).toBeDefined();
+      expect(piChat!.status).toBe('degraded');
+      expect(piChat!.bootError).toBe('PiService boot failed: offline');
+
+      const araApp = languages.find(l => l.id === 'ara-app');
+      expect(araApp).toBeDefined();
+      expect(araApp!.status).toBeUndefined();
+    } finally {
+      server.close();
+    }
+  });
+
+  it('HTTP /language/:id returns boot status', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+    languageStore.recordBootError('pi-chat', 'PiService boot failed: offline');
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      const detail = await op.language('pi-chat');
+      expect(detail.status).toBe('degraded');
+      expect(detail.bootError).toBe('PiService boot failed: offline');
+    } finally {
+      server.close();
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap #3: Brief language attribution
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — Brief shows language attribution', () => {
+  it('combined grammar typeDefinitions include language field', async () => {
+    const app = await bootTestApp();
+    const schema = app.describe();
+
+    expect(schema.typeDefinitions).toBeDefined();
+    for (const td of schema.typeDefinitions!) {
+      expect((td as any).language).toBeDefined();
+      // Source, function, sink → ara-app; chat-input, agent, chat-store → pi-chat
+      if (['source', 'function', 'sink'].includes(td.name)) {
+        expect((td as any).language).toBe('ara-app');
+      }
+      if (['chat-input', 'agent', 'chat-store'].includes(td.name)) {
+        expect((td as any).language).toBe('pi-chat');
+      }
+    }
+  });
+
+  it('brief via HTTP includes language field on types', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      const brief = await op.brief();
+
+      // Each type should have a language field
+      for (const [name, td] of Object.entries(brief.types)) {
+        expect((td as any).language).toBeDefined();
+      }
+    } finally {
+      server.close();
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap #4: Cross-connection annotations in brief
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — Cross-connection annotations in brief', () => {
+  it('typeDefinitions include cross-language connectsTo annotations', async () => {
+    const app = await bootTestApp();
+    const schema = app.describe();
+
+    const sourceType = schema.typeDefinitions!.find(t => t.name === 'source');
+    expect(sourceType).toBeDefined();
+    // source should connect to agent (pi-chat) based on cross-connections
+    expect(sourceType!.connectsTo).toContain('agent (pi-chat)');
+
+    const agentType = schema.typeDefinitions!.find(t => t.name === 'agent');
+    expect(agentType).toBeDefined();
+    // agent should have incoming connection from source (ara-app)
+    expect(agentType!.connectsTo.some(c => c.includes('source') && c.includes('incoming'))).toBe(true);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap #5: bootMulti catches boot errors
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — bootMulti captures boot errors', () => {
+  it('returns bootErrors map when grammar boot fails', async () => {
+    // Create a grammar that throws during boot
+    const failingGrammar = {
+      id: 'failing',
+      types: ['bad-type'],
+      validConnections: [] as [string, string][],
+      validateEdge: () => ({ valid: true, errors: [] }),
+      validateGraph: () => ({ valid: true, errors: [] }),
+      processNode: async () => ({ result: {}, targets: [] }),
+      processError: async () => ({ action: 'stop' }),
+      async boot() {
+        throw new Error('Simulated boot failure');
+      },
+    };
+
+    const failAppYaml = `
+app:
+  name: Boot Fail Test
+grammars:
+  - id: app-flow
+    file: grammar.yaml
+  - id: failing
+    file: fail.yaml
+blueprints:
+  - grammar: app-flow
+    file: app.yaml
+  - grammar: failing
+    file: fail.yaml
+cross-connections: []
+`;
+
+    const failBlueprint = `
+pieces:
+  - id: fail-piece
+    type: bad-type
+    does: Fail piece
+flows: []
+`;
+
+    const appEntry = makeAppEntry();
+    const failEntry = {
+      grammar: failingGrammar,
+      parsedBlueprint: {
+        engine: { grammar: 'failing', nodes: [{ id: 'fail-piece', type: 'bad-type', properties: {} }], edges: [] },
+        pieces: [{ id: 'fail-piece', type: 'bad-type', does: 'Fail piece' }],
+        flows: [],
+        effects: [],
+      },
+    };
+
+    const app = await bootMulti({
+      appYaml: failAppYaml,
+      grammars: { 'app-flow': appEntry, 'failing': failEntry },
+    });
+
+    expect(app.bootErrors).toBeDefined();
+    expect(app.bootErrors!.has('failing')).toBe(true);
+    expect(app.bootErrors!.get('failing')).toContain('Simulated boot failure');
+  });
+});

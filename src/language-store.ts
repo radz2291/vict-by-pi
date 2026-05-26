@@ -17,6 +17,7 @@ export class LanguageStore {
   private crossConnections: CrossConnection[] = [];
   private typeOwnership = new Map<string, string>(); // type name → language id
   private fallbackLanguages = new Set<string>(); // languages using pass-through processor
+  private bootErrors = new Map<string, string>(); // language id → boot error message
 
   /** Register a parsed grammar as a known language */
   register(parsed: ParsedGrammar): void {
@@ -30,6 +31,18 @@ export class LanguageStore {
   /** Mark a language as using fallback/pass-through processor */
   markFallback(languageId: string): void {
     this.fallbackLanguages.add(languageId);
+  }
+
+  /** Record a boot error for a language */
+  recordBootError(languageId: string, error: string): void {
+    this.bootErrors.set(languageId, error);
+  }
+
+  /** Get the boot status of a language */
+  getStatus(languageId: string): string {
+    if (this.fallbackLanguages.has(languageId)) return 'fallback';
+    if (this.bootErrors.has(languageId)) return 'degraded';
+    return 'ready';
   }
 
   /** Check if a language is using fallback processor */
@@ -46,14 +59,21 @@ export class LanguageStore {
   list(): LanguageSummary[] {
     const result: LanguageSummary[] = [];
     for (const [, parsed] of this.languages) {
-      result.push({
+      const status = this.getStatus(parsed.id);
+      const entry: LanguageSummary = {
         id: parsed.id,
         typeCount: parsed.types.length,
         types: parsed.types.map(t => t.name),
         contractCount: parsed.contracts?.length ?? 0,
         behaviorCount: parsed.behaviors?.length ?? 0,
         effectCount: parsed.effectTypes?.length ?? 0,
-      });
+      };
+      if (status !== 'ready') {
+        entry.status = status;
+        const bootError = this.bootErrors.get(parsed.id);
+        if (bootError) entry.bootError = bootError;
+      }
+      result.push(entry);
     }
     return result;
   }
@@ -122,6 +142,8 @@ export class LanguageStore {
       guide: parsed.guide,
       crossConnections: crossConnectionsForLang,
       fallback: this.fallbackLanguages.has(parsed.id) ? true : undefined,
+      status: this.getStatus(parsed.id) === 'ready' ? undefined : this.getStatus(parsed.id),
+      bootError: this.bootErrors.get(parsed.id) ?? undefined,
     };
   }
 

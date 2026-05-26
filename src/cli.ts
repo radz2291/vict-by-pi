@@ -462,6 +462,21 @@ async function bootMultiLanguage() {
   }
 
   const servable = toMultiServable(app, playbookStore, languageStore);
+
+  // Record boot errors in language store
+  if (app.bootErrors) {
+    for (const [grammarId, error] of app.bootErrors) {
+      languageStore.recordBootError(grammarId, error);
+    }
+  }
+
+  // Log language status
+  for (const lang of languageStore.list()) {
+    if (lang.status && lang.status !== 'ready') {
+      console.warn(`  ${lang.id}: status=${lang.status}${lang.bootError ? ' — ' + lang.bootError : ''}`);
+    }
+  }
+
   const server = await serve(servable, { port });
 
   console.log(`\nVict listening on ${server.url}`);

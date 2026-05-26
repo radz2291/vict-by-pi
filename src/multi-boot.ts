@@ -122,10 +122,35 @@ function buildCombinedGrammar(
       const mergedBehaviors: any[] = [];
       const mergedGuide: any = { procedures: {}, rules: [] };
 
-      for (const [, grammar] of grammarDefs) {
+      // Pre-compute cross-connection annotations for type definitions
+      const crossAnnotations = new Map<string, string[]>(); // type name → cross-language connectsTo annotations
+      for (const cc of crossConnections) {
+        const [fromLang, fromType] = cc.from.split('.');
+        const [toLang, toType] = cc.to.split('.');
+        // Outgoing: fromType can connect to toType (other language)
+        const fromKey = fromType;
+        if (!crossAnnotations.has(fromKey)) crossAnnotations.set(fromKey, []);
+        crossAnnotations.get(fromKey)!.push(`${toType} (${toLang})`);
+        // Incoming: toType can receive from fromType (other language)
+        const toKey = toType;
+        if (!crossAnnotations.has(toKey)) crossAnnotations.set(toKey, []);
+        crossAnnotations.get(toKey)!.push(`${fromType} (${fromLang}) [incoming]`);
+      }
+
+      for (const [grammarId, grammar] of grammarDefs) {
         if (grammar.getSchemaData) {
           const schema = grammar.getSchemaData();
-          if (schema.typeDefinitions) mergedTypeDefinitions.push(...schema.typeDefinitions);
+          if (schema.typeDefinitions) {
+            for (const td of schema.typeDefinitions) {
+              // Annotate with owning language + cross-language connections
+              const crossConn = crossAnnotations.get(td.name) ?? [];
+              mergedTypeDefinitions.push({
+                ...td,
+                language: grammarId,
+                connectsTo: [...(td.connectsTo ?? []), ...crossConn],
+              });
+            }
+          }
           if (schema.contracts) mergedContracts.push(...schema.contracts);
           if (schema.behaviors) mergedBehaviors.push(...schema.behaviors);
           if (schema.guide) {
@@ -257,17 +282,24 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   }
 
   // 7. Post-load: initialize each grammar
+  const bootErrors = new Map<string, string>();
   for (const [grammarId, grammar] of grammarDefs) {
     if ('boot' in grammar && typeof (grammar as BootableGrammar).boot === 'function') {
       const parsedBlueprint = bootDataMap.get(grammarId)!;
-      (grammar as BootableGrammar).boot!(
-        {
-          pieces: parsedBlueprint.pieces,
-          flows: parsedBlueprint.flows,
-          effects: parsedBlueprint.effects,
-        },
-        (nodeId: string) => engine.getOutgoing(nodeId)
-      );
+      try {
+        await (grammar as BootableGrammar).boot!(
+          {
+            pieces: parsedBlueprint.pieces,
+            flows: parsedBlueprint.flows,
+            effects: parsedBlueprint.effects,
+          },
+          (nodeId: string) => engine.getOutgoing(nodeId)
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`  ${grammarId}: boot failed — ${msg}`);
+        bootErrors.set(grammarId, msg);
+      }
     }
   }
 
@@ -299,6 +331,8 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   return {
     engine,
     grammar: combinedGrammar,
+    bootErrors,
+    grammarDefs,
 
     async inject(pieceId: string, payload: any): Promise<void> {
       await engine.inject(pieceId, payload);
