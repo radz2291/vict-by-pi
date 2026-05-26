@@ -250,7 +250,10 @@ export class AppGrammar implements BootableGrammar {
   async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
     const piece = this.pieces.get(node.id);
     if (!piece) {
-      return { result: payload, targets: [] };
+      // Unknown piece: forward to outgoing edges (e.g., edit-added nodes)
+      const outgoing = this.getOutgoingFn(node.id);
+      const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+      return { result: payload, targets };
     }
 
     const ctx: ProcessorContext = {
@@ -276,7 +279,12 @@ export class AppGrammar implements BootableGrammar {
       case 'join':     return processJoin(node, payload, ctx);
       case 'gate':     return processGate(node, payload, ctx);
       default:
-        return { result: payload, targets: [] };
+        // Unknown type: forward payload to all outgoing edges
+        // This allows AppGrammar to be used as a stand-in for types
+        // it doesn't natively support (e.g., in multi-language tests)
+        const outgoing = this.getOutgoingFn(node.id);
+        const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+        return { result: payload, targets };
     }
   }
 
