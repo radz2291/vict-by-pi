@@ -422,3 +422,78 @@ export class AppGrammar implements BootableGrammar {
     return null;
   }
 }
+
+// ── Language Factory ──────────────────────────────────────────
+// Standard factory for the runtime CLI to construct this grammar.
+// Convention: @vict/lang-app exports createLanguage().
+
+import type { LanguageFactoryConfig, LanguageFactoryResult } from '@vict/grammar';
+
+export async function createLanguage(config: LanguageFactoryConfig): Promise<LanguageFactoryResult> {
+  const { parsedGrammar, parsedBlueprint, appDir, config: langConfig } = config;
+
+  const grammarData: GrammarData = {
+    id: parsedGrammar.id,
+    types: parsedGrammar.types.map(t => t.name),
+    validConnections: parsedGrammar.validConnections,
+    effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
+    contracts: parsedGrammar.contracts as any,
+    typeDefinitions: parsedGrammar.types,
+    behaviors: parsedGrammar.behaviors,
+    guide: parsedGrammar.guide as any,
+  };
+  const grammar = new AppGrammar(grammarData);
+
+  // Discover and register handlers from convention-based directories
+  const handlerDir = langConfig?.handlers
+    ? String(langConfig.handlers).replace(/\/\*+\.ts$/, '').replace(/\/+$/, '')
+    : 'handlers';
+  const effectDir = langConfig?.effects
+    ? String(langConfig.effects).replace(/\/\*+\.ts$/, '').replace(/\/+$/, '')
+    : 'effects';
+
+  await discoverAndRegisterHandlers(grammar, appDir, handlerDir, effectDir);
+
+  return { grammar, parsedBlueprint };
+}
+
+async function discoverAndRegisterHandlers(
+  grammar: AppGrammar,
+  baseDir: string,
+  handlerDir: string,
+  effectDir: string,
+): Promise<void> {
+  const { readdirSync, existsSync } = await import('node:fs');
+  const { resolve, join, parse: parsePath } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+
+  async function loadDir(dir: string): Promise<Record<string, any>> {
+    const result: Record<string, any> = {};
+    const fullDir = join(baseDir, dir);
+    if (!existsSync(fullDir)) return result;
+
+    const files = readdirSync(fullDir).filter(f => f.endsWith('.ts') || f.endsWith('.js'));
+    for (const file of files) {
+      const name = parsePath(file).name;
+      const fullPath = resolve(fullDir, file);
+      try {
+        const mod = await import(pathToFileURL(fullPath).href);
+        if (mod.handler) result[name] = mod.handler;
+        else if (mod.default) result[name] = mod.default;
+      } catch (err) {
+        console.warn(`Warning: Could not import ${dir}/${file}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+    return result;
+  }
+
+  const handlers = await loadDir(handlerDir);
+  for (const [name, handler] of Object.entries(handlers)) {
+    grammar.handlerRegistry.registerHandler(name, handler);
+  }
+
+  const effectHandlers = await loadDir(effectDir);
+  for (const [name, handler] of Object.entries(effectHandlers)) {
+    grammar.handlerRegistry.registerEffectHandler(name, handler);
+  }
+}

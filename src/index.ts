@@ -1,7 +1,7 @@
 // Public API
 
 // ── Module ──
-export { AppGrammar } from './module.js';
+export { AppGrammar, createLanguage } from './module.js';
 export type { GrammarData } from './module.js';
 export { StateManager, MemoryDataStore } from './state.js';
 export { HandlerRegistry } from './handler-registry.js';
