@@ -1,7 +1,7 @@
 # Vict — Project Briefing
 
-**Version:** 2.0
-**Updated:** 2026-05-22
+**Version:** 3.0
+**Updated:** 2026-05-26
 
 ---
 
@@ -130,7 +130,10 @@ Vict/
 │   └── src/
 │       ├── briefing.ts   ← Grammar type/contract/behavior merger
 │       ├── trace.ts      ← Graph trace from any piece
-│       └── protocols.ts  ← Interaction patterns (build, debug, iterate, onboard)
+│       ├── operator.ts   ← Typed HTTP client for all endpoints
+│       ├── healer.ts     ← Diagnose + fix broken flows
+│       ├── cli.ts        ← CLI shell over operator (21 commands)
+│       └── protocols.ts  ← Interaction patterns (build, debug, iterate, onboard, playbook, heal)
 │
 └── docs/                ← Design docs (spec/, plan/, work/)
 ```
@@ -165,6 +168,8 @@ Dependencies flow downward. Engine is the leaf. No upward imports. No sideways i
 | How live editing works | `engine/src/editor.ts` |
 | How delivery modes work | `engine/src/runtime.ts` |
 | Agent briefing + trace | `agent/src/briefing.ts`, `agent/src/trace.ts` |
+| **Creating new languages** | `docs/spec/11-language-creation.md` |
+| **Language validation** | `POST /language/validate` or `vict language-validate` |
 
 ---
 
@@ -188,6 +193,12 @@ Runtime exposes apps over HTTP. An agent can discover the app, test it, inspect 
 | `GET` | `/trace/:id` | Follow graph from a piece |
 | `GET` | `/event-log` | Recorded engine events since boot |
 | `DELETE` | `/event-log` | Clear event history |
+| `GET` | `/playbooks` | Playbook catalog + composition hints |
+| `GET` | `/playbooks/:name` | Full playbook entry with graph, choices, variants |
+| `POST` | `/resume/:gateId` | Resume a suspended gate |
+| `GET` | `/language` | List all loaded languages with summary |
+| `GET` | `/language/:id` | Full detail of one language |
+| `POST` | `/language/validate` | Validate a proposed grammar.yaml |
 
 **Starting the server:**
 
@@ -246,7 +257,7 @@ Key files: `runtime/src/boot.ts` (single), `runtime/src/multi-boot.ts` (multi).
 
 ### Circuit Breakers
 
-- Test counts by package: engine (162), grammar (66), lang-app (145), lang-ai (28), lang-space (52), runtime (72), agent (19) = **544 total**
+- Test counts by package: engine (184), grammar (72), lang-app (175), lang-ai (28), lang-space (52), runtime (121), agent (277) = **909 total**
 - A grammar.yaml change requires updating the grammar's `GrammarData` type and its validators
 
 ### DO / DO NOT
@@ -294,13 +305,13 @@ Two grammars registered the same type name. Type names must be globally unique a
 ### Quick Commands
 
 ```bash
-cd engine && npm test       # 162 tests
-cd grammar && npm test      # 66 tests
-cd lang-app && npm test     # 145 tests
+cd engine && npm test       # 184 tests
+cd grammar && npm test      # 72 tests
+cd lang-app && npm test     # 175 tests
 cd lang-ai && npm test      # 28 tests
 cd lang-space && npm test   # 52 tests
-cd runtime && npm test      # 72 tests
-cd agent && npm test        # 19 tests
+cd runtime && npm test      # 121 tests
+cd agent && npm test        # 277 tests
 ```
 
 ### Useful Grep Patterns
@@ -326,5 +337,6 @@ grep -rn "node.type" engine/src/ | grep -v "types.ts"
 
 ## Document History
 
+- **v3.0** (2026-05-26) — Language platform: added `/language` surface, language creation guide, restructured phases 15–17
 - **v2.0** (2026-05-22) — v4-B clean up: renamed packages, deleted gateway/ara-studio, added grammar/agent
 - **v1.0** (2026-05-19) — Initial version
