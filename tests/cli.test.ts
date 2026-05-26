@@ -172,6 +172,7 @@ describe('CLI command routing', () => {
     'test', 'execute', 'check', 'resume-gate',
     'event-log', 'clear-log',
     'diagnose', 'heal',
+    'languages', 'language', 'language-validate',
   ];
 
   it('has a command for every operator method', () => {
@@ -182,8 +183,10 @@ describe('CLI command routing', () => {
       'addPiece', 'addWire', 'removePiece', 'removeWire',
       'test', 'execute', 'check', 'resumeGate',
       'readEventLog', 'clearEventLog',
+      'languages', 'language', 'languageValidate',
     ];
-    // commands has 18 entries (14 operator methods + 2 convenience: pieces, stores + 2 healer: diagnose, heal)
+    // commands has entries for: 14 base operator methods + 2 convenience (pieces, stores)
+    // + 2 healer (diagnose, heal) + 3 language = 21
     expect(commands.length).toBe(operatorMethods.length + 4);
   });
 
@@ -194,6 +197,7 @@ describe('CLI command routing', () => {
       'test', 'execute', 'check', 'resume-gate',
       'event-log', 'clear-log',
       'diagnose', 'heal',
+      'languages', 'language', 'language-validate',
     ]);
   });
 });
@@ -243,6 +247,9 @@ Commands:
   clear-log                      Clear the event log
   diagnose <id>                  Diagnose a broken piece
   heal --diagnosis <json>        Apply a diagnosis and fix
+  languages                      List loaded languages
+  language <id>                  Full detail of one language
+  language-validate [--yaml <yaml>]  Validate a proposed grammar.yaml
 
 Global options:
   --port <number>                Server port (default: 4321)
@@ -253,7 +260,8 @@ Global options:
   it('contains all commands', () => {
     const cmds = ['brief', 'state', 'pieces', 'stores', 'graph', 'trace', 'add-piece', 'add-wire',
       'remove-piece', 'remove-wire', 'test', 'execute', 'check',
-      'resume-gate', 'event-log', 'clear-log', 'diagnose', 'heal'];
+      'resume-gate', 'event-log', 'clear-log', 'diagnose', 'heal',
+      'languages', 'language', 'language-validate'];
     for (const cmd of cmds) {
       expect(helpText).toContain(cmd);
     }
@@ -725,5 +733,48 @@ describe('CLI Operator integration (in-process)', () => {
 
     await mockOperator.clearEventLog();
     expect(mockOperator.clearEventLog).toHaveBeenCalledOnce();
+  });
+
+  it('languages calls operator.languages', async () => {
+    const mockOperator = {
+      languages: vi.fn().mockResolvedValue([
+        { id: 'test-app', typeCount: 3, types: ['source', 'function', 'sink'], contractCount: 0, behaviorCount: 0, effectCount: 0 },
+      ]),
+    };
+
+    const result = await mockOperator.languages();
+    expect(mockOperator.languages).toHaveBeenCalledOnce();
+    expect(result).toHaveLength(1);
+    expect(result[0].id).toBe('test-app');
+  });
+
+  it('language calls operator.language with id', async () => {
+    const mockOperator = {
+      language: vi.fn().mockResolvedValue({
+        id: 'test-app',
+        types: [{ name: 'source', description: 'Entry point', connectsTo: ['function'] }],
+        validConnections: [['source', 'function']],
+      }),
+    };
+
+    const result = await mockOperator.language('test-app');
+    expect(mockOperator.language).toHaveBeenCalledWith('test-app');
+    expect(result.id).toBe('test-app');
+  });
+
+  it('language-validate calls operator.languageValidate with yaml', async () => {
+    const mockOperator = {
+      languageValidate: vi.fn().mockResolvedValue({
+        valid: true,
+        types: ['input', 'output'],
+        errors: [],
+        warnings: [],
+      }),
+    };
+
+    const yaml = 'grammar:\n  name: test\n  types: []';
+    const result = await mockOperator.languageValidate(yaml);
+    expect(mockOperator.languageValidate).toHaveBeenCalledWith(yaml);
+    expect(result.valid).toBe(true);
   });
 });

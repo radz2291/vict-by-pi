@@ -25,6 +25,9 @@ import type {
   PlaybookEntry,
   GraphPlan,
   BuildPlanResult,
+  LanguageSummary,
+  LanguageDetail,
+  LanguageValidateResult,
 } from './types.js';
 
 export class Operator {
@@ -400,6 +403,50 @@ export class Operator {
       allApplied: editResult.applied,
     };
     return result;
+  }
+
+  // ── Language methods ──────────────────────────────────────
+
+  async languages(): Promise<LanguageSummary[]> {
+    const result = await this.get<{ languages: LanguageSummary[] }>('/language');
+    if ((result as any)._operatorError) {
+      return [];
+    }
+    return result.languages ?? [];
+  }
+
+  async language(id: string): Promise<LanguageDetail> {
+    const result = await this.get<LanguageDetail>(`/language/${encodeURIComponent(id)}`);
+    if ((result as any)._operatorError) {
+      const raw = (result as any).message ?? `Language not found: ${id}`;
+      let cleanMessage = raw;
+      try {
+        const parsed = JSON.parse(raw);
+        cleanMessage = parsed.error ?? raw;
+      } catch {
+        // Not JSON — use as-is
+      }
+      throw new Error(cleanMessage);
+    }
+    return result;
+  }
+
+  async languageValidate(yaml: string): Promise<LanguageValidateResult> {
+    const raw = await this.post<any>('/language/validate', { yaml });
+    if ((raw as any)._operatorError) {
+      return {
+        valid: false,
+        types: [],
+        errors: [{ message: (raw as any).message ?? 'Validation request failed' }],
+        warnings: [],
+      };
+    }
+    return {
+      valid: raw.valid ?? false,
+      types: raw.types ?? [],
+      errors: raw.errors ?? [],
+      warnings: raw.warnings ?? [],
+    };
   }
 
   // ── HTTP primitives ─────────────────────────────────────

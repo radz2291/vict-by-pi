@@ -48,4 +48,11 @@ export const protocols = {
     "3. vict heal --diagnosis '<json>' — apply the fix and verify",
     '4. If verified: done. If not: read diagnosis.fix.risk, decide manually.',
   ],
+  'multi-language': [
+    '1. operator.brief() — see all types from all languages merged',
+    '2. Build graphs using types from any language — the runtime dispatches automatically',
+    '3. Cross-language connections work the same as same-language connections',
+    '4. operator.execute() runs through the full graph regardless of language boundaries',
+    '5. vict diagnose and vict heal trace across language boundaries naturally',
+  ],
 } as const;

@@ -77,6 +77,9 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
     case 'build-plan':  return cmdBuildPlan(args);
     case 'diagnose':    return cmdDiagnose(args);
     case 'heal':        return cmdHeal(args);
+    case 'languages':   return cmdLanguages(args);
+    case 'language':    return cmdLanguage(args);
+    case 'language-validate': return cmdLanguageValidate(args);
     default:
       console.error(JSON.stringify({ error: `Unknown command: ${cmd}` }));
       process.exit(1);
@@ -531,6 +534,52 @@ async function cmdHeal(args: string[]): Promise<void> {
   print(await healer.heal(diagnosis));
 }
 
+// ── Language commands ──────────────────────────────────────
+
+async function cmdLanguages(_args: string[]): Promise<void> {
+  const languages = await op.languages();
+
+  if (format === 'compact') {
+    if (languages.length === 0) {
+      console.log('No languages loaded.');
+      return;
+    }
+    for (const lang of languages) {
+      const maxTypeLen = 50;
+      const typeStr = lang.types.join(', ');
+      const display = typeStr.length > maxTypeLen ? typeStr.slice(0, maxTypeLen - 3) + '...' : typeStr;
+      console.log(`${lang.id}    ${lang.typeCount} types: ${display}`);
+    }
+    return;
+  }
+  print(languages);
+}
+
+async function cmdLanguage(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [id] = parsed._positional;
+  if (!id) {
+    console.error(JSON.stringify({ error: 'Usage: vict language <id>' }));
+    process.exit(1);
+  }
+  try {
+    print(await op.language(id));
+  } catch (err: any) {
+    console.error(JSON.stringify({ error: err.message ?? String(err) }));
+    process.exit(1);
+  }
+}
+
+async function cmdLanguageValidate(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const yaml = await readYamlOrStdin(parsed);
+  if (!yaml) {
+    console.error(JSON.stringify({ error: 'Usage: vict language-validate --yaml <yaml>' }));
+    process.exit(1);
+  }
+  print(await op.languageValidate(yaml));
+}
+
 // ── Help text ──────────────────────────────────────────────
 
 function printHelp(): void {
@@ -558,6 +607,9 @@ Commands:
   build-plan --plan <json>       Build a graph from a plan
   diagnose <id>                  Diagnose a broken piece
   heal --diagnosis <json>        Apply a diagnosis and fix
+  languages                      List loaded languages
+  language <id>                  Full detail of one language
+  language-validate [--yaml <yaml>]  Validate a proposed grammar.yaml
 
 Global options:
   --port <number>                Server port (default: 4321)

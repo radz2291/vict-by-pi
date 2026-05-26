@@ -327,3 +327,45 @@ export interface HealResult {
   actions: Array<{ action: FixAction; success: boolean; error?: string }>;
   postFixTest?: any;
 }
+
+// ── Language Surface Types ───────────────────────────────────
+
+export interface LanguageSummary {
+  id: string;
+  typeCount: number;
+  types: string[];
+  contractCount: number;
+  behaviorCount: number;
+  effectCount: number;
+}
+
+export interface LanguageDetail {
+  id: string;
+  types: Array<{
+    name: string;
+    description: string;
+    connectsTo: string[];
+    properties: Array<{ name: string; description?: string; values?: string[]; type?: string }>;
+    processor?: string;
+    outputFormat?: string;
+  }>;
+  validConnections: [string, string][];
+  contracts?: Array<{
+    name: string;
+    fields: Array<{ name: string; type: string; required: boolean; values?: string[]; of?: string }>;
+  }>;
+  behaviors?: Array<{
+    name: string;
+    description: string;
+    body?: string;
+    fields?: Array<{ name: string; type: string; required: boolean; description: string }>;
+  }>;
+  guide?: any;
+}
+
+export interface LanguageValidateResult {
+  valid: boolean;
+  types: string[];
+  errors: Array<{ message: string }>;
+  warnings: Array<{ type?: string; message: string; existingLanguage?: string }>;
+}
