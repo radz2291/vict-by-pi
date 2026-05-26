@@ -43,7 +43,8 @@ export async function serve(app: Servable, options?: HttpOptions): Promise<HttpI
       res.end(JSON.stringify(result));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
+      const status = (err as any)?.status ?? 500;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: message }));
     }
   });
@@ -149,7 +150,37 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
     return app.trace(pieceId);
   }
 
-  // ── Playbook endpoints ────────────────────────────────────
+  // ── Language endpoints ────────────────────────────────────
+
+  // GET /language — list all loaded languages
+  if (path === '/language' && method === 'GET') {
+    if (!app.languages) throw new Error('languages not supported by this app');
+    return { languages: app.languages() };
+  }
+
+  // POST /language/validate — validate proposed grammar.yaml
+  if (path === '/language/validate' && method === 'POST') {
+    if (!app.languageValidate) throw new Error('languageValidate not supported by this app');
+    const body = await readBody(req);
+    const { yaml } = JSON.parse(body);
+    if (!yaml) throw new Error('Missing required field: yaml');
+    return app.languageValidate(yaml);
+  }
+
+  // GET /language/:id — full detail of one language
+  if (path.startsWith('/language/') && method === 'GET') {
+    if (!app.language) throw new Error('language not supported by this app');
+    const id = decodeURIComponent(path.slice(10)); // "/language/" = 10 chars
+    const detail = app.language(id);
+    if (!detail) {
+      const err = new Error(`Language not found: ${id}`);
+      (err as any).status = 404;
+      throw err;
+    }
+    return detail;
+  }
+
+  // ── Playbook endpoints ──────────────────────────────────────
 
   // GET /playbooks — catalog (lightweight) + composition guide
   if (path === '/playbooks' && method === 'GET') {

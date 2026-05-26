@@ -8,7 +8,8 @@
 
 import type { GraphEngine, RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult, GrammarDefinition, ParsedBlueprintData, EngineEdge } from '@vict/engine';
 import { writeFileSync } from 'node:fs';
-import type { AppInstance, ExecutionResult, InspectionResult, Servable } from './types.js';
+import type { LanguageStore } from './language-store.js';
+import type { AppInstance, ExecutionResult, InspectionResult, Servable, LanguageSummary, LanguageDetail, LanguageValidateResult } from './types.js';
 
 export interface AppInstanceConfig {
   engine: GraphEngine;
@@ -273,7 +274,7 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
 // ── Servable adapter ────────────────────────────────────────
 // Wraps an AppInstance as a Servable for HTTP serving
 
-export function toServable(app: AppInstance, playbookStore?: import('./playbook-loader.js').PlaybookStore): Servable {
+export function toServable(app: AppInstance, playbookStore?: import('./playbook-loader.js').PlaybookStore, languageStore?: LanguageStore): Servable {
   return {
     engine: app.engine,
     execute: (nodeId, payload) => app.execute(nodeId, payload),
@@ -286,6 +287,9 @@ export function toServable(app: AppInstance, playbookStore?: import('./playbook-
     resumeGate: (gateId, payload, condition?) => app.resumeGate(gateId, payload, condition),
     playbooks: playbookStore ? () => playbookStore.catalog() : undefined,
     playbook: playbookStore ? (name: string) => playbookStore.get(name) : undefined,
+    languages: languageStore ? () => languageStore.list() : undefined,
+    language: languageStore ? (id: string) => languageStore.get(id) : undefined,
+    languageValidate: languageStore ? (yaml: string) => languageStore.validate(yaml) : undefined,
   };
 }
 

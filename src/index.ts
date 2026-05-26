@@ -22,6 +22,9 @@ export { parseAppYaml } from '@vict/grammar';
 export { loadPlaybooks } from './playbook-loader.js';
 export type { PlaybookStore } from './playbook-loader.js';
 
+// Language store
+export { LanguageStore } from './language-store.js';
+
 // Types
 export type { GrammarEntry as MultiGrammarEntry } from './multi-boot.js';
 

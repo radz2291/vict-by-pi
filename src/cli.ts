@@ -19,6 +19,7 @@ import { boot } from './boot.js';
 import { serve } from './http.js';
 import { toServable } from './app-instance.js';
 import { loadPlaybooks } from './playbook-loader.js';
+import { LanguageStore } from './language-store.js';
 import { parseGrammar, parseBlueprint } from '@vict/grammar';
 import { AppGrammar } from '@vict/lang-app';
 import type { GrammarData } from '@vict/lang-app';
@@ -180,6 +181,11 @@ const checkParser = (yaml: string): ParsedBlueprintData => {
 
 const app = await boot({ grammar, parsedBlueprint, checkParser, blueprintPath });
 
+// ── Load language store ─────────────────────────────────────
+
+const languageStore = new LanguageStore();
+languageStore.register(parsedGrammar);
+
 // ── Load playbooks ──────────────────────────────────────────
 
 // Scan the lang-app directory (where grammar.yaml lives) for playbooks
@@ -192,8 +198,8 @@ if (playbookCount > 0) {
 
 // ── Serve ───────────────────────────────────────────────────
 
-const servable = toServable(app, playbookStore);
+const servable = toServable(app, playbookStore, languageStore);
 const server = await serve(servable, { port });
 
 console.log(`\nVict listening on ${server.url}`);
-console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | POST /resume/:gateId | GET /trace/:id | GET /event-log | DELETE /event-log | GET /playbooks | GET /playbooks/:name`);
+console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | POST /resume/:gateId | GET /trace/:id | GET /event-log | DELETE /event-log | GET /playbooks | GET /playbooks/:name | GET /language | GET /language/:id | POST /language/validate`);

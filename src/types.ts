@@ -263,6 +263,17 @@ export interface Servable {
 
   /** Full playbook entry by name */
   playbook?(name: string): PlaybookEntry | null;
+
+  // ── Language Surface ──────────────────────────────────────
+
+  /** List all loaded languages with summary */
+  languages?(): LanguageSummary[];
+
+  /** Full detail of one language by ID */
+  language?(id: string): LanguageDetail | null;
+
+  /** Validate a proposed grammar.yaml */
+  languageValidate?(yaml: string): LanguageValidateResult;
 }
 
 // ── HTTP Server Options ─────────────────────────────────────
@@ -283,7 +294,49 @@ export interface HttpInstance {
   close(): void;
 }
 
-// ── Playbook Types (runtime layer) ─────────────────────────
+// ── Language Surface Types ────────────────────────────────
+
+export interface LanguageSummary {
+  id: string;
+  typeCount: number;
+  types: string[];
+  contractCount: number;
+  behaviorCount: number;
+  effectCount: number;
+}
+
+export interface LanguageDetail {
+  id: string;
+  types: Array<{
+    name: string;
+    description: string;
+    connectsTo: string[];
+    properties: Array<{ name: string; description?: string; values?: string[]; type?: string }>;
+    processor?: string;
+    outputFormat?: string;
+  }>;
+  validConnections: [string, string][];
+  contracts?: Array<{
+    name: string;
+    fields: Array<{ name: string; type: string; required: boolean; values?: string[]; of?: string }>;
+  }>;
+  behaviors?: Array<{
+    name: string;
+    description: string;
+    body?: string;
+    fields?: Array<{ name: string; type: string; required: boolean; description: string }>;
+  }>;
+  guide?: import('@vict/engine').GuideDefinition;
+}
+
+export interface LanguageValidateResult {
+  valid: boolean;
+  types: string[];
+  errors: Array<{ message: string }>;
+  warnings: Array<{ type?: string; message: string; existingLanguage?: string }>;
+}
+
+// ── Playbook Types (runtime layer) ─────────────────────────────────
 
 export interface PlaybookCatalogEntry {
   name: string;
