@@ -121,7 +121,11 @@ export function parseBlueprint(yamlString: string): ParsedBlueprint {
   } else {
     const legacy = raw as YamlBlueprintLegacy;
     if (!legacy.fusion) {
-      throw new Error('Invalid blueprint YAML: missing "fusion" key');
+      // Provide helpful message for common format mistakes
+      if ('pieces' in raw) {
+        throw new Error('Invalid blueprint YAML: found "pieces" but also other top-level keys. Use v4-B flat format (top-level "pieces" and "flows" keys) or legacy format ("fusion" key).');
+      }
+      throw new Error('Invalid blueprint YAML: missing top-level "pieces" key (v4-B format) or "fusion" key (legacy format)');
     }
     pieces = flattenPool(legacy.fusion.pool ?? []);
     flows = (legacy.fusion.flows ?? []).map(mapFlow);

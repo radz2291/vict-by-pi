@@ -111,6 +111,11 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
 
   const g = raw.grammar;
 
+  // Validate that types is an array
+  if (g.types !== undefined && !Array.isArray(g.types)) {
+    throw new Error('Invalid grammar YAML: "types" must be an array, got ' + typeof g.types);
+  }
+
   const types: GrammarTypeDefinition[] = (g.types ?? []).map(t => ({
     name: t.name,
     description: t.description ?? '',
@@ -135,6 +140,10 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
   const validConnections: [string, string][] = types.flatMap(t =>
     t.connectsTo.map(target => [t.name, target] as [string, string])
   );
+
+  if (g.contracts !== undefined && !Array.isArray(g.contracts)) {
+    throw new Error('Invalid grammar YAML: "contracts" must be an array, got ' + typeof g.contracts);
+  }
 
   const contracts: ContractDefinition[] = (g.contracts ?? []).map(c => ({
     name: c.name,
