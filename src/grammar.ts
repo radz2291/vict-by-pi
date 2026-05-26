@@ -361,3 +361,17 @@ export class PiServiceGrammar implements BootableGrammar {
 
   dispose() { this.piService.dispose(); }
 }
+
+// ── Language Factory ──────────────────────────────────────────
+// Standard factory for the runtime CLI to construct this grammar.
+// Convention: @vict/lang-ai exports createLanguage().
+
+import type { LanguageFactoryConfig, LanguageFactoryResult } from '@vict/grammar';
+
+export async function createLanguage(config: LanguageFactoryConfig): Promise<LanguageFactoryResult> {
+  const { parsedBlueprint, offline } = config;
+
+  const grammar = new PiServiceGrammar({ offline: offline ?? false });
+
+  return { grammar, parsedBlueprint };
+}

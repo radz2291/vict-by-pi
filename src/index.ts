@@ -3,7 +3,7 @@
 // ============================================================
 
 // ── Grammar ──
-export { PiServiceGrammar } from './grammar.js';
+export { PiServiceGrammar, createLanguage } from './grammar.js';
 
 // ── Service ──
 export { PiService } from './service.js';
