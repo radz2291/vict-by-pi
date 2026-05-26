@@ -6,7 +6,7 @@
 // YAML parsing belongs in the grammar package.
 
 import yaml from 'js-yaml';
-import type { ParsedApp, CrossConnection } from '../types.js';
+import type { ParsedApp, CrossConnection, CrossFlow, CrossFlowConnection } from '../types.js';
 
 // ── YAML Shape ──────────────────────────────────────────────
 
@@ -15,6 +15,20 @@ interface YamlApp {
   grammars: { id: string; file: string }[];
   blueprints: { grammar: string; file: string }[];
   'cross-connections'?: { from: string; to: string }[];
+  'cross-flows'?: YamlCrossFlow[];
+}
+
+interface YamlCrossFlow {
+  name: string;
+  connections: YamlCrossFlowConnection[];
+}
+
+interface YamlCrossFlowConnection {
+  from: string;
+  to: string;
+  carries?: string;
+  on?: string;
+  error?: boolean;
 }
 
 // ── parseAppYaml ────────────────────────────────────────────
@@ -74,6 +88,31 @@ export function parseAppYaml(yamlString: string): ParsedApp {
     return { from: cc.from, to: cc.to };
   });
 
+  // Parse cross-flows (actual cross-language edges)
+  const crossFlows: CrossFlow[] = (raw['cross-flows'] ?? []).map(cf => {
+    if (!cf.name) {
+      throw new Error('Invalid app.yaml: cross-flow missing "name"');
+    }
+    if (!cf.connections || !Array.isArray(cf.connections)) {
+      throw new Error(`Invalid app.yaml: cross-flow "${cf.name}" missing "connections"`);
+    }
+    return {
+      name: cf.name,
+      connections: cf.connections.map((c): CrossFlowConnection => {
+        if (!c.from || !c.to) {
+          throw new Error(`Invalid app.yaml: cross-flow connection missing "from" or "to"`);
+        }
+        return {
+          from: c.from,
+          to: c.to,
+          carries: c.carries,
+          on: c.on,
+          error: c.error,
+        };
+      }),
+    };
+  });
+
   return {
     app: {
       name: raw.app.name ?? '',
@@ -82,5 +121,6 @@ export function parseAppYaml(yamlString: string): ParsedApp {
     grammars: raw.grammars.map(g => ({ id: g.id, file: g.file })),
     blueprints: raw.blueprints.map(bp => ({ grammar: bp.grammar, file: bp.file })),
     crossConnections,
+    crossFlows,
   };
 }

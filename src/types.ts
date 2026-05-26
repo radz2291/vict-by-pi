@@ -222,6 +222,7 @@ export interface ParsedApp {
   grammars: GrammarManifestEntry[];
   blueprints: BlueprintManifestEntry[];
   crossConnections: CrossConnection[];
+  crossFlows: CrossFlow[];
 }
 
 export interface GrammarManifestEntry {
@@ -237,6 +238,22 @@ export interface BlueprintManifestEntry {
 export interface CrossConnection {
   from: string;   // "grammarId.type"
   to: string;     // "grammarId.type"
+}
+
+/** An actual cross-language edge (not just an allowed connection) */
+export interface CrossFlow {
+  /** Flow/scope name for this cross-language edge */
+  name: string;
+  /** Cross-language edges */
+  connections: CrossFlowConnection[];
+}
+
+export interface CrossFlowConnection {
+  from: string;       // piece ID
+  to: string;         // piece ID
+  carries?: string;
+  on?: string;
+  error?: boolean;
 }
 
 // ── Boot Data ───────────────────────────────────────────────

@@ -1002,7 +1002,90 @@ cross-connections:
 `;
     expect(() => parseAppYaml(yaml)).toThrow('unknown grammar "b"');
   });
-});
+
+  it('parses cross-flows', () => {
+    const yaml = `
+app:
+  name: X
+grammars:
+  - id: a
+    file: a.yaml
+  - id: b
+    file: b.yaml
+blueprints:
+  - grammar: a
+    file: a.yaml
+  - grammar: b
+    file: b.yaml
+cross-connections:
+  - from: a.source
+    to: b.sink
+cross-flows:
+  - name: cross
+    connections:
+      - { from: my-src, to: my-sink, carries: data }
+      - { from: my-sink, to: my-other, on: success }
+`;
+    const result = parseAppYaml(yaml);
+    expect(result.crossFlows).toHaveLength(1);
+    expect(result.crossFlows[0].name).toBe('cross');
+    expect(result.crossFlows[0].connections).toHaveLength(2);
+    expect(result.crossFlows[0].connections[0]).toEqual({
+      from: 'my-src',
+      to: 'my-sink',
+      carries: 'data',
+      on: undefined,
+      error: undefined,
+    });
+    expect(result.crossFlows[0].connections[1]).toEqual({
+      from: 'my-sink',
+      to: 'my-other',
+      carries: undefined,
+      on: 'success',
+      error: undefined,
+    });
+  });
+
+  it('handles no cross-flows', () => {
+    const result = parseAppYaml(VALID_APP_YAML);
+    expect(result.crossFlows).toEqual([]);
+  });
+
+  it('rejects cross-flow missing name', () => {
+    const yaml = `
+app:
+  name: X
+grammars:
+  - id: a
+    file: a.yaml
+blueprints:
+  - grammar: a
+    file: a.yaml
+cross-flows:
+  - connections:
+      - { from: x, to: y }
+`;
+    expect(() => parseAppYaml(yaml)).toThrow('missing "name"');
+  });
+
+  it('rejects cross-flow connection missing from or to', () => {
+    const yaml = `
+app:
+  name: X
+grammars:
+  - id: a
+    file: a.yaml
+blueprints:
+  - grammar: a
+    file: a.yaml
+cross-flows:
+  - name: test
+    connections:
+      - { from: x }
+`;
+    expect(() => parseAppYaml(yaml)).toThrow('missing "from" or "to"');
+  });
+});;
 
 // ── Optional Carries ──────────────────────────────────────────
 

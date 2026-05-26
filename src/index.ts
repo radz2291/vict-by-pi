@@ -31,6 +31,8 @@ export type {
   GrammarManifestEntry,
   BlueprintManifestEntry,
   CrossConnection,
+  CrossFlow,
+  CrossFlowConnection,
   BootData,
   TypeInventory,
 } from './types.js';
