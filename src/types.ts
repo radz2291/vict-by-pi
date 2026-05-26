@@ -92,6 +92,9 @@ export interface TraceResult {
 
   /** Edges from this piece */
   edges: { id: string; from: string; to: string; carries?: string; error?: boolean }[];
+
+  /** Error if trace failed */
+  error?: string;
 }
 
 // Re-export ParsedBlueprintData from engine (canonical location)

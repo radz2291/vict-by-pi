@@ -242,7 +242,7 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   // Also set the separate plugs
   engine.setValidator(new CombinedValidator(grammarDefs, typeOwnership, app.crossConnections));
   engine.setProcessor(new CombinedProcessor(grammarDefs, typeOwnership));
-  engine.setEditor(new CombinedEditor());
+  engine.setEditor(new CombinedEditor(grammarDefs, typeOwnership, mergedValidConnections, app.crossConnections));
 
   // 6. Load merged blueprint
   const loadResult = engine.load({ grammar: 'combined', nodes: mergedNodes, edges: mergedEdges });
@@ -389,14 +389,17 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
 
       // Merge pieces from grammar AND engine (for edit-added pieces)
       const grammarPieceIds = new Set<string>();
-      for (const [, grammar] of grammarDefs) {
+      for (const [grammarId, grammar] of grammarDefs) {
         if ('pieces' in grammar) {
           for (const [, piece] of (grammar as any).pieces) {
             grammarPieceIds.add(piece.id);
+            // Use typeOwnership to determine language (syncPieces may add to wrong grammar)
+            const lang = typeOwnership.get(piece.type) ?? grammarId;
             allPieces.push({
               id: piece.id,
               type: piece.type,
               does: piece.does,
+              language: lang,
               ...piece.properties,
             });
           }
@@ -417,10 +420,16 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       }
 
       // Add engine nodes not in grammar pieces (added via live edits)
+      // Use typeOwnership to determine language for edit-added pieces
       const engineNodes = engine.getAllNodes();
       const editPieces = engineNodes
         .filter(n => !grammarPieceIds.has(n.id))
-        .map(n => ({ id: n.id, type: n.type, ...n.properties }));
+        .map(n => ({
+          id: n.id,
+          type: n.type,
+          language: typeOwnership.get(n.type) ?? undefined,
+          ...n.properties,
+        }));
       allPieces.push(...editPieces);
 
       const eventLog = engine.getEventLog();

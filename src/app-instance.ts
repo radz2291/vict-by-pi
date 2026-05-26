@@ -139,17 +139,18 @@ export function createAppInstance(config: AppInstanceConfig): AppInstance {
 
     inspect(): InspectionResult {
       const grammarSchema = engine.describe();
+      const grammarId = grammar.id;
 
       // Merge pieces from grammar (populated at boot) AND engine (added via edits)
       const grammarPieces = ('pieces' in grammar) ?
         [...(grammar as any).pieces.values()].map((p: any) => ({
-          id: p.id, type: p.type, does: p.does, ...p.properties,
+          id: p.id, type: p.type, does: p.does, language: grammarId, ...p.properties,
         })) : [];
       const engineNodes = engine.getAllNodes();
       const grammarPieceIds = new Set(grammarPieces.map((p: any) => p.id));
       const editPieces = engineNodes
         .filter(n => !grammarPieceIds.has(n.id))
-        .map(n => ({ id: n.id, type: n.type, ...n.properties }));
+        .map(n => ({ id: n.id, type: n.type, language: grammarId, ...n.properties }));
       const pieces = [...grammarPieces, ...editPieces];
 
       const flows = ('flows' in grammar) ?
@@ -301,7 +302,7 @@ export function toMultiServable(app: MultiAppInstance, playbookStore?: import('.
     engine: app.engine,
     execute: (nodeId, payload) => app.execute(nodeId, payload),
     inspect: () => app.inspect(),
-    check: app.check ? (yaml: string) => app.check(yaml) : undefined,
+    check: app.check ? (yaml: string) => app.check!(yaml) : undefined,
     edit: (batch) => app.edit(batch),
     test: (pieceId, payload) => app.test(pieceId, payload),
     getGraph: () => app.getGraph(),

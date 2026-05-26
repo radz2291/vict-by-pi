@@ -113,11 +113,6 @@ export class LanguageStore {
     };
   }
 
-  /** Look up which language owns a type by name */
-  getOwner(typeName: string): string | undefined {
-    return this.typeOwnership.get(typeName);
-  }
-
   /** Validate a proposed grammar.yaml without loading it */
   validate(yaml: string): LanguageValidateResult {
     const errors: Array<{ message: string }> = [];
@@ -141,6 +136,19 @@ export class LanguageStore {
       errors.push({ message: 'Grammar must define at least one type' });
     }
 
+    // 2b. Check for missing name on types and duplicate type names within this grammar
+    const seenNames = new Set<string>();
+    for (const t of parsed.types) {
+      if (!t.name) {
+        errors.push({ message: 'Type definition missing required "name" field' });
+      } else {
+        if (seenNames.has(t.name)) {
+          errors.push({ message: `Duplicate type name "${t.name}" in grammar` });
+        }
+        seenNames.add(t.name);
+      }
+    }
+
     // 3. Check type name collisions with existing languages
     const existingTypes = new Map<string, string>(); // type name → language id
     for (const [, lang] of this.languages) {
@@ -161,8 +169,9 @@ export class LanguageStore {
     }
 
     // 4. Self-consistency: do all connectsTo references exist within this grammar?
-    const typeNames = new Set(parsed.types.map(t => t.name));
+    const typeNames = new Set(parsed.types.filter(t => t.name).map(t => t.name));
     for (const t of parsed.types) {
+      if (!t.name) continue; // skip types with no name (already errored)
       for (const target of t.connectsTo) {
         if (!typeNames.has(target)) {
           errors.push({
@@ -197,5 +206,15 @@ export class LanguageStore {
   /** Get all registered language IDs */
   ids(): string[] {
     return [...this.languages.keys()];
+  }
+
+  /** Look up which language owns a type by name */
+  getOwner(typeName: string): string | undefined {
+    return this.typeOwnership.get(typeName);
+  }
+
+  /** Find which language owns a given piece by its type */
+  getOwnerForPiece(piece: { type: string }): string | undefined {
+    return this.typeOwnership.get(piece.type);
   }
 }

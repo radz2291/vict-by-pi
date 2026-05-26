@@ -124,19 +124,101 @@ async function loadLanguageGrammar(
     console.warn(`  Warning: Could not import ${packageName}: ${err instanceof Error ? err.message : err}`);
   }
 
-  // Fallback: build a minimal pass-through grammar from grammar.yaml data
+  // Fallback: build a pass-through grammar from grammar.yaml data
+  // that forwards payloads along outgoing edges.
   console.warn(`  Warning: Using generic pass-through for "${grammarName}" — install ${packageName} for full support`);
   const { parsedGrammar, parsedBlueprint } = config;
+
+  // Store getOutgoing reference — populated during boot()
+  let getOutgoingFn: (nodeId: string) => any[] = () => [];
+
   const grammar = {
     id: grammarName,
     types: parsedGrammar.types.map(t => t.name),
     validConnections: parsedGrammar.validConnections,
     validateEdge: () => ({ valid: true, errors: [] }),
     validateGraph: () => ({ valid: true, errors: [] }),
-    processNode: async (_node: any, payload: any) => ({ result: payload, targets: [] }),
+
+    // Pass-through: forward payload to all outgoing edges
+    processNode: async (node: any, payload: any) => {
+      const outgoing = getOutgoingFn(node.id);
+      const targets = outgoing.map((edge: any) => ({
+        edgeId: edge.id,
+        payload,
+      }));
+      return { result: payload, targets };
+    },
+
     processError: async () => ({ action: 'stop' }),
+
+    // BootableGrammar: receive getOutgoing after engine loads
+    preBoot(data: any) {
+      // No-op — pieces/flows already available
+    },
+
+    async boot(data: any, getOutgoing: (nodeId: string) => any[]) {
+      getOutgoingFn = getOutgoing;
+    },
+
+    // Schema data from parsed grammar.yaml
+    getSchemaData() {
+      return {
+        id: grammarName,
+        types: parsedGrammar.types.map(t => t.name),
+        validConnections: parsedGrammar.validConnections,
+        typeDefinitions: parsedGrammar.types.map(t => ({
+          name: t.name,
+          description: t.description,
+          connectsTo: t.connectsTo,
+          properties: t.properties.map(p => ({
+            name: p.name,
+            description: p.description,
+            values: p.values,
+            type: p.type,
+          })),
+          processor: t.processor,
+          outputFormat: t.outputFormat,
+        })),
+        contracts: parsedGrammar.contracts?.map(c => ({
+          name: c.name,
+          fields: c.fields.map(f => ({
+            name: f.name,
+            type: f.type,
+            required: f.required,
+            values: f.values,
+            of: f.of,
+          })),
+        })),
+        behaviors: parsedGrammar.behaviors?.map(b => ({
+          name: b.name,
+          description: b.description,
+          body: b.body,
+          fields: b.fields,
+        })),
+        guide: parsedGrammar.guide,
+      };
+    },
+
+    // Piece/flow maps for graph export and state inspection
     pieces: new Map((parsedBlueprint.pieces ?? []).map((p: any) => [p.id, p])),
     flows: new Map((parsedBlueprint.flows ?? []).map((f: any) => [f.name, f])),
+
+    // Live edit sync
+    syncPieces(engineNodes: any[], addedIds: string[], removedIds: string[]) {
+      for (const id of removedIds) {
+        grammar.pieces.delete(id);
+      }
+      for (const node of engineNodes) {
+        if (addedIds.includes(node.id) && !grammar.pieces.has(node.id)) {
+          grammar.pieces.set(node.id, {
+            id: node.id,
+            type: node.type,
+            does: node.properties?.does ?? `Live-edited ${node.type}`,
+            properties: node.properties ?? {},
+          });
+        }
+      }
+    },
   };
 
   return { grammar, parsedBlueprint };

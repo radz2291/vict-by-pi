@@ -35,6 +35,9 @@ export function createTestEntry(config: TestEntryConfig): TestEntry {
     validConnections: parsedGrammar.validConnections,
     effectPhases: new Map(parsedGrammar.effectTypes.map(e => [e.name, e.phase])),
     contracts: parsedGrammar.contracts,
+    typeDefinitions: parsedGrammar.types,
+    behaviors: parsedGrammar.behaviors,
+    guide: parsedGrammar.guide as any,
   };
 
   // 3. Create handler registry via AppGrammar
