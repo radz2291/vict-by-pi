@@ -202,6 +202,68 @@ export class PiServiceGrammar implements BootableGrammar {
     return { action: 'stop' };
   }
 
+  // ── Schema Data (for agent discovery via brief) ──────────
+
+  getSchemaData(): import('@vict/engine').GrammarSchema {
+    return {
+      id: this.id,
+      types: this.types,
+      validConnections: this.validConnections,
+      typeDefinitions: [
+        {
+          name: 'chat-input',
+          description: 'User message entry point. Receives text, images, and prompt options.',
+          connectsTo: ['agent'],
+          properties: [
+            { name: 'kind', description: 'Input variant', values: ['text', 'image', 'multimodal'] },
+            { name: 'expandTemplates', description: 'Whether to expand prompt templates before sending' },
+            { name: 'streamingBehavior', description: 'How to handle prompt during active streaming', values: ['steer', 'followUp'] },
+            { name: 'source', description: 'Origin metadata for the prompt' },
+          ],
+          processor: 'chat-input',
+        },
+        {
+          name: 'agent',
+          description: 'AI assistant powered by Pi SDK. Processes prompts, streams events in real-time.',
+          connectsTo: ['chat-store'],
+          properties: [
+            { name: 'model', description: 'Provider/model ID (e.g. anthropic/claude-sonnet-4)' },
+            { name: 'thinkingLevel', description: 'Reasoning depth', values: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] },
+            { name: 'tools', description: 'Tool set to provide', values: ['coding', 'readOnly', 'none'] },
+            { name: 'systemPrompt', description: 'Override system prompt' },
+            { name: 'cwd', description: 'Working directory for tool resolution' },
+            { name: 'scopedModels', description: 'Models available for cycling', type: 'map' },
+          ],
+          processor: 'agent',
+        },
+        {
+          name: 'chat-store',
+          description: 'Persists conversation history and messages.',
+          connectsTo: ['session-control', 'agent'],
+          properties: [
+            { name: 'persist', description: 'Persistence mode', values: ['session', 'local'] },
+            { name: 'structure', description: 'Expected data shape (informational)' },
+          ],
+          processor: 'chat-store',
+        },
+        {
+          name: 'session-control',
+          description: 'Imperative session operations — compact, setModel, abort, fork, etc.',
+          connectsTo: ['agent', 'session-control'],
+          properties: [
+            { name: 'command', description: 'Operation to execute', values: ['compact', 'setModel', 'setThinkingLevel', 'abort', 'steer', 'followUp', 'fork', 'branch', 'newSession', 'switchSession', 'navigateTree', 'dispose'] },
+            { name: 'model', description: 'Model ID for setModel command' },
+            { name: 'thinkingLevel', description: 'Thinking level for setThinkingLevel command', values: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] },
+            { name: 'threshold', description: 'Percentage threshold for auto-compact (default 80)', type: 'number' },
+            { name: 'instructions', description: 'Custom instructions for compaction' },
+            { name: 'entryId', description: 'Entry ID for fork/branch/navigateTree' },
+          ],
+          processor: 'session-control',
+        },
+      ],
+    };
+  }
+
   // ── Events ────────────────────────────────────────────────
 
   onEvent(listener: (event: PiChatEvent) => void): () => void {
