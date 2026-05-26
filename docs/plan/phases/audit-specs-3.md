@@ -1,6 +1,6 @@
-# Spec Audit — Surgical Updates to 01-08 + 10
+# Spec Audit — Surgical Updates to 01-10
 
-You are auditing all spec files against the actual codebase. Specs are source of truth WHEN they match code. When they disagree, code wins. No code changes — only documentation.
+You are auditing all spec files against the actual codebase. Specs 09 (playbook) and 10 (healer) were just written — verify them against code too. Specs 01-08 may be stale — fix what's diverged. No code changes — only documentation.
 
 ## Rules
 
@@ -21,7 +21,8 @@ docs/spec/
   06-templates.md       ← audit
   07-operator.md        ← audit (missing playbook methods, healer methods, buildPlan)
   08-cli.md             ← audit (missing playbooks, build-plan, diagnose, heal commands)
-  10-healer.md          ← audit (if it exists, verify against code)
+  09-playbook.md        ← verify (just written, cross-reference against code)
+  10-healer.md          ← verify (just written, cross-reference against code)
 ```
 
 Source of truth files:
@@ -149,17 +150,36 @@ Read `agent/src/cli.ts` carefully. Check for commands not documented in the spec
 
 ---
 
-## Task 3: Verify 10-healer.md (if it exists)
+## Task 3: Verify 09-playbook.md
 
-If `docs/spec/10-healer.md` exists, cross-reference it against `agent/src/healer.ts`:
+`docs/spec/09-playbook.md` was just written. Cross-reference against actual code:
+- All 8 playbook entries listed in the quick reference
+- PlaybookGraph/PlaybookPiece/PlaybookWire types match types.ts
+- Variant merging logic matches operator.ts
+- buildPlan validation behavior matches operator.ts
+- CLI commands match cli.ts
+- Composition guide matches playbook-loader.ts
+- ${variables} documentation matches actual YAML usage
+- Write behavior + store note is accurate
+- Fan context stripping note is accurate
+
+Fix any inaccuracies.
+
+## Task 4: Verify 10-healer.md
+
+`docs/spec/10-healer.md` was just written. Cross-reference against `agent/src/healer.ts`:
 - All 7 symptom types documented
 - All 7 fix action types documented (executable vs advisory split)
-- Contract mismatch heuristics accurate
+- Contract mismatch heuristics accurate (all 3, in order)
+- Stop-word filter documented
+- Upstream evidence enrichment documented
 - Confidence calibration rules accurate
-- CLI surface accurate
+- Multi-condition gate behavior accurate
+- No-rollback design documented
+- CLI surface accurate (diagnose + heal)
 - Type definitions accurate
 
-If it doesn't exist yet, skip this task.
+Fix any inaccuracies.
 
 ---
 
@@ -167,16 +187,17 @@ If it doesn't exist yet, skip this task.
 
 After completing all tasks:
 
-1. **File count**: `docs/spec/` should have 8-9 files (01-08, possibly 10)
+1. **File count**: `docs/spec/` should have 10 files (01-10)
 2. **No code changes**: only `docs/spec/` files should be modified
 3. **No broken references**: AGENTS.md paths still work
 4. **Commit**:
 ```bash
 cd /Users/YBRJ/Desktop/RZ/Vict
 git add docs/spec/
-git commit -m "Audit specs 01-08 + verify 10 — surgical updates where code outgrew spec
+git commit -m "Audit specs 01-10 — surgical updates where code outgrew spec
 
 01-06: directory maps, endpoint lists, type references updated
 07: added playbook methods, healer methods, type definitions
-08: added playbooks, build-plan, diagnose, heal commands + flags"
+08: added playbooks, build-plan, diagnose, heal commands + flags
+09-10: verified against code, fixed inaccuracies"
 ```
