@@ -98,6 +98,10 @@ export interface PiChatBootConfig {
   /** Shared event bus for cross-extension communication */
   eventBus?: any;
 
+  // ── Offline mode ──
+  /** Boot without Pi SDK — agent processor passes through without AI calls */
+  offline?: boolean;
+
   // ── Skills, prompts, context ──
   /** Override skills discovery */
   skillsOverride?: (current: any) => any;

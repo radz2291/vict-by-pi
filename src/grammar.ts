@@ -120,13 +120,18 @@ export class PiServiceGrammar implements BootableGrammar {
     // Store edge lookup
     this.getOutgoingFn = getOutgoing;
 
-    // Boot Pi SDK session
-    await this.piService.boot();
+    // Boot Pi SDK session (graceful degradation in offline mode)
+    try {
+      await this.piService.boot();
 
-    // Wire event forwarding: Pi SDK events → grammar events
-    this.piService.setEventForwarder((sdkEvent) => {
-      this.bridgeSdkEvent(sdkEvent);
-    });
+      // Wire event forwarding: Pi SDK events → grammar events
+      this.piService.setEventForwarder((sdkEvent) => {
+        this.bridgeSdkEvent(sdkEvent);
+      });
+    } catch (err) {
+      // Offline mode: Pi SDK not available. The agent processor will pass through.
+      console.warn(`PiService boot failed (offline mode): ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   // ── GrammarDefinition Implementation ──────────────────────

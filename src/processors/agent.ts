@@ -48,7 +48,17 @@ export async function processAgent(
 
   // Execute prompt (streaming events are handled by the grammar's
   // SDK event bridge — no need to emit agent-start/end here)
-  const result = await ctx.piService.prompt(text, options);
+  let result: { text: string; messages: any[]; error?: string };
+  try {
+    result = await ctx.piService.prompt(text, options);
+  } catch (err) {
+    // Offline mode: PiService not booted. Pass through with error info.
+    result = {
+      text: '',
+      messages: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 
   // Build outgoing payload
   const agentResult = {
