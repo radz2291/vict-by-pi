@@ -183,6 +183,9 @@ export interface MultiBootConfig {
 
   /** Grammar ID → GrammarEntry */
   grammars: Record<string, import('./multi-boot.js').GrammarEntry>;
+
+  /** Optional YAML parser for check() support */
+  checkParser?: (yaml: string) => ParsedBlueprintData;
 }
 
 // ── Multi-Grammar App Instance ──────────────────────────────
@@ -222,6 +225,26 @@ export interface MultiAppInstance {
 
   /** Full runtime state in one call */
   inspect(): InspectionResult;
+
+  // ── Live Editing (feature parity with AppInstance) ──────
+
+  /** Incremental graph changes */
+  edit(batch: EditBatch): EditBatchResult;
+
+  /** Test one piece in isolation */
+  test(pieceId: string, payload: any): Promise<TestResult>;
+
+  /** Get the live graph as YAML */
+  getGraph(): string;
+
+  /** Resume a suspended gate by ID */
+  resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult>;
+
+  /** Validate a proposed blueprint YAML without modifying the running app */
+  check?(blueprintYaml: string): LoadResult;
+
+  /** Trace graph from a piece */
+  trace(pieceId: string): TraceResult;
 }
 
 // ── Servable (absorbed from gateway) ────────────────────────
@@ -327,6 +350,8 @@ export interface LanguageDetail {
     fields?: Array<{ name: string; type: string; required: boolean; description: string }>;
   }>;
   guide?: import('@vict/engine').GuideDefinition;
+  /** Cross-language connections involving this language's types */
+  crossConnections?: Array<{ from: string; to: string }>;
 }
 
 export interface LanguageValidateResult {

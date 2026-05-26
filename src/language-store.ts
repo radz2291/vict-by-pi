@@ -7,17 +7,28 @@
 // Uses @vict/grammar for parsing and validation.
 
 import { parseGrammar } from '@vict/grammar';
-import type { ParsedGrammar } from '@vict/grammar';
+import type { ParsedGrammar, CrossConnection } from '@vict/grammar';
 import type { LanguageSummary, LanguageDetail, LanguageValidateResult } from './types.js';
 
 // ── Language Store ──────────────────────────────────────────
 
 export class LanguageStore {
   private languages = new Map<string, ParsedGrammar>();
+  private crossConnections: CrossConnection[] = [];
+  private typeOwnership = new Map<string, string>(); // type name → language id
 
   /** Register a parsed grammar as a known language */
   register(parsed: ParsedGrammar): void {
     this.languages.set(parsed.id, parsed);
+    // Track type ownership
+    for (const t of parsed.types) {
+      this.typeOwnership.set(t.name, parsed.id);
+    }
+  }
+
+  /** Register cross-connections (from app.yaml) */
+  setCrossConnections(connections: CrossConnection[]): void {
+    this.crossConnections = connections;
   }
 
   /** List all loaded languages with summary */
@@ -41,21 +52,45 @@ export class LanguageStore {
     const parsed = this.languages.get(id);
     if (!parsed) return null;
 
+    // Compute cross-language connections for this language's types
+    const crossConnectionsForLang = this.crossConnections.filter(
+      cc => cc.from.startsWith(`${id}.`) || cc.to.startsWith(`${id}.`)
+    );
+    const crossConnectsTo: Record<string, string[]> = {};
+    for (const cc of crossConnectionsForLang) {
+      const [fromLang, fromType] = cc.from.split('.');
+      const [toLang, toType] = cc.to.split('.');
+      if (fromLang === id) {
+        if (!crossConnectsTo[fromType]) crossConnectsTo[fromType] = [];
+        crossConnectsTo[fromType].push(`${toType} (${toLang})`);
+      }
+      if (toLang === id) {
+        if (!crossConnectsTo[toType]) crossConnectsTo[toType] = [];
+        crossConnectsTo[toType].push(`${fromType} (${fromLang}) [incoming]`);
+      }
+    }
+
+    // Enrich types with cross-language connections
+    const types = parsed.types.map(t => ({
+      name: t.name,
+      description: t.description,
+      connectsTo: [
+        ...t.connectsTo,
+        ...(crossConnectsTo[t.name] ?? []),
+      ],
+      properties: t.properties.map(p => ({
+        name: p.name,
+        description: p.description,
+        values: p.values,
+        type: p.type,
+      })),
+      processor: t.processor,
+      outputFormat: t.outputFormat,
+    }));
+
     return {
       id: parsed.id,
-      types: parsed.types.map(t => ({
-        name: t.name,
-        description: t.description,
-        connectsTo: t.connectsTo,
-        properties: t.properties.map(p => ({
-          name: p.name,
-          description: p.description,
-          values: p.values,
-          type: p.type,
-        })),
-        processor: t.processor,
-        outputFormat: t.outputFormat,
-      })),
+      types,
       validConnections: parsed.validConnections,
       contracts: parsed.contracts?.map(c => ({
         name: c.name,
@@ -74,7 +109,13 @@ export class LanguageStore {
         fields: b.fields,
       })),
       guide: parsed.guide,
+      crossConnections: crossConnectionsForLang,
     };
+  }
+
+  /** Look up which language owns a type by name */
+  getOwner(typeName: string): string | undefined {
+    return this.typeOwnership.get(typeName);
   }
 
   /** Validate a proposed grammar.yaml without loading it */

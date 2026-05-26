@@ -10,13 +10,14 @@
 // plugged into the engine independently.
 
 import { GraphEngine } from '@vict/engine';
-import type { RuntimeEvent, GrammarDefinition, EngineNode, EngineEdge, ProcessResult, ErrorResult, ValidationResult, ValidationError, BootableGrammar } from '@vict/engine';
+import type { RuntimeEvent, LoggedEvent, GrammarDefinition, EngineNode, EngineEdge, ProcessResult, ErrorResult, ValidationResult, ValidationError, BootableGrammar, EditBatch, EditBatchResult, TestResult } from '@vict/engine';
 import { parseAppYaml } from '@vict/grammar';
 import type { CrossConnection } from '@vict/grammar';
 import { CombinedValidator } from './combined-validator.js';
 import { CombinedProcessor } from './combined-processor.js';
 import { CombinedEditor } from './combined-editor.js';
-import type { MultiBootConfig, MultiAppInstance, ParsedBlueprintData, ExecutionResult, InspectionResult } from './types.js';
+import { writeFileSync } from 'node:fs';
+import type { MultiBootConfig, MultiAppInstance, ParsedBlueprintData, ExecutionResult, InspectionResult, TraceResult } from './types.js';
 
 // ── Grammar Entry ───────────────────────────────────────────
 
@@ -114,6 +115,41 @@ function buildCombinedGrammar(
       if (!grammar) return { action: 'stop' };
       return grammar.processError(node, error);
     },
+
+    getSchemaData() {
+      const mergedTypeDefinitions: any[] = [];
+      const mergedContracts: any[] = [];
+      const mergedBehaviors: any[] = [];
+      const mergedGuide: any = { procedures: {}, rules: [] };
+
+      for (const [, grammar] of grammarDefs) {
+        if (grammar.getSchemaData) {
+          const schema = grammar.getSchemaData();
+          if (schema.typeDefinitions) mergedTypeDefinitions.push(...schema.typeDefinitions);
+          if (schema.contracts) mergedContracts.push(...schema.contracts);
+          if (schema.behaviors) mergedBehaviors.push(...schema.behaviors);
+          if (schema.guide) {
+            if (schema.guide.procedures) Object.assign(mergedGuide.procedures, schema.guide.procedures);
+            if (schema.guide.rules) mergedGuide.rules.push(...schema.guide.rules);
+            if (schema.guide['edge-properties']) {
+              mergedGuide['edge-properties'] = { ...(mergedGuide['edge-properties'] ?? {}), ...schema.guide['edge-properties'] };
+            }
+          }
+        }
+      }
+
+      const hasGuide = Object.keys(mergedGuide.procedures).length > 0 || mergedGuide.rules.length > 0;
+
+      return {
+        id: 'combined',
+        types: allTypes,
+        validConnections: mergedValidConnections,
+        typeDefinitions: mergedTypeDefinitions.length > 0 ? mergedTypeDefinitions : undefined,
+        contracts: mergedContracts.length > 0 ? mergedContracts : undefined,
+        behaviors: mergedBehaviors.length > 0 ? mergedBehaviors : undefined,
+        guide: hasGuide ? mergedGuide : undefined,
+      };
+    },
   };
 }
 
@@ -160,6 +196,24 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
 
     grammarDefs.set(grammarEntry.id, grammar);
     bootDataMap.set(grammarEntry.id, parsedBlueprint);
+  }
+
+  // 2b. Add cross-language edges from app.yaml cross-flows
+  for (const crossFlow of app.crossFlows) {
+    for (const conn of crossFlow.connections) {
+      const edgeId = `${crossFlow.name}:${conn.from}->${conn.to}:0`;
+      mergedEdges.push({
+        id: edgeId,
+        from: conn.from,
+        to: conn.to,
+        properties: {
+          carries: conn.carries ?? `${conn.from}-${conn.to}`,
+          ...(conn.on ? { on: conn.on } : {}),
+          ...(conn.error ? { error: true } : {}),
+        },
+        scope: crossFlow.name,
+      });
+    }
   }
 
   // 3. Build merged connection rules
@@ -219,7 +273,23 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     }
   }
 
-  // 9. Return MultiAppInstance
+  // 9. Collect pieces and flows maps from sub-grammars for graph export
+  const piecesMap = new Map<string, any>();
+  const flowsMap = new Map<string, any>();
+  for (const [, grammar] of grammarDefs) {
+    if ('pieces' in grammar) {
+      for (const [id, piece] of (grammar as any).pieces) {
+        piecesMap.set(id, piece);
+      }
+    }
+    if ('flows' in grammar) {
+      for (const [name, flow] of (grammar as any).flows) {
+        flowsMap.set(name, flow);
+      }
+    }
+  }
+
+  // 10. Return MultiAppInstance with full feature parity
   return {
     engine,
     grammar: combinedGrammar,
@@ -261,12 +331,24 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     },
 
     async execute(nodeId: string, payload: any) {
-      const engineEvents: any[] = [];
+      const engineEvents: LoggedEvent[] = [];
+      const capturedGrammarEvents: any[] = [];
       const start = Date.now();
 
       const unsubEngine = engine.onEvent(e => engineEvents.push(
         { t: Date.now() - start, event: e }
       ));
+
+      // Subscribe to grammar events from all sub-grammars
+      const grammarUnsubs: (() => void)[] = [];
+      for (const [, grammar] of grammarDefs) {
+        if ('onEvent' in grammar && typeof (grammar as any).onEvent === 'function') {
+          grammarUnsubs.push((grammar as any).onEvent((e: any) => capturedGrammarEvents.push(e)));
+        }
+      }
+
+      // Snapshot gates before execution
+      const gatesBefore = new Set(engine.getSuspendedGates());
 
       try {
         await engine.inject(nodeId, payload);
@@ -275,15 +357,24 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       }
 
       unsubEngine();
+      for (const unsub of grammarUnsubs) unsub();
 
       const errors = engineEvents
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
 
+      // Detect suspension
+      const gatesAfter = engine.getSuspendedGates();
+      const newSuspended = gatesAfter.filter(g => !gatesBefore.has(g));
+      const suspended = newSuspended.length > 0;
+      const suspendedAt = suspended ? newSuspended[newSuspended.length - 1] : undefined;
+
       return {
         success: errors.length === 0,
+        suspended,
+        suspendedAt,
         events: engineEvents,
-        grammarEvents: [],
+        grammarEvents: capturedGrammarEvents,
         errors,
         duration: Date.now() - start,
       };
@@ -296,9 +387,12 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       const allFlows: any[] = [];
       const dataStores: Record<string, any[]> = {};
 
+      // Merge pieces from grammar AND engine (for edit-added pieces)
+      const grammarPieceIds = new Set<string>();
       for (const [, grammar] of grammarDefs) {
         if ('pieces' in grammar) {
           for (const [, piece] of (grammar as any).pieces) {
+            grammarPieceIds.add(piece.id);
             allPieces.push({
               id: piece.id,
               type: piece.type,
@@ -322,10 +416,19 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
         }
       }
 
+      // Add engine nodes not in grammar pieces (added via live edits)
+      const engineNodes = engine.getAllNodes();
+      const editPieces = engineNodes
+        .filter(n => !grammarPieceIds.has(n.id))
+        .map(n => ({ id: n.id, type: n.type, ...n.properties }));
+      allPieces.push(...editPieces);
+
       const eventLog = engine.getEventLog();
       const errors = eventLog
         .filter(e => e.event.type === 'node-error')
         .map(e => e.event.error);
+
+      const suspendedGates = engine.getSuspendedGates();
 
       return {
         grammar: grammarSchema,
@@ -334,7 +437,272 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
         dataStores,
         eventLog,
         errors,
+        suspendedGates,
       };
     },
+
+    edit(batch: EditBatch): EditBatchResult {
+      const result = engine.edit(batch);
+
+      // Sync grammar pieces with engine nodes after successful edits
+      if (result.applied) {
+        for (const [, grammar] of grammarDefs) {
+          if ('syncPieces' in grammar && typeof (grammar as any).syncPieces === 'function') {
+            (grammar as any).syncPieces(engine.getAllNodes(), result.changes.added, result.changes.removed);
+          }
+        }
+      }
+
+      return result;
+    },
+
+    async test(pieceId: string, payload: any): Promise<TestResult> {
+      return engine.test(pieceId, payload);
+    },
+
+    getGraph(): string {
+      return buildGraphYaml(engine, piecesMap, flowsMap);
+    },
+
+    async resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult> {
+      const start = Date.now();
+      const events: LoggedEvent[] = [];
+
+      const unsub = engine.onEvent(e => events.push({
+        t: Date.now() - start,
+        event: e,
+      }));
+
+      try {
+        const resumed = await engine.resume(gateId, payload, {
+          condition,
+          mergeOriginal: true,
+        });
+
+        if (!resumed) {
+          return {
+            resumed: false,
+            gateId,
+            events: [],
+            error: `Gate '${gateId}' is not suspended`,
+          };
+        }
+      } catch (err) {
+        return {
+          resumed: false,
+          gateId,
+          events: [],
+          error: err instanceof Error ? err.message : String(err),
+        };
+      } finally {
+        unsub();
+      }
+
+      const processedEvents = events.filter(e => e.event.type === 'node-processed');
+      let branch: string | undefined;
+      if (processedEvents.length > 0) {
+        const lastGateEvent = processedEvents.find(e => e.event.nodeId === gateId);
+        const p = lastGateEvent?.event.payload;
+        if (p?.__timedOut) {
+          branch = 'timeout';
+        } else {
+          branch = condition ?? 'responded';
+        }
+      }
+
+      return {
+        resumed: true,
+        gateId,
+        branch,
+        events,
+      };
+    },
+
+    check(blueprintYaml: string) {
+      if (!config.checkParser) {
+        throw new Error('check(yaml) not available — provide checkParser in MultiBootConfig');
+      }
+      const parsed = config.checkParser(blueprintYaml);
+      return engine.check(parsed.engine);
+    },
+
+    trace(pieceId: string): TraceResult {
+      return buildMultiTrace(engine, pieceId);
+    },
   };
+}
+
+// ── Helpers ─────────────────────────────────────────────────
+
+function yamlQuote(str: string): string {
+  if (
+    /:|"|'|\n|#|\{|\}|\[|\]|>|&|\*|\?|\||\s$/.test(str) ||
+    str === '' ||
+    str === 'true' ||
+    str === 'false' ||
+    str === 'null' ||
+    !isNaN(Number(str))
+  ) {
+    return `'${str.replace(/'/g, "''")}'`;
+  }
+  return str;
+}
+
+function buildGraphYaml(
+  engine: GraphEngine,
+  pieces?: Map<string, any>,
+  flows?: Map<string, any>,
+): string {
+  const nodes = engine.getAllNodes();
+  const edges = engine.getAllEdges();
+
+  const pieceLines = nodes.map(n => {
+    const pieceData = pieces?.get(n.id);
+    const does = pieceData?.does ?? n.properties?.does ?? `${n.type} piece`;
+
+    const props = { ...(n.properties ?? {}) };
+    delete props.does;
+    const hasProps = Object.keys(props).length > 0;
+
+    let y = `  - id: ${n.id}\n    type: ${n.type}\n    does: ${yamlQuote(does)}`;
+    if (hasProps) {
+      y += `\n    properties:\n${yamlProperties(props, 6)}`;
+    }
+    return y;
+  }).join('\n');
+
+  const scopeGroups = new Map<string, EngineEdge[]>();
+  for (const e of edges) {
+    const scope = e.scope ?? 'default';
+    if (!scopeGroups.has(scope)) scopeGroups.set(scope, []);
+    scopeGroups.get(scope)!.push(e);
+  }
+
+  const flowLines = [...scopeGroups.entries()].map(([scope, scopeEdges]) => {
+    const flowData = flows?.get(scope);
+    const flowDoes = flowData?.does ?? `${scope} flow`;
+
+    const connLines = scopeEdges.map(e => {
+      const parts: string[] = [];
+      parts.push(`from: ${e.from}`);
+      parts.push(`to: ${e.to}`);
+      const carries = e.properties?.carries;
+      if (carries) parts.push(`carries: ${yamlQuote(carries)}`);
+      const on = e.properties?.on;
+      if (on) parts.push(`on: ${yamlQuote(on)}`);
+      const isError = e.properties?.error === true || e.properties?.error === 'true';
+      if (isError) parts.push('error: true');
+      return `      - { ${parts.join(', ')} }`;
+    }).join('\n');
+
+    return `  - name: ${scope}\n    does: ${yamlQuote(flowDoes)}\n    connections:\n${connLines}`;
+  }).join('\n');
+
+  const piecesSection = `pieces:\n${pieceLines}`;
+  const flowsSection = flowLines.length > 0
+    ? `\n\nflows:\n${flowLines}`
+    : '';
+
+  return piecesSection + flowsSection;
+}
+
+function yamlProperties(obj: Record<string, any>, indent: number): string {
+  const prefix = ' '.repeat(indent);
+  return Object.entries(obj)
+    .map(([key, value]) => {
+      if (typeof value === 'string') return `${prefix}${key}: ${yamlQuote(value)}`;
+      if (typeof value === 'number' || typeof value === 'boolean') return `${prefix}${key}: ${value}`;
+      if (Array.isArray(value)) {
+        if (value.length === 0) return `${prefix}${key}: []`;
+        const items = value.map(v => typeof v === 'string' ? ` ${yamlQuote(v)}` : `\n${' '.repeat(indent + 2)}${JSON.stringify(v)}`);
+        return `${prefix}${key}:${value.every(v => typeof v === 'string') ? items.join(',') : items.join('')}`;
+      }
+      if (typeof value === 'object' && value !== null) {
+        const inner = yamlProperties(value, indent + 2);
+        return `${prefix}${key}:\n${inner}`;
+      }
+      return `${prefix}${key}: ${JSON.stringify(value)}`;
+    })
+    .join('\n');
+}
+
+function buildMultiTrace(engine: GraphEngine, pieceId: string): TraceResult {
+  const startNode = engine.getNode(pieceId);
+  if (!startNode) {
+    return {
+      pieceId,
+      nodes: [],
+      edges: [],
+      error: `Piece not found: ${pieceId}`,
+    };
+  }
+
+  const nodes: any[] = [];
+  const edges: any[] = [];
+  const visited = new Set<string>();
+
+  // Collect incoming edges for the starting piece
+  const incoming = engine.getIncoming(pieceId);
+  const incomingNodes = new Set<string>();
+  for (const edge of incoming) {
+    edges.push({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      carries: edge.properties?.carries,
+      error: edge.properties?.error ?? false,
+      on: edge.properties?.on ?? null,
+    });
+    incomingNodes.add(edge.from);
+  }
+
+  for (const sourceId of incomingNodes) {
+    const sourceNode = engine.getNode(sourceId);
+    if (sourceNode) {
+      nodes.push({
+        id: sourceNode.id,
+        type: sourceNode.type,
+        properties: sourceNode.properties,
+        contracts: {
+          input: sourceNode.properties?.input,
+          output: sourceNode.properties?.output,
+        },
+      });
+    }
+  }
+
+  function walk(id: string) {
+    if (visited.has(id)) return;
+    visited.add(id);
+
+    const node = engine.getNode(id);
+    if (!node) return;
+
+    nodes.push({
+      id: node.id,
+      type: node.type,
+      properties: node.properties,
+      contracts: {
+        input: node.properties?.input,
+        output: node.properties?.output,
+      },
+    });
+
+    const outgoing = engine.getOutgoing(id);
+    for (const edge of outgoing) {
+      edges.push({
+        id: edge.id,
+        from: edge.from,
+        to: edge.to,
+        carries: edge.properties?.carries,
+        error: edge.properties?.error ?? false,
+        on: edge.properties?.on ?? null,
+      });
+      walk(edge.to);
+    }
+  }
+
+  walk(pieceId);
+
+  return { pieceId, nodes, edges };
 }

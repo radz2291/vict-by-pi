@@ -8,7 +8,7 @@ export { bootMulti } from './multi-boot.js';
 export { serve } from './http.js';
 
 // App instance factory
-export { createAppInstance, toServable } from './app-instance.js';
+export { createAppInstance, toServable, toMultiServable } from './app-instance.js';
 
 // Combined dispatchers
 export { CombinedValidator } from './combined-validator.js';

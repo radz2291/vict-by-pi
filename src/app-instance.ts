@@ -9,7 +9,7 @@
 import type { GraphEngine, RuntimeEvent, LoggedEvent, BootableGrammar, EditBatch, EditBatchResult, TestResult, GrammarDefinition, ParsedBlueprintData, EngineEdge } from '@vict/engine';
 import { writeFileSync } from 'node:fs';
 import type { LanguageStore } from './language-store.js';
-import type { AppInstance, ExecutionResult, InspectionResult, Servable, LanguageSummary, LanguageDetail, LanguageValidateResult } from './types.js';
+import type { AppInstance, MultiAppInstance, ExecutionResult, InspectionResult, Servable, LanguageSummary, LanguageDetail, LanguageValidateResult } from './types.js';
 
 export interface AppInstanceConfig {
   engine: GraphEngine;
@@ -284,6 +284,28 @@ export function toServable(app: AppInstance, playbookStore?: import('./playbook-
     test: (pieceId, payload) => app.test(pieceId, payload),
     getGraph: () => app.getGraph(),
     trace: (pieceId) => buildTrace(app, pieceId),
+    resumeGate: (gateId, payload, condition?) => app.resumeGate(gateId, payload, condition),
+    playbooks: playbookStore ? () => playbookStore.catalog() : undefined,
+    playbook: playbookStore ? (name: string) => playbookStore.get(name) : undefined,
+    languages: languageStore ? () => languageStore.list() : undefined,
+    language: languageStore ? (id: string) => languageStore.get(id) : undefined,
+    languageValidate: languageStore ? (yaml: string) => languageStore.validate(yaml) : undefined,
+  };
+}
+
+// ── Multi Servable adapter ────────────────────────────────
+// Wraps a MultiAppInstance as a Servable for HTTP serving
+
+export function toMultiServable(app: MultiAppInstance, playbookStore?: import('./playbook-loader.js').PlaybookStore, languageStore?: LanguageStore): Servable {
+  return {
+    engine: app.engine,
+    execute: (nodeId, payload) => app.execute(nodeId, payload),
+    inspect: () => app.inspect(),
+    check: app.check ? (yaml: string) => app.check(yaml) : undefined,
+    edit: (batch) => app.edit(batch),
+    test: (pieceId, payload) => app.test(pieceId, payload),
+    getGraph: () => app.getGraph(),
+    trace: (pieceId) => app.trace(pieceId),
     resumeGate: (gateId, payload, condition?) => app.resumeGate(gateId, payload, condition),
     playbooks: playbookStore ? () => playbookStore.catalog() : undefined,
     playbook: playbookStore ? (name: string) => playbookStore.get(name) : undefined,
