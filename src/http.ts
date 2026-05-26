@@ -163,7 +163,7 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
     if (!app.languageValidate) throw new Error('languageValidate not supported by this app');
     const body = await readBody(req);
     const { yaml } = JSON.parse(body);
-    if (!yaml) throw new Error('Missing required field: yaml');
+    if (yaml === undefined || yaml === null) throw new Error('Missing required field: yaml');
     return app.languageValidate(yaml);
   }
 

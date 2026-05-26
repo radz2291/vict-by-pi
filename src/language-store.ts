@@ -16,6 +16,7 @@ export class LanguageStore {
   private languages = new Map<string, ParsedGrammar>();
   private crossConnections: CrossConnection[] = [];
   private typeOwnership = new Map<string, string>(); // type name → language id
+  private fallbackLanguages = new Set<string>(); // languages using pass-through processor
 
   /** Register a parsed grammar as a known language */
   register(parsed: ParsedGrammar): void {
@@ -24,6 +25,16 @@ export class LanguageStore {
     for (const t of parsed.types) {
       this.typeOwnership.set(t.name, parsed.id);
     }
+  }
+
+  /** Mark a language as using fallback/pass-through processor */
+  markFallback(languageId: string): void {
+    this.fallbackLanguages.add(languageId);
+  }
+
+  /** Check if a language is using fallback processor */
+  isFallback(languageId: string): boolean {
+    return this.fallbackLanguages.has(languageId);
   }
 
   /** Register cross-connections (from app.yaml) */
@@ -110,6 +121,7 @@ export class LanguageStore {
       })),
       guide: parsed.guide,
       crossConnections: crossConnectionsForLang,
+      fallback: this.fallbackLanguages.has(parsed.id) ? true : undefined,
     };
   }
 

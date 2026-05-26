@@ -521,3 +521,222 @@ describe('Phase 15C — HTTP surface works for multi-language', () => {
     }
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Gap-specific tests (from 15B evaluation)
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C Gap — No duplicate pieces after edit', () => {
+  it('adding a piece does not duplicate it in inspect()', async () => {
+    const app = await bootTestApp();
+
+    // Add a cross-language piece
+    app.edit({
+      add: [{ id: 'extra-agent', type: 'agent', properties: { does: 'Extra agent', model: 'gpt' } }],
+      remove: [],
+    });
+
+    const state = app.inspect();
+    const extraPieces = state.pieces.filter(p => p.id === 'extra-agent');
+    // Must be exactly 1, not 2 (the 15B bug was duplication)
+    expect(extraPieces).toHaveLength(1);
+    expect(extraPieces[0].type).toBe('agent');
+    expect((extraPieces[0] as any).language).toBe('pi-chat');
+  });
+
+  it('adding multiple pieces from different languages shows no duplicates', async () => {
+    const app = await bootTestApp();
+
+    // Add pieces from both languages
+    app.edit({
+      add: [{ id: 'extra-source', type: 'source', properties: { does: 'Extra source', kind: 'tap' } }],
+      remove: [],
+    });
+    app.edit({
+      add: [{ id: 'extra-agent', type: 'agent', properties: { does: 'Extra agent', model: 'gpt' } }],
+      remove: [],
+    });
+
+    const state = app.inspect();
+    const sourcePieces = state.pieces.filter(p => p.id === 'extra-source');
+    const agentPieces = state.pieces.filter(p => p.id === 'extra-agent');
+    expect(sourcePieces).toHaveLength(1);
+    expect(agentPieces).toHaveLength(1);
+  });
+});
+
+describe('Phase 15C Gap — Invalid grammar YAML gives human-readable errors', () => {
+  it('types as string (not array) gives structured error', () => {
+    const store = new LanguageStore();
+
+    const yaml = `
+grammar:
+  name: bad-lang
+  types: not-an-array
+`;
+
+    const result = store.validate(yaml);
+    expect(result.valid).toBe(false);
+    // Should NOT contain raw JS error like ".map is not a function"
+    expect(result.errors.some(e => e.message.includes('.map is not a function'))).toBe(false);
+    // Should have a human-readable message
+    expect(result.errors.some(e => e.message.includes('must be an array'))).toBe(true);
+  });
+
+  it('contracts as string (not array) gives structured error', () => {
+    const store = new LanguageStore();
+
+    const yaml = `
+grammar:
+  name: bad-lang
+  types:
+    - name: widget
+      description: test
+      connectsTo: []
+  contracts: not-an-array
+`;
+
+    const result = store.validate(yaml);
+    expect(result.valid).toBe(false);
+    expect(result.errors.some(e => e.message.includes('must be an array'))).toBe(true);
+  });
+
+  it('empty string returns validation result (not CLI error)', () => {
+    const store = new LanguageStore();
+    const result = store.validate('');
+    expect(result.valid).toBe(false);
+    expect(result.errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Phase 15C Gap — Empty YAML passes through HTTP validation', () => {
+  it('POST /language/validate with empty yaml string returns validation result', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      // Send an empty yaml string — should get a validation result, not an error
+      const result = await op.languageValidate('');
+      expect(result.valid).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('Phase 15C Gap — Blueprint format error messages are helpful', () => {
+  it('suggests both v4-B and legacy formats', async () => {
+    const { parseBlueprint } = await import('@vict/grammar');
+
+    // Blueprint with neither pieces nor fusion key
+    expect(() => parseBlueprint('nodes:\n  - id: test\n    type: test\n'))
+      .toThrow(/pieces.*v4-B|fusion.*legacy|pieces.*flat format/i);
+  });
+});
+
+describe('Phase 15C Gap — Cross-flow error message is helpful', () => {
+  it('error message includes hint about bare piece IDs', async () => {
+    // Use an app.yaml with bad cross-flow references
+    const badAppYaml = `
+app:
+  name: Bad Cross-Flow
+grammars:
+  - id: ara-app
+    file: grammar.yaml
+  - id: pi-chat
+    file: chat-grammar.yaml
+blueprints:
+  - grammar: ara-app
+    file: app.yaml
+  - grammar: pi-chat
+    file: chat.yaml
+cross-connections:
+  - from: ara-app.source
+    to: pi-chat.agent
+cross-flows:
+  - name: broken
+    connections:
+      - { from: ara-app.user-msg, to: ai-respond, carries: msg }
+`;
+
+    await expect(bootMulti({
+      appYaml: badAppYaml,
+      grammars: {
+        'ara-app': makeAppEntry(),
+        'pi-chat': makeChatEntry(),
+      },
+    })).rejects.toThrow(/bare piece IDs|Hint.*cross-flow/i);
+  });
+});
+
+describe('Phase 15C Gap — Fallback language indicator', () => {
+  it('LanguageStore exposes fallback status', async () => {
+    const store = new LanguageStore();
+
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(CHAT_GRAMMAR));
+
+    // Not marked as fallback initially
+    expect(store.isFallback('pi-chat')).toBe(false);
+
+    // After marking
+    store.markFallback('pi-chat');
+    expect(store.isFallback('pi-chat')).toBe(true);
+  });
+
+  it('LanguageDetail includes fallback field when set', async () => {
+    const store = new LanguageStore();
+
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(CHAT_GRAMMAR));
+    store.markFallback('pi-chat');
+
+    const detail = store.get('pi-chat');
+    expect(detail).toBeDefined();
+    expect(detail!.fallback).toBe(true);
+  });
+
+  it('LanguageDetail does not include fallback when not set', async () => {
+    const store = new LanguageStore();
+
+    const { parseGrammar } = await import('@vict/grammar');
+    store.register(parseGrammar(APP_GRAMMAR));
+
+    const detail = store.get('ara-app');
+    expect(detail).toBeDefined();
+    expect(detail!.fallback).toBeUndefined();
+  });
+
+  it('GET /language/:id shows fallback status via HTTP', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+    languageStore.markFallback('pi-chat');
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      const lang = await op.language('pi-chat');
+      expect(lang.fallback).toBe(true);
+
+      const appLang = await op.language('ara-app');
+      expect(appLang.fallback).toBeUndefined();
+    } finally {
+      server.close();
+    }
+  });
+});

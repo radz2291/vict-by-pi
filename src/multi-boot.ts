@@ -247,7 +247,13 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
   // 6. Load merged blueprint
   const loadResult = engine.load({ grammar: 'combined', nodes: mergedNodes, edges: mergedEdges });
   if (!loadResult.success) {
-    throw new Error(`Merged blueprint load failed:\n${loadResult.errors.map((e: any) => `  - ${e.message}`).join('\n')}`);
+    const errorMessages = loadResult.errors.map((e: any) => `  - ${e.message}`);
+    // Add helpful hint for cross-flow format issues
+    const hasEdgeNotFound = errorMessages.some(m => m.includes('source node not found') || m.includes('target node not found'));
+    if (hasEdgeNotFound) {
+      errorMessages.push('  Hint: cross-flow connections use bare piece IDs (e.g. "from: my-piece"), not grammar-qualified IDs (e.g. "from: lang.my-piece")');
+    }
+    throw new Error(`Merged blueprint load failed:\n${errorMessages.join('\n')}`);
   }
 
   // 7. Post-load: initialize each grammar
@@ -388,10 +394,15 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       const dataStores: Record<string, any[]> = {};
 
       // Merge pieces from grammar AND engine (for edit-added pieces)
+      // Use a seen set to dedup across grammars — syncPieces may add the same
+      // piece to multiple grammars' piece maps
       const grammarPieceIds = new Set<string>();
+      const seenPieceIds = new Set<string>();
       for (const [grammarId, grammar] of grammarDefs) {
         if ('pieces' in grammar) {
           for (const [, piece] of (grammar as any).pieces) {
+            if (seenPieceIds.has(piece.id)) continue; // Skip cross-grammar duplicates
+            seenPieceIds.add(piece.id);
             grammarPieceIds.add(piece.id);
             // Use typeOwnership to determine language (syncPieces may add to wrong grammar)
             const lang = typeOwnership.get(piece.type) ?? grammarId;

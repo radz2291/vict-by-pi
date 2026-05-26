@@ -355,6 +355,8 @@ export interface LanguageDetail {
   guide?: import('@vict/engine').GuideDefinition;
   /** Cross-language connections involving this language's types */
   crossConnections?: Array<{ from: string; to: string }>;
+  /** True if this language is using a fallback pass-through processor */
+  fallback?: boolean;
 }
 
 export interface LanguageValidateResult {

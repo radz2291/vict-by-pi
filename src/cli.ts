@@ -114,19 +114,39 @@ async function loadLanguageGrammar(
   packageName: string,
   config: LanguageFactoryConfig,
 ): Promise<{ grammar: any; parsedBlueprint: ParsedBlueprintData }> {
+  // Try 1: Dynamic import by package name (works when installed as npm dependency)
   try {
     const mod = await import(packageName);
     if (typeof mod.createLanguage === 'function') {
       return await mod.createLanguage(config);
     }
   } catch (err) {
-    // Package not found or import failed — try fallback
-    console.warn(`  Warning: Could not import ${packageName}: ${err instanceof Error ? err.message : err}`);
+    // Package not found or import failed
+  }
+
+  // Try 2: Resolve from monorepo directory structure (sibling packages)
+  // e.g. @vict/lang-ai → appDir/../lang-ai/src/index.ts
+  try {
+    const pkgDirName = packageName.replace(/^@[^/]+\//, '');
+    for (const candidate of [
+      resolve(appDir, '..', pkgDirName, 'src', 'index.ts'),
+      resolve(appDir, '..', '..', pkgDirName, 'src', 'index.ts'),
+    ]) {
+      if (existsSync(candidate)) {
+        const mod = await import(pathToFileURL(candidate).href);
+        if (typeof mod.createLanguage === 'function') {
+          return await mod.createLanguage(config);
+        }
+      }
+    }
+  } catch {
+    // Monorepo resolution failed — continue to fallback
   }
 
   // Fallback: build a pass-through grammar from grammar.yaml data
   // that forwards payloads along outgoing edges.
-  console.warn(`  Warning: Using generic pass-through for "${grammarName}" — install ${packageName} for full support`);
+  console.warn(`  Warning: Could not import ${packageName}. Using generic pass-through for "${grammarName}".`);
+  console.warn(`           Install ${packageName} for full support.`);
   const { parsedGrammar, parsedBlueprint } = config;
 
   // Store getOutgoing reference — populated during boot()
@@ -138,6 +158,9 @@ async function loadLanguageGrammar(
     validConnections: parsedGrammar.validConnections,
     validateEdge: () => ({ valid: true, errors: [] }),
     validateGraph: () => ({ valid: true, errors: [] }),
+
+    /** Indicates this is a fallback pass-through, not a real language module */
+    _fallback: true,
 
     // Pass-through: forward payload to all outgoing edges
     processNode: async (node: any, payload: any) => {
@@ -203,13 +226,14 @@ async function loadLanguageGrammar(
     pieces: new Map((parsedBlueprint.pieces ?? []).map((p: any) => [p.id, p])),
     flows: new Map((parsedBlueprint.flows ?? []).map((f: any) => [f.name, f])),
 
-    // Live edit sync
+    // Live edit sync — only sync pieces whose type belongs to this grammar
     syncPieces(engineNodes: any[], addedIds: string[], removedIds: string[]) {
+      const myTypes = new Set(grammar.types);
       for (const id of removedIds) {
         grammar.pieces.delete(id);
       }
       for (const node of engineNodes) {
-        if (addedIds.includes(node.id) && !grammar.pieces.has(node.id)) {
+        if (addedIds.includes(node.id) && !grammar.pieces.has(node.id) && myTypes.has(node.type)) {
           grammar.pieces.set(node.id, {
             id: node.id,
             type: node.type,
@@ -400,6 +424,12 @@ async function bootMultiLanguage() {
     });
 
     grammarEntries[grammarId] = result;
+
+    // Track whether this language is using fallback pass-through
+    if (result.grammar._fallback) {
+      languageStore.markFallback(grammarId);
+    }
+
     console.log(`  ${grammarId}: ${parsedGrammar.types.length} types, ${parsed.engine.nodes.length} nodes`);
   }
 
