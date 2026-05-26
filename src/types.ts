@@ -228,6 +228,10 @@ export interface ParsedApp {
 export interface GrammarManifestEntry {
   id: string;
   file: string;
+  /** npm package override for language module discovery (default: @vict/lang-{id}) */
+  package?: string;
+  /** Per-language config (handler dirs, etc.) */
+  config?: Record<string, any>;
 }
 
 export interface BlueprintManifestEntry {
@@ -278,3 +282,42 @@ export interface TypeInventory {
   /** Cross-language connections */
   crossConnections: CrossConnection[];
 }
+
+// ── Language Factory ─────────────────────────────────────────
+//
+// Standard interface for language modules. Every language package
+// should export a createLanguage() function matching this signature.
+// The runtime CLI discovers and calls it — no hardcoded names.
+
+export interface LanguageFactoryConfig {
+  /** The parsed grammar.yaml data */
+  parsedGrammar: ParsedGrammar;
+
+  /** The parsed blueprint data for this language */
+  parsedBlueprint: import('@vict/engine').ParsedBlueprintData;
+
+  /** The app directory (for handler discovery, etc.) */
+  appDir: string;
+
+  /** The directory where the blueprint file lives */
+  blueprintDir: string;
+
+  /** The directory where the grammar.yaml lives */
+  grammarDir: string;
+
+  /** Optional config overrides from app.yaml languages[].config */
+  config?: Record<string, any>;
+
+  /** Whether to boot in offline/graceful-degradation mode */
+  offline?: boolean;
+}
+
+export interface LanguageFactoryResult {
+  /** The constructed GrammarDefinition */
+  grammar: import('@vict/engine').GrammarDefinition;
+
+  /** The parsed blueprint (may be modified from input) */
+  parsedBlueprint: import('@vict/engine').ParsedBlueprintData;
+}
+
+export type LanguageFactory = (config: LanguageFactoryConfig) => Promise<LanguageFactoryResult>;

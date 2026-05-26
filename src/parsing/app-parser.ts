@@ -59,6 +59,14 @@ export function parseAppYaml(yamlString: string): ParsedApp {
     grammarIds.add(g.id);
   }
 
+  // Parse grammars with package/config
+  const grammars = raw.grammars.map(g => ({
+    id: g.id,
+    file: g.file,
+    package: (g as any).package as string | undefined,
+    config: (g as any).config as Record<string, any> | undefined,
+  }));
+
   // Check blueprint references
   for (const bp of raw.blueprints) {
     if (!bp.grammar) throw new Error('Invalid app.yaml: blueprint missing "grammar"');
@@ -118,7 +126,7 @@ export function parseAppYaml(yamlString: string): ParsedApp {
       name: raw.app.name ?? '',
       description: raw.app.description ?? '',
     },
-    grammars: raw.grammars.map(g => ({ id: g.id, file: g.file })),
+    grammars: grammars,
     blueprints: raw.blueprints.map(bp => ({ grammar: bp.grammar, file: bp.file })),
     crossConnections,
     crossFlows,

@@ -33,6 +33,9 @@ export type {
   CrossConnection,
   CrossFlow,
   CrossFlowConnection,
+  LanguageFactoryConfig,
+  LanguageFactoryResult,
+  LanguageFactory,
   BootData,
   TypeInventory,
 } from './types.js';

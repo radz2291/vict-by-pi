@@ -1051,6 +1051,29 @@ cross-flows:
     expect(result.crossFlows).toEqual([]);
   });
 
+  it('parses package and config on grammar entries', () => {
+    const yaml = `
+app:
+  name: X
+grammars:
+  - id: a
+    file: a.yaml
+    package: "@myorg/lang-custom"
+    config:
+      handlers: custom-handlers/*.ts
+      effects: custom-effects/*.ts
+blueprints:
+  - grammar: a
+    file: a.yaml
+`;
+    const result = parseAppYaml(yaml);
+    expect(result.grammars[0].package).toBe('@myorg/lang-custom');
+    expect(result.grammars[0].config).toEqual({
+      handlers: 'custom-handlers/*.ts',
+      effects: 'custom-effects/*.ts',
+    });
+  });
+
   it('rejects cross-flow missing name', () => {
     const yaml = `
 app:
