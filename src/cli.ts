@@ -208,7 +208,20 @@ async function cmdBrief(_args: string[]): Promise<void> {
     const result = await op.brief();
     const types = Object.keys(result.types);
     const behaviors = Object.keys(result.behaviors);
-    console.log(`Types: ${types.join(', ')}`);
+
+    // Check if any type has language attribution (multi-language)
+    const hasLangAttr = types.some(t => (result.types[t] as any).language);
+
+    console.log(`Types: ${types.length}`);
+    if (hasLangAttr) {
+      for (const t of types) {
+        const lang = (result.types[t] as any).language;
+        console.log(`  ${t} (${lang})`);
+      }
+    } else {
+      console.log(`  ${types.join(', ')}`);
+    }
+
     console.log(`Behaviors: ${behaviors.join(', ')}`);
     console.log(`Connection rules: ${result.connections.length}`);
     console.log(`Guide rules: ${result.guide?.rules?.length ?? 0}`);

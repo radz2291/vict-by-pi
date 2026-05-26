@@ -1694,3 +1694,129 @@ describe('isErrorSignal detection', () => {
     expect(diagnosis.rootCause).toBe('no-issue-detected');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Degraded language detection
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C — Diagnose detects degraded language', () => {
+  it('detects degraded language from /languages endpoint', async () => {
+    const degradedTest: OperatorTestResult = {
+      pieceId: 'ai-agent',
+      output: { text: '', role: 'assistant', error: undefined },
+      targets: [{ edgeId: 'e1', payload: {} }],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+    };
+
+    const degradedTrace: OperatorTraceResult = {
+      pieceId: 'ai-agent',
+      nodes: [{ id: 'ai-agent', type: 'agent', properties: { does: 'AI agent' } }],
+      edges: [],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(degradedTest),
+      trace: vi.fn().mockResolvedValue(degradedTrace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue([]),
+      languages: vi.fn().mockResolvedValue([
+        { id: 'ara-app', typeCount: 3, types: ['source', 'function', 'sink'], contractCount: 0, behaviorCount: 0, effectCount: 0, status: undefined },
+        { id: 'pi-chat', typeCount: 4, types: ['chat-input', 'agent', 'chat-store', 'session-control'], contractCount: 0, behaviorCount: 0, effectCount: 0, status: 'degraded', bootError: 'PiService boot failed: offline' },
+      ]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('ai-agent');
+
+    expect(diagnosis.symptoms.some(s => s.type === 'degraded-language')).toBe(true);
+    expect(diagnosis.rootCause).toBe('degraded-language');
+    expect(diagnosis.confidence).toBe('high');
+    expect(diagnosis.fix.description).toContain('pi-chat');
+    expect(diagnosis.fix.description).toContain('degraded');
+  });
+
+  it('detects fallback language status', async () => {
+    const degradedTest: OperatorTestResult = {
+      pieceId: 'ai-agent',
+      output: { text: '', role: 'assistant' },
+      targets: [],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+    };
+
+    const degradedTrace: OperatorTraceResult = {
+      pieceId: 'ai-agent',
+      nodes: [{ id: 'ai-agent', type: 'agent', properties: { does: 'AI agent' } }],
+      edges: [],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(degradedTest),
+      trace: vi.fn().mockResolvedValue(degradedTrace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue([]),
+      languages: vi.fn().mockResolvedValue([
+        { id: 'ara-app', typeCount: 3, types: ['source', 'function', 'sink'], contractCount: 0, behaviorCount: 0, effectCount: 0 },
+        { id: 'pi-chat', typeCount: 4, types: ['chat-input', 'agent', 'chat-store', 'session-control'], contractCount: 0, behaviorCount: 0, effectCount: 0, status: 'fallback', bootError: 'Could not import @vict/lang-ai' },
+      ]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('ai-agent');
+
+    expect(diagnosis.symptoms.some(s => s.type === 'degraded-language')).toBe(true);
+    expect(diagnosis.rootCause).toBe('degraded-language');
+  });
+
+  it('does not false-positive when all languages are ready', async () => {
+    const healthyAgentTest: OperatorTestResult = {
+      pieceId: 'ai-agent',
+      output: { text: 'Hello!', role: 'assistant' },
+      targets: [{ edgeId: 'e1', payload: {} }],
+      contract: { declared: '', valid: true },
+      sideEffects: false,
+      duration: 1,
+    };
+
+    const agentTrace: OperatorTraceResult = {
+      pieceId: 'ai-agent',
+      nodes: [{ id: 'ai-agent', type: 'agent', properties: { does: 'AI agent' } }],
+      edges: [{ id: 'e1', from: 'ai-agent', to: 'sink', carries: 'reply', error: false, on: null }],
+    };
+
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(healthyAgentTest),
+      trace: vi.fn().mockResolvedValue(agentTrace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue([]),
+      languages: vi.fn().mockResolvedValue([
+        { id: 'ara-app', typeCount: 3, types: ['source', 'function', 'sink'], contractCount: 0, behaviorCount: 0, effectCount: 0 },
+        { id: 'pi-chat', typeCount: 4, types: ['chat-input', 'agent', 'chat-store', 'session-control'], contractCount: 0, behaviorCount: 0, effectCount: 0 },
+      ]),
+    });
+
+    const healer = new Healer(op);
+    const diagnosis = await healer.diagnose('ai-agent');
+
+    expect(diagnosis.rootCause).toBe('no-issue-detected');
+  });
+
+  it('gracefully handles missing /languages endpoint', async () => {
+    const op = createMockOperator({
+      test: vi.fn().mockResolvedValue(healthyTest),
+      trace: vi.fn().mockResolvedValue(healthyTrace),
+      readState: vi.fn().mockResolvedValue(healthyState),
+      readEventLog: vi.fn().mockResolvedValue([]),
+      languages: vi.fn().mockRejectedValue(new Error('Not available')),
+    });
+
+    const healer = new Healer(op);
+    // Should not throw
+    const diagnosis = await healer.diagnose('test-piece');
+    // No degraded-language symptom
+    expect(diagnosis.symptoms.some(s => s.type === 'degraded-language')).toBe(false);
+  });
+});

@@ -288,6 +288,32 @@ export class Healer {
       }
     }
 
+    // J. Degraded language: check if the piece belongs to a degraded/fallback language
+    try {
+      const languages = await this.operator.languages();
+      const degradedLangs = languages.filter(l => l.status && l.status !== 'ready');
+      if (degradedLangs.length > 0 && pieceNode) {
+        for (const lang of degradedLangs) {
+          if (lang.types.includes(pieceNode.type)) {
+            symptoms.push({
+              type: 'degraded-language',
+              pieceId,
+              detail: `Piece '${pieceId}' (type: ${pieceNode.type}) belongs to language '${lang.id}' which is in ${lang.status} mode${lang.bootError ? ': ' + lang.bootError : ''}`,
+              evidence: {
+                languageId: lang.id,
+                languageStatus: lang.status,
+                bootError: lang.bootError,
+                pieceType: pieceNode.type,
+              },
+            });
+            break;
+          }
+        }
+      }
+    } catch {
+      // Language endpoint not available — skip this check
+    }
+
     // I. Contract mismatch from upstream data shape: if handler-error was detected,
     //    check whether the error is caused by an upstream piece sending wrong data.
     const handlerError = symptoms.find(s => s.type === 'handler-error');
@@ -619,6 +645,7 @@ export class Healer {
     }
 
     const priority: SymptomType[] = [
+      'degraded-language',
       'handler-error',
       'gate-stuck',
       'missing-error-wire',
@@ -857,6 +884,30 @@ export class Healer {
       }
 
       default: {
+        // Check for degraded-language as root cause
+        const degradedLang = symptoms.find(s => s.type === 'degraded-language');
+        if (degradedLang) {
+          return {
+            pieceId,
+            symptoms,
+            rootCause: 'degraded-language',
+            fix: {
+              description: `Language '${degradedLang.evidence.languageId}' is in ${degradedLang.evidence.languageStatus} mode${degradedLang.evidence.bootError ? ': ' + degradedLang.evidence.bootError : ''}`,
+              actions: [
+                {
+                  type: 'replace-handler',
+                  pieceId,
+                  detail: {
+                    note: `This piece's language '${degradedLang.evidence.languageId}' is running in ${degradedLang.evidence.languageStatus} mode. ${degradedLang.evidence.languageStatus === 'fallback' ? 'The language module could not be loaded — install the correct package for full support.' : 'The language booted with errors — check server logs for details.'}`,
+                  },
+                },
+              ],
+              risk: 'safe',
+            },
+            confidence: 'high',
+          };
+        }
+
         return {
           pieceId,
           symptoms,

@@ -282,7 +282,8 @@ export type SymptomType =
   | 'store-full'
   | 'dead-letter'
   | 'gate-stuck'
-  | 'join-timeout';
+  | 'join-timeout'
+  | 'degraded-language';
 
 export interface Symptom {
   type: SymptomType;
@@ -337,6 +338,10 @@ export interface LanguageSummary {
   contractCount: number;
   behaviorCount: number;
   effectCount: number;
+  /** Boot status: 'ready' | 'degraded' | 'fallback' */
+  status?: string;
+  /** Boot error message if status is degraded/fallback */
+  bootError?: string;
 }
 
 export interface LanguageDetail {
@@ -361,6 +366,12 @@ export interface LanguageDetail {
     fields?: Array<{ name: string; type: string; required: boolean; description: string }>;
   }>;
   guide?: any;
+  /** Boot status: 'ready' | 'degraded' | 'fallback' */
+  status?: string;
+  /** Boot error message if status is degraded/fallback */
+  bootError?: string;
+  /** True if this language is using a fallback pass-through processor */
+  fallback?: boolean;
 }
 
 export interface LanguageValidateResult {
