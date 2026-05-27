@@ -543,6 +543,237 @@ describe('PiServiceGrammar', () => {
   });
 });
 
+// ── TARGET DELIVERY ────────────────────────────────────────────
+//
+// These tests verify the critical bug fix: every pi-chat processor
+// must build targets from outgoing edges. Without this, data never
+// reaches downstream nodes and the delivery loop stops silently.
+
+describe('Target delivery: all processors build targets', () => {
+  it('chat-input builds targets from outgoing edges', async () => {
+    const ctx = buildContext();
+    const piece: PiChatPiece = { id: 'msg', type: 'chat-input', does: 'test', properties: {} };
+    ctx.pieces.set('msg', piece);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'msg', to: 'bot', properties: {}, scope: null },
+      { id: 'e2', from: 'msg', to: 'bot2', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'msg', type: 'chat-input', properties: {}, children: [], parent: null };
+    const result = await processChatInput(node, { text: 'Hello' }, ctx);
+
+    expect(result.targets).toHaveLength(2);
+    expect(result.targets[0].edgeId).toBe('e1');
+    expect(result.targets[1].edgeId).toBe('e2');
+    expect(result.targets[0].payload.text).toBe('Hello');
+    expect(result.targets[1].payload.text).toBe('Hello');
+  });
+
+  it('chat-input forwards to outgoing edges even when payload has no text', async () => {
+    const ctx = buildContext();
+    const piece: PiChatPiece = { id: 'msg', type: 'chat-input', does: 'test', properties: {} };
+    ctx.pieces.set('msg', piece);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'msg', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'msg', type: 'chat-input', properties: {}, children: [], parent: null };
+    const result = await processChatInput(node, {}, ctx);
+
+    // Must still forward to outgoing edges — not return targets: []
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('chat-input forwards to outgoing edges when piece not found', async () => {
+    const ctx = buildContext();
+    // No piece registered for 'unknown'
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'unknown', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'unknown', type: 'chat-input', properties: {}, children: [], parent: null };
+    const result = await processChatInput(node, { text: 'Hello' }, ctx);
+
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('agent builds targets from outgoing edges', async () => {
+    const mockService = createMockPiService();
+    const ctx = buildContext({ piService: mockService });
+    const piece: PiChatPiece = { id: 'bot', type: 'agent', does: 'test', properties: {} };
+    ctx.pieces.set('bot', piece);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'bot', to: 'store', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'bot', type: 'agent', properties: {}, children: [], parent: null };
+    const result = await processAgent(node, { text: 'Hello AI' }, ctx);
+
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+    expect(result.targets[0].payload.role).toBe('assistant');
+  });
+
+  it('agent forwards to outgoing edges with no text', async () => {
+    const ctx = buildContext();
+    const piece: PiChatPiece = { id: 'bot', type: 'agent', does: 'test', properties: {} };
+    ctx.pieces.set('bot', piece);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'bot', to: 'store', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'bot', type: 'agent', properties: {}, children: [], parent: null };
+    const result = await processAgent(node, {}, ctx);
+
+    // Must forward — not return targets: []
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('agent forwards to outgoing edges when piece not found', async () => {
+    const ctx = buildContext();
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'unknown', to: 'store', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'unknown', type: 'agent', properties: {}, children: [], parent: null };
+    const result = await processAgent(node, { text: 'Hello' }, ctx);
+
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('chat-store builds targets from outgoing edges', async () => {
+    const dataLayer = new ChatStore();
+    const ctx = buildContext({ dataLayer });
+    const piece: PiChatPiece = { id: 'history', type: 'chat-store', does: 'test', properties: {} };
+    ctx.pieces.set('history', piece);
+    dataLayer.init(['history']);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'history', to: 'ctrl', properties: {}, scope: null },
+      { id: 'e2', from: 'history', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'history', type: 'chat-store', properties: {}, children: [], parent: null };
+    const result = await processChatStore(node, { role: 'assistant', text: 'Hello' }, ctx);
+
+    expect(result.targets).toHaveLength(2);
+    expect(result.targets[0].edgeId).toBe('e1');
+    expect(result.targets[1].edgeId).toBe('e2');
+    expect(result.targets[0].payload.messages).toHaveLength(1);
+  });
+
+  it('chat-store forwards when piece not found', async () => {
+    const ctx = buildContext();
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'unknown', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'unknown', type: 'chat-store', properties: {}, children: [], parent: null };
+    const result = await processChatStore(node, { text: 'data' }, ctx);
+
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('session-control builds targets from outgoing edges', async () => {
+    const ctx = buildContext();
+    const piece: PiChatPiece = {
+      id: 'ctrl',
+      type: 'session-control',
+      does: 'compact',
+      properties: { command: 'abort' },
+    };
+    ctx.pieces.set('ctrl', piece);
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'ctrl', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'ctrl', type: 'session-control', properties: {}, children: [], parent: null };
+    const result = await processSessionControl(node, { text: 'preserve me' }, ctx);
+
+    // Always passes payload through — session control is a passthrough
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+    expect(result.targets[0].payload).toEqual({ text: 'preserve me' });
+  });
+
+  it('session-control forwards when piece not found', async () => {
+    const ctx = buildContext();
+
+    const outgoing: EngineEdge[] = [
+      { id: 'e1', from: 'unknown', to: 'bot', properties: {}, scope: null },
+    ];
+    (ctx.getOutgoing as any).mockReturnValue(outgoing);
+
+    const node: EngineNode = { id: 'unknown', type: 'session-control', properties: {}, children: [], parent: null };
+    const result = await processSessionControl(node, { text: 'data' }, ctx);
+
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+
+  it('grammar.processNode forwards unknown type to outgoing edges', async () => {
+    const grammar = new PiServiceGrammar();
+    const mockService = createMockPiService();
+    (grammar as any).piService = mockService;
+
+    // Register a piece with a type not in the grammar's type list
+    grammar.pieces.set('mystery', { id: 'mystery', type: 'unknown-type', does: 'test', properties: {} } as any);
+
+    // Set up outgoing edges
+    (grammar as any).getOutgoingFn = (id: string) => [
+      { id: 'e1', from: 'mystery', to: 'bot', properties: {}, scope: null },
+    ];
+
+    const node: EngineNode = { id: 'mystery', type: 'unknown-type', properties: {}, children: [], parent: null };
+    const result = await grammar.processNode(node, { text: 'forward this' });
+
+    // Unknown type must forward — not return targets: []
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+    expect(result.targets[0].payload.text).toBe('forward this');
+  });
+
+  it('grammar.processNode forwards unknown piece to outgoing edges', async () => {
+    const grammar = new PiServiceGrammar();
+    const mockService = createMockPiService();
+    (grammar as any).piService = mockService;
+
+    // No piece registered for 'unknown'
+    (grammar as any).getOutgoingFn = (id: string) => [
+      { id: 'e1', from: 'unknown', to: 'bot', properties: {}, scope: null },
+    ];
+
+    const node: EngineNode = { id: 'unknown', type: 'chat-input', properties: {}, children: [], parent: null };
+    const result = await grammar.processNode(node, { text: 'forward this' });
+
+    // Unknown piece must forward — not return targets: []
+    expect(result.targets).toHaveLength(1);
+    expect(result.targets[0].edgeId).toBe('e1');
+  });
+});
+
 // ── FULL FLOW TEST (Engine Integration) ─────────────────────
 
 describe('Full Flow: inject → agent → store → events', () => {

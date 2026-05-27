@@ -197,7 +197,12 @@ export class PiServiceGrammar implements BootableGrammar {
       case 'chat-store':      return processChatStore(node, payload, ctx);
       case 'session-control': return processSessionControl(node, payload, ctx);
       default:
-        return { result: payload, targets: [] };
+        // Unknown type — forward to outgoing edges
+        const outgoingDefault = this.getOutgoingFn(node.id);
+        return {
+          result: payload,
+          targets: outgoingDefault.map(edge => ({ edgeId: edge.id, payload })),
+        };
     }
   }
 
