@@ -132,6 +132,7 @@ export class LanguageStore {
           required: f.required,
           values: f.values,
           of: f.of,
+          description: f.description,
         })),
       })),
       behaviors: parsed.behaviors?.map(b => ({

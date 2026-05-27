@@ -28,6 +28,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join, parse as parsePath, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { config as dotenvConfig } from 'dotenv';
 import { boot } from './boot.js';
 import { bootMulti } from './multi-boot.js';
 import { serve } from './http.js';
@@ -67,6 +68,12 @@ Options:
 // ── Resolve paths ───────────────────────────────────────────
 
 appDir = resolve(appDir);
+
+// ── Load .env from app directory ─────────────────────────────
+const envPath = join(appDir, '.env');
+if (existsSync(envPath)) {
+  dotenvConfig({ path: envPath });
+}
 
 // ── Detect boot mode ────────────────────────────────────────
 
@@ -210,6 +217,7 @@ async function loadLanguageGrammar(
             required: f.required,
             values: f.values,
             of: f.of,
+            description: f.description,
           })),
         })),
         behaviors: parsedGrammar.behaviors?.map(b => ({
