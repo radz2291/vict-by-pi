@@ -225,7 +225,7 @@ export class Operator {
       output: raw.output,
       targets,
       contract: raw.contract ?? { declared: '', valid: true },
-      sideEffects: raw.sideEffects ?? false,
+      sideEffects: raw.sideEffects ?? 'internal-only',
       duration: raw.duration ?? 0,
       error: raw.error,
     };

@@ -9,6 +9,7 @@
 // Usage:
 //   npx tsx agent/src/cli.ts brief --port=4321
 //   npx tsx agent/src/cli.ts add-piece my-src source --does "Entry" --port=4321
+//   npx tsx agent/src/cli.ts add-piece my-q query --does "Fetch" --property table=messages --port=4321
 //   echo '{"q":"hi"}' | npx tsx agent/src/cli.ts execute my-src --port=4321
 
 import { Operator } from './operator.js';
@@ -104,11 +105,11 @@ function parseArgs(args: string[]): ParsedArgs {
       if (eqIdx !== -1) {
         const key = arg.slice(2, eqIdx);
         const val = arg.slice(eqIdx + 1);
-        result[key] = val;
+        appendMulti(result, key, val);
       } else {
         const key = arg.slice(2);
         if (i + 1 < args.length && !args[i + 1].startsWith('-')) {
-          result[key] = args[++i];
+          appendMulti(result, key, args[++i]);
         } else {
           result[key] = true;
         }
@@ -119,6 +120,18 @@ function parseArgs(args: string[]): ParsedArgs {
   }
 
   return result;
+}
+
+/** Append a value to a key, supporting repeatable flags as arrays */
+function appendMulti(result: ParsedArgs, key: string, val: string | boolean): void {
+  const existing = result[key];
+  if (existing === undefined) {
+    result[key] = val;
+  } else if (Array.isArray(existing)) {
+    existing.push(val);
+  } else {
+    result[key] = [existing, val];
+  }
 }
 
 // ── Payload reading (flag or stdin) ────────────────────────
@@ -280,7 +293,7 @@ async function cmdAddPiece(args: string[]): Promise<void> {
   const [id, type] = parsed._positional;
 
   if (!id || !type) {
-    console.error(JSON.stringify({ error: 'Usage: vict add-piece <id> <type> [--does <desc>] [--handler <name>] [--behavior <json>] [--input <contract>] [--output <contract>]' }));
+    console.error(JSON.stringify({ error: 'Usage: vict add-piece <id> <type> [--does <desc>] [--handler <name>] [--behavior <json>] [--input <contract>] [--output <contract>] [--property key=value] [--properties <json>]' }));
     process.exit(1);
   }
 
@@ -308,6 +321,36 @@ async function cmdAddPiece(args: string[]): Promise<void> {
   if (parsed.field) piece.field = parsed.field;
   if (parsed.over) piece.over = parsed.over;
   if (parsed.as) piece.as = parsed.as;
+
+  // --property key=value (repeatable) and --properties json
+  const properties: Record<string, any> = {};
+  if (parsed.properties) {
+    try {
+      Object.assign(properties, JSON.parse(parsed.properties as string));
+    } catch {
+      console.error(JSON.stringify({ error: 'Invalid JSON in --properties' }));
+      process.exit(1);
+    }
+  }
+  const propArgs = Array.isArray(parsed.property) ? parsed.property : parsed.property ? [parsed.property] : [];
+  for (const prop of propArgs) {
+    const eqIdx = (prop as string).indexOf('=');
+    if (eqIdx === -1) {
+      console.error(JSON.stringify({ error: `Invalid --property format: "${prop}". Use --property key=value` }));
+      process.exit(1);
+    }
+    const key = (prop as string).slice(0, eqIdx);
+    let val: any = (prop as string).slice(eqIdx + 1);
+    // Try parsing as JSON for objects/arrays/numbers/booleans
+    try {
+      const parsed2 = JSON.parse(val);
+      if (typeof parsed2 !== 'string') val = parsed2;
+    } catch { /* keep as string */ }
+    properties[key] = val;
+  }
+  if (Object.keys(properties).length > 0) {
+    piece.properties = properties;
+  }
 
   print(await op.addPiece(piece));
 }
@@ -611,7 +654,7 @@ Commands:
   stores                         Show store data only
   graph                          Current graph as YAML
   trace <id>                     Trace graph from a piece
-  add-piece <id> <type>          Add a new piece
+  add-piece <id> <type>          Add a new piece (--property key=value, --properties json)
   add-wire <from> <to>           Connect two pieces
   remove-piece <id>              Remove a piece (--cascade to auto-remove wires)
   remove-wire <from> <to>        Remove a wire
@@ -682,6 +725,8 @@ Examples:
   vict pieces
   vict stores
   vict add-piece search-input source --does "Search input" --kind tap --field query
+  vict add-piece my-query query --does "Fetch messages" --property table=messages --property select="id, text"
+  vict add-piece my-mutation mutation --does "Insert row" --properties '{"table":"logs","op":"insert"}'
   vict add-wire search-input run-search --carries data
   vict test search-input --payload '{"query":"hello"}'
   vict execute search-input --payload '{"query":"hello"}'

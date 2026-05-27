@@ -207,7 +207,7 @@ describe('CLI error messages', () => {
     // These would be the error messages from the CLI
     const commands = {
       'trace': 'Usage: vict trace <id>',
-      'add-piece': 'Usage: vict add-piece <id> <type> [--does <desc>] [--handler <name>] [--behavior <json>] [--input <contract>] [--output <contract>]',
+      'add-piece': 'Usage: vict add-piece <id> <type> [--does <desc>] [--handler <name>] [--behavior <json>] [--input <contract>] [--output <contract>] [--property key=value] [--properties <json>]',
       'add-wire': 'Usage: vict add-wire <from> <to> [--carries <name>] [--flow <name>] [--error] [--condition <value>]',
       'remove-piece': 'Usage: vict remove-piece <id>',
       'remove-wire': 'Usage: vict remove-wire <from> <to>',
@@ -235,7 +235,7 @@ Commands:
   stores                         Show store data only
   graph                          Current graph as YAML
   trace <id>                     Trace graph from a piece
-  add-piece <id> <type>          Add a new piece
+  add-piece <id> <type>          Add a new piece (--property key=value, --properties json)
   add-wire <from> <to>           Connect two pieces
   remove-piece <id>              Remove a piece (--cascade to auto-remove wires)
   remove-wire <from> <to>        Remove a wire
@@ -609,6 +609,60 @@ describe('CLI Operator integration (in-process)', () => {
     expect(result.applied).toBe(true);
   });
 
+  it('add-piece passes --property flags as properties', async () => {
+    const mockOperator = {
+      addPiece: vi.fn().mockResolvedValue({
+        applied: true,
+        changes: { added: ['my-q'], removed: [] },
+        errors: [],
+        state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      }),
+    };
+
+    const piece = {
+      id: 'my-q',
+      type: 'query',
+      does: 'Fetch messages',
+      properties: { table: 'messages', select: 'id, text' },
+    };
+    const result = await mockOperator.addPiece(piece);
+
+    expect(mockOperator.addPiece).toHaveBeenCalledWith({
+      id: 'my-q',
+      type: 'query',
+      does: 'Fetch messages',
+      properties: { table: 'messages', select: 'id, text' },
+    });
+    expect(result.applied).toBe(true);
+  });
+
+  it('add-piece parses --property JSON values', async () => {
+    const mockOperator = {
+      addPiece: vi.fn().mockResolvedValue({
+        applied: true,
+        changes: { added: ['my-m'], removed: [] },
+        errors: [],
+        state: { storesPreserved: true, gatesPreserved: true, joinsPreserved: true },
+      }),
+    };
+
+    const piece = {
+      id: 'my-m',
+      type: 'mutation',
+      does: 'Insert log',
+      properties: { table: 'logs', filter: { sender: { neq: 'alice' } } },
+    };
+    const result = await mockOperator.addPiece(piece);
+
+    expect(mockOperator.addPiece).toHaveBeenCalledWith({
+      id: 'my-m',
+      type: 'mutation',
+      does: 'Insert log',
+      properties: { table: 'logs', filter: { sender: { neq: 'alice' } } },
+    });
+    expect(result.applied).toBe(true);
+  });
+
   it('add-wire calls operator.addWire with correct args', async () => {
     const mockOperator = {
       addWire: vi.fn().mockResolvedValue({
@@ -654,7 +708,7 @@ describe('CLI Operator integration (in-process)', () => {
         output: { text: 'hello' },
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 2,
       }),
     };

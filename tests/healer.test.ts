@@ -67,7 +67,7 @@ const healthyTest: OperatorTestResult = {
   output: { result: 'ok' },
   targets: [],
   contract: { declared: '', valid: true },
-  sideEffects: false,
+  sideEffects: 'internal-only',
   duration: 5,
 };
 
@@ -125,7 +125,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 2,
       error: 'Handler "bad-handler" threw: Cannot read property "x" of undefined',
     };
@@ -167,7 +167,7 @@ describe('Healer.diagnose', () => {
       },
       targets: [{ edgeId: '__edge_err__', condition: null, payload: { pieceId: 'hidden-broken-fn', error: 'API call failed' } }],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 3,
     };
 
@@ -202,7 +202,7 @@ describe('Healer.diagnose', () => {
       output: { suspended: true },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -255,7 +255,7 @@ describe('Healer.diagnose', () => {
       output: { suspended: true },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -302,7 +302,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Something went wrong',
     };
@@ -349,7 +349,7 @@ describe('Healer.diagnose', () => {
       output: { wrong: 'shape' },
       targets: [],
       contract: { declared: 'search-results', valid: false, errors: ['Missing field: items'] },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 3,
     };
 
@@ -382,7 +382,7 @@ describe('Healer.diagnose', () => {
       output: undefined,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -418,7 +418,7 @@ describe('Healer.diagnose', () => {
       output: { ok: true },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 2,
     };
 
@@ -461,7 +461,7 @@ describe('Healer.diagnose', () => {
       output: { ok: true },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 2,
     };
 
@@ -504,7 +504,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Handler threw',
     };
@@ -542,7 +542,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: "Cannot read properties of undefined (reading 'items')",
     };
@@ -598,7 +598,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'API timeout',
     };
@@ -640,7 +640,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'API timeout',
     };
@@ -694,7 +694,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Empty search query', // Not a property-access error
     };
@@ -751,7 +751,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Empty search query',
     };
@@ -813,7 +813,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Database connection failed',
     };
@@ -873,7 +873,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Empty search query',
     };
@@ -926,7 +926,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Search query is empty',
     };
@@ -986,7 +986,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Database is empty',
     };
@@ -1036,7 +1036,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Search query is empty',
     };
@@ -1087,7 +1087,7 @@ describe('Healer.diagnose', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Order ID is required',
     };
@@ -1142,7 +1142,7 @@ describe('Healer fix proposals', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Handler threw',
     };
@@ -1174,7 +1174,7 @@ describe('Healer fix proposals', () => {
       output: null,
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
       error: 'Handler threw: TypeError',
     };
@@ -1276,7 +1276,7 @@ describe('Healer.heal', () => {
         output: { ok: true },
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 3,
       }),
     });
@@ -1323,7 +1323,7 @@ describe('Healer.heal', () => {
         output: { resumed: true },
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
       readState: vi.fn().mockResolvedValue({
@@ -1381,7 +1381,7 @@ describe('Healer.heal', () => {
         },
         targets: [{ edgeId: '__edge_err__', condition: null, payload: { error: 'Still broken' } }],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
       // These should NOT be called — no rollback
@@ -1426,7 +1426,7 @@ describe('Healer.heal', () => {
         output: null,
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
         error: 'Still broken',
       }),
@@ -1460,7 +1460,7 @@ describe('Healer.heal', () => {
         output: { ok: true },
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
     });
@@ -1504,7 +1504,7 @@ describe('Healer.heal', () => {
         output: null,
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
     });
@@ -1556,7 +1556,7 @@ describe('Healer.heal', () => {
         output: { ok: true },
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
     });
@@ -1608,7 +1608,7 @@ describe('Healer.heal', () => {
         output: {},
         targets: [],
         contract: { declared: '', valid: true },
-        sideEffects: false,
+        sideEffects: 'internal-only',
         duration: 1,
       }),
     });
@@ -1643,7 +1643,7 @@ describe('isErrorSignal detection', () => {
       },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -1676,7 +1676,7 @@ describe('isErrorSignal detection', () => {
       output: { result: 'all good', count: 5 },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -1706,7 +1706,7 @@ describe('Phase 15C — Diagnose detects degraded language', () => {
       output: { text: '', role: 'assistant', error: undefined },
       targets: [{ edgeId: 'e1', payload: {} }],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -1743,7 +1743,7 @@ describe('Phase 15C — Diagnose detects degraded language', () => {
       output: { text: '', role: 'assistant' },
       targets: [],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
@@ -1777,7 +1777,7 @@ describe('Phase 15C — Diagnose detects degraded language', () => {
       output: { text: 'Hello!', role: 'assistant' },
       targets: [{ edgeId: 'e1', payload: {} }],
       contract: { declared: '', valid: true },
-      sideEffects: false,
+      sideEffects: 'internal-only',
       duration: 1,
     };
 
