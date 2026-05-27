@@ -176,6 +176,9 @@ export interface AppInstance {
 
   /** Resume a suspended gate by ID. Returns events from the continuation. */
   resumeGate(gateId: string, payload: any, condition?: string): Promise<import('@vict/engine').ResumeResult>;
+
+  /** Reset the graph to empty */
+  resetGraph(): { removedNodes: number; removedEdges: number };
 }
 
 // ── Multi-Grammar Boot Configuration ───────────────────────
@@ -254,6 +257,9 @@ export interface MultiAppInstance {
 
   /** Trace graph from a piece */
   trace(pieceId: string): TraceResult;
+
+  /** Reset the graph to empty */
+  resetGraph(): { removedNodes: number; removedEdges: number };
 }
 
 // ── Servable (absorbed from gateway) ────────────────────────
@@ -306,6 +312,9 @@ export interface Servable {
 
   /** Validate a proposed grammar.yaml */
   languageValidate?(yaml: string): LanguageValidateResult;
+
+  /** Reset the graph to empty (remove all nodes and edges) */
+  resetGraph?(): { removedNodes: number; removedEdges: number };
 }
 
 // ── HTTP Server Options ─────────────────────────────────────
@@ -350,6 +359,7 @@ export interface LanguageDetail {
     properties: Array<{ name: string; description?: string; values?: string[]; type?: string }>;
     processor?: string;
     outputFormat?: string;
+    requirements?: string[];
   }>;
   validConnections: [string, string][];
   contracts?: Array<{

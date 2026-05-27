@@ -165,10 +165,20 @@ function buildCombinedGrammar(
 
       const hasGuide = Object.keys(mergedGuide.procedures).length > 0 || mergedGuide.rules.length > 0;
 
+      // Build connection details with language context
+      const connectionDetails = mergedValidConnections.map(([from, to]) => ({
+        from,
+        to,
+        fromLanguage: typeOwnership.get(from) ?? null,
+        toLanguage: typeOwnership.get(to) ?? null,
+        crossLanguage: typeOwnership.get(from) !== typeOwnership.get(to),
+      }));
+
       return {
         id: 'combined',
         types: allTypes,
         validConnections: mergedValidConnections,
+        connectionDetails,
         typeDefinitions: mergedTypeDefinitions.length > 0 ? mergedTypeDefinitions : undefined,
         contracts: mergedContracts.length > 0 ? mergedContracts : undefined,
         behaviors: mergedBehaviors.length > 0 ? mergedBehaviors : undefined,
@@ -582,6 +592,38 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
 
     trace(pieceId: string): TraceResult {
       return buildMultiTrace(engine, pieceId);
+    },
+
+    resetGraph(): { removedNodes: number; removedEdges: number } {
+      const nodeCount = engine.getAllNodes().length;
+      const edgeCount = engine.getAllEdges().length;
+
+      // Build a batch to remove everything
+      const batch: EditBatch = {
+        add: [],
+        remove: [
+          ...engine.getAllEdges().map(e => ({ type: 'edge' as const, id: e.id })),
+          ...engine.getAllNodes().map(n => ({ type: 'node' as const, id: n.id })),
+        ],
+      };
+
+      engine.edit(batch);
+
+      // Clear all sub-grammar piece/flow maps
+      for (const [, grammar] of grammarDefs) {
+        if ('pieces' in grammar && (grammar as any).pieces instanceof Map) {
+          (grammar as any).pieces.clear();
+        }
+        if ('flows' in grammar && (grammar as any).flows instanceof Map) {
+          (grammar as any).flows.clear();
+        }
+      }
+
+      // Also clear the merged maps
+      piecesMap.clear();
+      flowsMap.clear();
+
+      return { removedNodes: nodeCount, removedEdges: edgeCount };
     },
   };
 }

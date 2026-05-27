@@ -117,6 +117,7 @@ export class LanguageStore {
       })),
       processor: t.processor,
       outputFormat: t.outputFormat,
+      requirements: (t as any).requirements,
     }));
 
     return {

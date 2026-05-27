@@ -515,5 +515,5 @@ async function discoverHandlers(baseDir: string, dir: string): Promise<Record<st
 // ── Route list ──────────────────────────────────────────────
 
 function printRoutes() {
-  console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | POST /resume/:gateId | GET /trace/:id | GET /event-log | DELETE /event-log | GET /playbooks | GET /playbooks/:name | GET /language | GET /language/:id | POST /language/validate`);
+  console.log(`Routes: GET /grammar | GET /state | GET /graph | POST /execute | POST /edit | POST /test/:id | POST /check | POST /resume/:gateId | GET /trace/:id | GET /event-log | DELETE /event-log | POST /reset | GET /playbooks | GET /playbooks/:name | GET /language | GET /language/:id | POST /language/validate`);
 }

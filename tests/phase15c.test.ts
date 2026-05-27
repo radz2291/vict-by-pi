@@ -1008,3 +1008,189 @@ flows: []
     expect(app.bootErrors!.get('failing')).toContain('Simulated boot failure');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Reset graph
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C — resetGraph', () => {
+  it('removes all nodes and edges from multi-language app', async () => {
+    const app = await bootTestApp();
+
+    // Verify there are nodes first
+    expect(app.engine.nodeCount).toBeGreaterThan(0);
+    expect(app.engine.edgeCount).toBeGreaterThan(0);
+
+    const result = app.resetGraph();
+
+    expect(result.removedNodes).toBeGreaterThan(0);
+    expect(result.removedEdges).toBeGreaterThan(0);
+    expect(app.engine.nodeCount).toBe(0);
+    expect(app.engine.edgeCount).toBe(0);
+  });
+
+  it('clears grammar piece maps', async () => {
+    const app = await bootTestApp();
+    const stateBefore = app.inspect();
+    expect(stateBefore.pieces.length).toBeGreaterThan(0);
+
+    app.resetGraph();
+
+    const stateAfter = app.inspect();
+    expect(stateAfter.pieces.length).toBe(0);
+  });
+
+  it('allows rebuilding after reset', async () => {
+    const app = await bootTestApp();
+
+    app.resetGraph();
+    expect(app.engine.nodeCount).toBe(0);
+
+    // Re-add pieces and wires
+    const editResult = app.edit({
+      add: [
+        { id: 'new-src', type: 'source', properties: { does: 'New source', kind: 'tap' } },
+        { id: 'new-sink', type: 'sink', properties: { does: 'New sink', format: 'text' } },
+        { from: 'new-src', to: 'new-sink', properties: { carries: 'data' }, scope: 'fresh' },
+      ],
+      remove: [],
+    });
+    expect(editResult.applied).toBe(true);
+    expect(app.engine.nodeCount).toBe(2);
+    expect(app.engine.edgeCount).toBe(1);
+  });
+
+  it('works via HTTP POST /reset', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const op = new Operator(server.url);
+      const result = await op.resetGraph();
+      expect(result.removedNodes).toBeGreaterThan(0);
+      expect(result.removedEdges).toBeGreaterThan(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Connection details with language context
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C — connectionDetails with language context', () => {
+  it('describe() returns connectionDetails for multi-language apps', async () => {
+    const app = await bootTestApp();
+    const schema = app.describe();
+
+    expect(schema.connectionDetails).toBeDefined();
+    expect(schema.connectionDetails!.length).toBeGreaterThan(0);
+
+    // Check cross-language connection
+    const sourceToAgent = schema.connectionDetails!.find(
+      cd => cd.from === 'source' && cd.to === 'agent'
+    );
+    expect(sourceToAgent).toBeDefined();
+    expect(sourceToAgent!.fromLanguage).toBe('ara-app');
+    expect(sourceToAgent!.toLanguage).toBe('pi-chat');
+    expect(sourceToAgent!.crossLanguage).toBe(true);
+  });
+
+  it('same-language connections have crossLanguage=false', async () => {
+    const app = await bootTestApp();
+    const schema = app.describe();
+
+    const sourceToFunc = schema.connectionDetails!.find(
+      cd => cd.from === 'source' && cd.to === 'function'
+    );
+    if (sourceToFunc) {
+      expect(sourceToFunc.crossLanguage).toBe(false);
+      expect(sourceToFunc.fromLanguage).toBe('ara-app');
+      expect(sourceToFunc.toLanguage).toBe('ara-app');
+    }
+  });
+
+  it('connectionDetails visible via HTTP brief', async () => {
+    const app = await bootTestApp();
+    const languageStore = new LanguageStore();
+    const { parseGrammar } = await import('@vict/grammar');
+    languageStore.register(parseGrammar(APP_GRAMMAR));
+    languageStore.register(parseGrammar(CHAT_GRAMMAR));
+
+    const servable = toMultiServable(app, undefined, languageStore);
+    const server = await serve(servable, { port: 0 });
+
+    try {
+      const response = await fetch(`${server.url}/grammar`);
+      const schema = await response.json();
+      expect(schema.connectionDetails).toBeDefined();
+      expect(schema.connectionDetails.length).toBeGreaterThan(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 15C — Live-edited pieces propagate across languages
+// ═══════════════════════════════════════════════════════════════
+
+describe('Phase 15C — Live-edited cross-language flow', () => {
+  it('pieces added via edit propagate through cross-language edges', async () => {
+    const app = await bootTestApp();
+
+    // Reset and build entirely from live edits
+    app.resetGraph();
+
+    // Build a cross-language flow entirely via edits
+    const addResult = app.edit({
+      add: [
+        { id: 'live-source', type: 'source', properties: { does: 'Live source', kind: 'tap' } },
+        { id: 'live-agent', type: 'agent', properties: { does: 'Live agent', model: 'test' } },
+        { id: 'live-sink', type: 'sink', properties: { does: 'Live sink', format: 'text' } },
+        { from: 'live-source', to: 'live-agent', properties: { carries: 'msg' }, scope: 'live' },
+        { from: 'live-agent', to: 'live-sink', properties: { carries: 'reply' }, scope: 'live' },
+      ],
+      remove: [],
+    });
+    expect(addResult.applied).toBe(true);
+
+    // Execute the live-edited flow
+    const result = await app.execute('live-source', { text: 'test' });
+    const processedEvents = result.events.filter(e => e.event.type === 'node-processed');
+    const processedNodes = processedEvents.map(e => e.event.nodeId);
+
+    // All 3 nodes should be processed
+    expect(processedNodes).toContain('live-source');
+    expect(processedNodes).toContain('live-agent');
+    expect(processedNodes).toContain('live-sink');
+    expect(result.success).toBe(true);
+  });
+
+  it('test() on live-edited piece returns targets with edges', async () => {
+    const app = await bootTestApp();
+
+    app.resetGraph();
+
+    app.edit({
+      add: [
+        { id: 'test-agent', type: 'agent', properties: { does: 'Test agent', model: 'test' } },
+        { id: 'test-sink', type: 'sink', properties: { does: 'Test sink', format: 'text' } },
+        { from: 'test-agent', to: 'test-sink', properties: { carries: 'reply' }, scope: 'test' },
+      ],
+      remove: [],
+    });
+
+    // Test the agent piece
+    const testResult = await app.test('test-agent', { text: 'hello' });
+    expect(testResult.targets.length).toBeGreaterThan(0);
+    expect(testResult.targets[0].edgeId).toBeDefined();
+  });
+});

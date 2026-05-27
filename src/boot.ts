@@ -295,6 +295,32 @@ export async function boot(config: BootConfig): Promise<AppInstance> {
         events,
       };
     },
+
+    resetGraph(): { removedNodes: number; removedEdges: number } {
+      const nodeCount = engine.getAllNodes().length;
+      const edgeCount = engine.getAllEdges().length;
+
+      // Build a batch to remove everything
+      const batch: EditBatch = {
+        add: [],
+        remove: [
+          ...engine.getAllEdges().map(e => ({ type: 'edge' as const, id: e.id })),
+          ...engine.getAllNodes().map(n => ({ type: 'node' as const, id: n.id })),
+        ],
+      };
+
+      engine.edit(batch);
+
+      // Clear grammar piece/flow maps
+      if ('pieces' in grammar && (grammar as any).pieces instanceof Map) {
+        (grammar as any).pieces.clear();
+      }
+      if ('flows' in grammar && (grammar as any).flows instanceof Map) {
+        (grammar as any).flows.clear();
+      }
+
+      return { removedNodes: nodeCount, removedEdges: edgeCount };
+    },
   };
 }
 

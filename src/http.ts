@@ -202,6 +202,12 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
 
   // ── Event endpoints ───────────────────────────────────────
 
+  // POST /reset — clear the graph
+  if (path === '/reset' && method === 'POST') {
+    if (!app.resetGraph) throw new Error('resetGraph not supported by this app');
+    return app.resetGraph();
+  }
+
   // GET /event-log
   if (path === '/event-log' && method === 'GET') {
     return app.engine.getEventLog();
