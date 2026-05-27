@@ -45,6 +45,7 @@ export type {
   EditBatch,
   EditBatchResult,
   TestResult,
+  SideEffectsLevel,
   LiveEditSync,
   ResumeResult,
 } from './types.js';

@@ -43,6 +43,7 @@ import type {
   ValidationResult,
   ProcessResult,
   ErrorResult,
+  SideEffectsLevel,
 } from './types.js';
 
 export class GraphEngine {
@@ -542,7 +543,7 @@ export class GraphEngine {
         output: undefined,
         targets: [],
         contract: { valid: false, errors: ['Node not found'] },
-        sideEffects: false,
+        sideEffects: 'none',
         duration: performance.now() - start,
         error: `Node not found: ${nodeId}`,
       };
@@ -555,11 +556,14 @@ export class GraphEngine {
         output: undefined,
         targets: [],
         contract: { valid: false, errors: ['No processor registered'] },
-        sideEffects: false,
+        sideEffects: 'none',
         duration: performance.now() - start,
         error: 'No processor registered',
       };
     }
+
+    // Resolve side-effects level from grammar schema
+    const sideEffects = this.resolveSideEffects(node.type);
 
     try {
       const result = await processor.processNode(node, payload);
@@ -571,7 +575,7 @@ export class GraphEngine {
         output: result.result,
         targets: result.targets,
         contract: contractResult,
-        sideEffects: false,
+        sideEffects,
         duration: performance.now() - start,
       };
     } catch (error) {
@@ -580,11 +584,18 @@ export class GraphEngine {
         output: undefined,
         targets: [],
         contract: { valid: false, errors: ['Processing error'] },
-        sideEffects: false,
+        sideEffects,
         duration: performance.now() - start,
         error: error instanceof Error ? error.message : String(error),
       };
     }
+  }
+
+  /** Resolve side-effects level for a type from grammar schema data */
+  private resolveSideEffects(nodeType: string): SideEffectsLevel {
+    const schema = this.grammar?.getSchemaData?.();
+    const typeDef = schema?.typeDefinitions?.find(t => t.name === nodeType);
+    return typeDef?.sideEffects ?? 'internal-only'; // default: assume internal-only (safe honest default)
   }
 
   // ── Query ─────────────────────────────────────────────────

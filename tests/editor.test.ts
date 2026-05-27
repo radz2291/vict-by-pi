@@ -311,7 +311,7 @@ describe('test() — piece isolation testing', () => {
 
     expect(result.pieceId).toBe('worker');
     expect(result.output).toEqual({ data: 42, processedBy: 'worker' });
-    expect(result.sideEffects).toBe(false);
+    expect(result.sideEffects).toBe('internal-only');
     expect(result.duration).toBeGreaterThanOrEqual(0);
     expect(result.error).toBeUndefined();
 

@@ -196,6 +196,8 @@ export interface GrammarTypeDefinition {
   requirements?: string[];
   /** Owning language ID (set by combined grammar in multi-language apps) */
   language?: string;
+  /** Side-effects level when tested in isolation */
+  sideEffects?: SideEffectsLevel;
 }
 
 export interface GrammarPropertyDefinition {
@@ -212,7 +214,7 @@ export interface ContractDefinition {
 
 export interface ContractFieldDefinition {
   name: string;
-  type: string;
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref' | 'any';
   required: boolean;
   values?: string[];
   of?: string;
@@ -299,7 +301,7 @@ export interface ContractShape {
 
 export interface FieldShape {
   name: string;
-  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref';
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref' | 'any';
   required: boolean;
   of?: string;        // for array and ref types
   values?: string[];  // enum constraint
@@ -403,13 +405,20 @@ export interface EditBatchResult {
   };
 }
 
+// ── Side Effects ───────────────────────────────────────────
+//
+// Declared by grammar.yaml per type. Used by test() to honestly
+// report what happens when a piece is tested in isolation.
+
+export type SideEffectsLevel = 'none' | 'internal-only' | 'full';
+
 /** Result of piece isolation testing */
 export interface TestResult {
   pieceId: string;
   output: any;
   targets: Target[];
   contract: { valid: boolean; errors?: string[] };
-  sideEffects: false; // always false — no state mutation
+  sideEffects: SideEffectsLevel;
   duration: number;   // milliseconds
   error?: string;
 }
