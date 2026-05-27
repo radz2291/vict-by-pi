@@ -6,7 +6,7 @@
 // grammar package owns. Language modules import these.
 // The engine stays dumb — no types from here leak into engine.
 
-import type { EngineNode, EngineEdge, BlueprintDefinition } from '@vict/engine';
+import type { EngineNode, EngineEdge, BlueprintDefinition, SideEffectsLevel } from '@vict/engine';
 
 // ── Grammar Types (the alphabet) ────────────────────────────
 
@@ -17,6 +17,8 @@ export interface GrammarTypeDefinition {
   properties: GrammarPropertyDefinition[];
   processor?: string;
   outputFormat?: string;
+  /** Side-effects level when tested in isolation */
+  sideEffects?: SideEffectsLevel;
 }
 
 export interface GrammarPropertyDefinition {
@@ -172,9 +174,11 @@ export interface ContractDefinition {
   fields: ContractField[];
 }
 
+export type FieldType = 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref' | 'any';
+
 export interface ContractField {
   name: string;
-  type: string;
+  type: FieldType;
   required: boolean;
   values?: string[];
   of?: string;

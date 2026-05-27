@@ -14,6 +14,7 @@ import type {
   GrammarEffectDefinition,
   ContractDefinition,
   ContractField,
+  FieldType,
   BehaviorDefinition,
   GuideDefinition,
 } from '../types.js';
@@ -34,6 +35,7 @@ interface YamlType {
   properties?: YamlProperty[];
   processor?: string;
   outputFormat?: string;
+  sideEffects?: 'none' | 'internal-only' | 'full';
 }
 
 interface YamlEffect {
@@ -129,6 +131,7 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
     })),
     processor: t.processor,
     outputFormat: t.outputFormat,
+    sideEffects: t.sideEffects,
   }));
 
   const effectTypes: GrammarEffectDefinition[] = (g.effects ?? []).map(e => ({
@@ -150,7 +153,7 @@ export function parseGrammar(yamlString: string): ParsedGrammar {
     name: c.name,
     fields: c.fields.map((f): ContractField => ({
       name: f.name,
-      type: f.type,
+      type: f.type as FieldType,
       required: f.required,
       values: f.values,
       of: f.of,

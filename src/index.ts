@@ -21,6 +21,7 @@ export type {
   ParsedModule,
   ContractDefinition,
   ContractField,
+  FieldType,
   BehaviorDefinition,
   GuideDefinition,
   GuideProcedure,
