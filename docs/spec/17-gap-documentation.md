@@ -149,3 +149,15 @@ Gaps discovered during the independent evaluation of `@vict/lang-supabase`.
 **Workaround:** The lang-supabase guide now warns: "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test."
 
 **Recommendation:** Either (a) have the engine's test endpoint detect and flag external side effects, or (b) change the response field from `sideEffects: false` to `externalSideEffects: unknown` for transparency. At minimum, the engine should not claim `sideEffects: false` when it cannot verify that claim.
+
+---
+
+## GAP-E8: Contract field descriptions silently dropped by framework
+
+**What the evaluator tried:** Read the `count` field description via `vict language supabase`.
+**Expected:** Description visible in the discovery surface.
+**Actual:** Description was present in `grammar.yaml` but invisible — the framework's `ContractField` and `ContractFieldDefinition` types had no `description` field, so the parser silently dropped it.
+
+**Classification:** Framework gap — fixed. Added `description?: string` to `ContractField` (grammar), `ContractFieldDefinition` (engine), `YamlContractField` (parser), and all runtime mapping sites.
+
+**Status:** Fixed. Contract field descriptions now surface through `/language/:id` and the CLI discovery commands.
