@@ -178,6 +178,7 @@ export interface ContractField {
   required: boolean;
   values?: string[];
   of?: string;
+  description?: string;
 }
 
 // ── LanguageModule ──────────────────────────────────────────
