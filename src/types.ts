@@ -216,6 +216,7 @@ export interface ContractFieldDefinition {
   required: boolean;
   values?: string[];
   of?: string;
+  description?: string;
 }
 
 export interface BehaviorDefinition {
