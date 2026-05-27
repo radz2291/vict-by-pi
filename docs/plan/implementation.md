@@ -1,6 +1,6 @@
 # Vict v4-B — Implementation Plan
 
-## Status: Phase 14 complete. Language platform ahead.
+## Status: Phase 15B passed. Language creation ahead.
 
 Total tests across all packages: **909** (184 + 72 + 175 + 28 + 52 + 121 + 277)
 All passing as of the current codebase.
@@ -113,6 +113,7 @@ The work is organized into 17 phases. Each phase:
 | **15** | Language surface — `/language` bucket | ~15 | Low–Medium |
 | **15B** | Multi-language composition evaluation | 0 (scenario-based) | Low |
 | **15C** | Multi-language app completion — fix all gaps from 15B | ~20 | High |
+| **15-fix** | Fix lang-ai processors + brief attribution + vict reset | ~10 | Medium |
 | **16** | Language creation guide — design wisdom document | 0 (documentation) | Low |
 | **17** | Language creation acceptance test — agent creates a language from scratch | ~0 (scenario-based) | Medium |
 
@@ -249,11 +250,9 @@ Each phase has a separate document with the full prompt for the implementing age
 
 **Phases 0–14 are complete.** The foundation, agent acceptance, and agent capabilities are done.
 
-**Phase 15 is next.** It adds the `/language` surface to the framework.
+**Phase 15B passed clean.** Multi-language composition works fully: boot, build, wire, execute, trace, test, state, graph, reset — all seamless across language boundaries. See `docs/work/evals/phase15b-results-final.md`.
 
-**Phase 15B follows.** A fresh agent evaluates whether multi-language composition actually works. The eval agent reports gaps. You iterate.
-
-**Phase 15C closes the gaps.** The agent reads the 15B report, fixes everything, and loops until a re-run of 15B passes clean. Feature parity between single-language and multi-language is the target.
+**Phase 16 is next.** The language creation guide is already written at `docs/spec/11-language-creation.md`. It may need a review pass to ensure it matches the current framework state.
 
 **Phase 16 can run alongside Phase 15.** It's documentation — the language creation guide. No code changes to the framework.
 
