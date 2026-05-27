@@ -1,0 +1,304 @@
+grammar:
+  name: supabase
+
+  types:
+    - name: query
+      description: Read data from a Supabase table. Applies select, filter, order, and pagination to shape results.
+      connectsTo: [query, mutation, storage]
+      properties:
+        - name: table
+          description: 'Table or view name. Supports {{payload.field}} templates.'
+        - name: select
+          description: 'Columns to return (e.g. id, name, profiles(email)). Default: *'
+        - name: filter
+          description: 'Filter conditions. Keys are column names, values support operators and {{payload.field}} templates.'
+          type: map
+        - name: order
+          description: 'Sort specification. column.asc or column.desc.nullsfirst. Comma-separated for multiple.'
+        - name: limit
+          description: Maximum rows to return
+        - name: offset
+          description: Pagination offset. Maps to .range(offset, offset + limit - 1).
+        - name: single
+          description: Return a single object instead of an array. Uses .maybeSingle().
+      processor: query
+
+    - name: mutation
+      description: Write data to a Supabase table. Supports insert, update, delete, and upsert with conflict handling.
+      connectsTo: [query, mutation, storage]
+      properties:
+        - name: table
+          description: 'Table name. Supports {{payload.field}} templates.'
+        - name: op
+          description: Operation type
+          values: [insert, update, delete, upsert]
+        - name: filter
+          description: 'Required for update and delete. Same filter format as query. Identifies which rows to modify.'
+          type: map
+        - name: conflict
+          description: For upsert. Comma-separated unique column names for ON CONFLICT clause.
+        - name: returning
+          description: What to return after mutation
+          values: [representation, minimal]
+      processor: mutation
+
+    - name: realtime
+      description: Entry point for Supabase real-time change events. Fires when a watched table row is inserted, updated, or deleted. Subscription lifecycle is managed by the application layer.
+      connectsTo: [query, mutation, storage]
+      properties:
+        - name: table
+          description: 'Table to watch for changes'
+        - name: event
+          description: 'Which change events to emit'
+          values: [INSERT, UPDATE, DELETE, '*']
+        - name: filter
+          description: 'Server-side subscription filter. Uses PostgREST string format e.g. column=eq.value. DELETE events are NOT filterable.'
+      processor: realtime
+
+    - name: auth-hook
+      description: Entry point for Supabase Auth lifecycle events. Fires on sign-in, sign-out, token refresh, and user changes. Subscription lifecycle is managed by the application layer.
+      connectsTo: [query, mutation, storage]
+      properties:
+        - name: event
+          description: 'Which auth events to emit'
+          values: [INITIAL_SESSION, SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, USER_UPDATED, PASSWORD_RECOVERY, MFA_CHALLENGE_VERIFIED, '*']
+      processor: auth-hook
+
+    - name: storage
+      description: File operations on Supabase Storage. Upload, download, list, remove, move, copy, and signed URL generation.
+      connectsTo: [query, mutation, storage]
+      properties:
+        - name: bucket
+          description: 'Storage bucket name. Supports {{payload.field}} templates.'
+        - name: op
+          description: Operation to perform
+          values: [upload, download, list, list-v2, remove, move, copy, exists, info, signed-url, signed-urls, public-url, signed-upload-url, upload-to-signed-url]
+        - name: path
+          description: 'File path within the bucket. Supports {{payload.field}} templates.'
+        - name: contentType
+          description: For upload. MIME type. Inferred from extension if omitted.
+        - name: expiresIn
+          description: For signed-url and signed-urls. URL expiration in seconds. Default 3600.
+        - name: limit
+          description: For list. Maximum items to return.
+        - name: offset
+          description: For list. Pagination offset.
+        - name: sortBy
+          description: 'For list. Sort options as { column, order } object.'
+        - name: search
+          description: For list. Search pattern.
+        - name: upsert
+          description: 'For upload. Overwrite existing file at same path. Default false.'
+      processor: storage
+
+  effects:
+    - name: auth
+      phase: pre
+      description: Verify user is authenticated before executing
+    - name: rls-hint
+      phase: pre
+      description: Validate RLS context is available for row-level security
+    - name: error
+      phase: post
+      description: Handle Supabase-specific errors (connection, RLS, constraints)
+    - name: logging
+      phase: post
+      description: Log operations for observability
+    - name: cache-invalidate
+      phase: post
+      description: Invalidate cached query results after mutations
+
+  contracts:
+    - name: query-result
+      fields:
+        - name: data
+          type: any
+          required: true
+        - name: count
+          type: number
+          required: true
+        - name: error
+          type: string
+          required: false
+
+    - name: mutation-result
+      fields:
+        - name: data
+          type: any
+          required: false
+        - name: status
+          type: number
+          required: true
+        - name: error
+          type: string
+          required: false
+
+    - name: realtime-event
+      fields:
+        - name: event
+          type: string
+          required: true
+        - name: table
+          type: string
+          required: true
+        - name: new
+          type: object
+          required: false
+        - name: old
+          type: object
+          required: false
+        - name: schema
+          type: string
+          required: true
+        - name: skipped
+          type: boolean
+          required: false
+
+    - name: auth-event
+      fields:
+        - name: event
+          type: string
+          required: true
+        - name: user
+          type: object
+          required: false
+        - name: session
+          type: object
+          required: false
+        - name: skipped
+          type: boolean
+          required: false
+
+    - name: storage-result
+      fields:
+        - name: data
+          type: any
+          required: false
+        - name: path
+          type: string
+          required: false
+        - name: metadata
+          type: object
+          required: false
+        - name: error
+          type: string
+          required: false
+
+  guide:
+    procedures:
+      setup-client:
+        steps:
+          - "Add language config to app.yaml: languages[].id=supabase, module=@vict/lang-supabase, config: { url, key }"
+          - "Alternatively, set environment variables SUPABASE_URL and SUPABASE_ANON_KEY — the client checks env vars as fallback when config is missing"
+          - "For server-side operations, use the service role key instead of anon key"
+          - "Without url and key (from either source), language runs in offline mode (mock data)"
+          - "Never commit the service role key to git. Use environment variables."
+        pitfalls:
+          - "url and key are required for live operations. Without them (no config and no env vars), offline mode returns mock data."
+          - "Anon key is safe for client-side use — RLS policies enforce security."
+          - "Config in app.yaml takes priority over environment variables."
+      build-cross-language-flow:
+        steps:
+          - "In app.yaml, add both languages under languages: with their respective modules"
+          - "Define cross-connections: under each language to declare allowed type pairs between languages"
+          - "Define cross-flows: under app.yaml to wire pieces across languages"
+          - "cross-flows format: { from: '<language-id>/<piece-id>', to: '<language-id>/<piece-id>' [, properties: { on: 'INSERT' }] }"
+          - "Example: cross-flows: [{ from: 'ara-app/my-source', to: 'supabase/my-query' }, { from: 'supabase/my-query', to: 'ara-app/my-sink' }]"
+        pitfalls:
+          - "Cross-language wires use <language-id>/<piece-id> format, NOT just piece-id"
+          - "cross-connections: declares which type pairs are valid (e.g. ara-app/source → supabase/query)"
+          - "cross-flows: defines the actual wires between specific pieces"
+          - "Do NOT put cross-language wires in blueprint flows: — they go in app.yaml cross-flows:"
+      build-query-flow:
+        steps:
+          - "Choose entry point: ara-app source or supabase realtime/auth-hook"
+          - "Add a query piece with table, select, and filter properties"
+          - "Use {{payload.field}} in filter values for dynamic filters"
+          - "Wire output to a sink or next processing piece"
+          - "Test with vict execute <source-id> --payload '{\"field\": \"value\"}'"
+        pitfalls:
+          - "Dynamic filter values MUST use {{payload.field}} syntax. Static filters always return the same data."
+          - "single: true returns a single object in data (not an array). The query-result.data type becomes object instead of array. Use this when you expect exactly one row."
+          - "Empty data: [] is not an error — it means no rows matched the filter."
+          - "Foreign key joins use dot notation in select: \"id, profiles(email)\". Requires FK relationship to be indexed in PostgREST schema cache."
+      build-mutation-flow:
+        steps:
+          - "Choose entry point (usually ara-app source)"
+          - "Add a mutation piece with table, op, and optionally filter"
+          - "For update and delete: filter is required to identify rows"
+          - "For upsert: set conflict to the unique column name(s)"
+          - "Wire output to downstream processing or sink"
+        pitfalls:
+          - "insert takes the entire payload as row data. Strip internal fields like __fanIndex before they reach the mutation."
+          - "mutation-result.data is an array of affected rows when returning: representation (default). Use returning: minimal to skip returning data (data will be null)."
+          - "update uses filter to find rows AND payload fields as new values."
+          - "delete with no filter deletes ALL rows. Always set a filter."
+          - "upsert without a conflict property will insert or error on conflict — it won't update."
+      build-realtime-flow:
+        steps:
+          - "Add a realtime piece with table and optional event/filter"
+          - "Wire to downstream: query (fetch full record), mutation (update related)"
+          - "Use on edge property to route events: on: INSERT, on: UPDATE, on: DELETE"
+          - "Subscription is managed by your application — forward events to vict execute"
+          - "When wiring realtime → query, the realtime-event becomes the query's payload. Use {{new.fieldName}} to access new row data, {{old.fieldName}} for old data."
+        pitfalls:
+          - "DELETE events are NOT filterable. This is a Postgres limitation."
+          - "filter uses PostgREST string format (column=eq.value), NOT the same as query filter object format."
+          - "The realtime processor doesn't set up subscriptions — it only processes events."
+          - "Realtime old only contains primary key unless REPLICA IDENTITY FULL is set on the table."
+          - "When a non-matching event arrives (e.g., DELETE when event: INSERT), the output contains skipped: true and no downstream delivery occurs."
+          - "Template variables use dot notation to access nested realtime event fields: {{new.id}} resolves to payload.new.id."
+      build-auth-flow:
+        steps:
+          - "Add an auth-hook piece with event filter"
+          - "Wire to downstream: query (load user data), mutation (update timestamp)"
+          - "Use on edge property: on: SIGNED_IN, on: SIGNED_OUT"
+          - "Auth events are injected from your Supabase auth listener"
+        pitfalls:
+          - "auth-hook doesn't listen for auth events itself — your app must forward them."
+          - "On SIGNED_OUT, user and session are null. Don't wire directly to a query that needs user ID without handling this."
+          - "When a non-matching auth event arrives, the output contains skipped: true and no downstream delivery occurs."
+          - "TOKEN_REFRESHED fires frequently. Avoid heavy operations on it."
+          - "INITIAL_SESSION fires on client construction — handle carefully."
+      build-storage-flow:
+        steps:
+          - "Add a storage piece with bucket, op, and path config"
+          - "For upload: incoming payload must contain the file data"
+          - "For signed-url: set expiresIn to control URL lifetime"
+          - "Chain upload → mutation to also insert file metadata into a tracking table"
+        pitfalls:
+          - "Large file uploads may need chunked handling — 50MB limit for single uploads."
+          - "path with {{payload.field}} lets you build dynamic file paths."
+          - "signed-url generates a URL string, not file content. Use download for actual file data."
+          - "Storage operations use Supabase Storage RLS, separate from table RLS."
+    rules:
+      - "Query filters use {{payload.field}} for dynamic values. Static filters always return the same data."
+      - "Mutations for update/delete require a filter. Without it, update is a no-op and delete removes ALL rows."
+      - "Realtime and auth-hook are entry points — never wire another piece TO them."
+      - "Use on edge property with realtime/auth-hook to route events by type. Without on, all events flow to all downstream pieces."
+      - "Storage upload → mutation is the standard pattern for file-plus-metadata. Upload the file, then insert metadata into a tracking table."
+      - "Error wires on query/mutation/storage catch Supabase API errors (RLS denials, constraint violations, connection failures). When an error wire exists and Supabase returns an error, the error signal routes to the error wire instead of the normal output."
+      - "The Supabase client is configured in app.yaml config or via SUPABASE_URL/SUPABASE_ANON_KEY environment variables. All pieces share the same client."
+    edge-properties:
+      error:
+        type: boolean
+        values: [true]
+        description: "Marks this wire as an error path. When query/mutation/storage fails, the error signal flows here."
+        example:
+          from: load-messages
+          to: show-error
+          error: true
+      on:
+        type: string
+        description: "Makes this wire conditional on the event type. Used with realtime (INSERT/UPDATE/DELETE) and auth-hook (SIGNED_IN/SIGNED_OUT/etc)."
+        example:
+          from: new-message
+          to: fetch-full
+          on: INSERT
+      carries:
+        type: string
+        description: "Informational. Documents which contract flows through this wire."
+        example:
+          from: load-messages
+          to: show-messages
+          carries: query-result
