@@ -448,7 +448,7 @@ async function cmdCheck(args: string[]): Promise<void> {
   const parsed = parseArgs(args);
   const yaml = await readYamlOrStdin(parsed);
   if (!yaml) {
-    console.error(JSON.stringify({ error: 'Usage: vict check [--yaml <yaml>]' }));
+    console.error(JSON.stringify({ error: 'Usage: vict check --yaml <yaml-content> (inline YAML, not file path. Use: --yaml "$(cat file.yaml)")' }));
     process.exit(1);
   }
   print(await op.check(yaml));
