@@ -27,6 +27,12 @@
     - Without on, ALL matched events flow to ALL downstream pieces
     - DELETE events are NOT filterable (Postgres limitation)
     - realtime old only contains primary key unless REPLICA IDENTITY FULL is set
+    - The realtime event payload {event, table, schema, new, old} is NOT a table row.
+      Query pieces are safe because they only use template-resolved filter properties.
+      But if using the realtime-triggered-mutation variant, a map function is added
+      between realtime and mutation to extract only the fields the mutation needs.
+      NEVER wire realtime directly to mutation — the extra payload fields will cause
+      "column not found" errors.
 
     Decision points:
     - What table to watch? → set realtime.table
@@ -81,11 +87,19 @@
             wire: { from: "${fetch}", to: "${output}" }
         - add:
             pieces:
+              - id: ${extract-fields}
+                type: function
+                does: "Extract fields from realtime event for ${react}"
+                behavior:
+                  type: map
+                  fields: {}
               - id: ${react}
                 type: mutation
                 does: "${what to write in response to the change}"
             wires:
               - from: ${change}
+                to: ${extract-fields}
+              - from: ${extract-fields}
                 to: ${react}
               - from: ${react}
                 to: ${output}
