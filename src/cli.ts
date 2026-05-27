@@ -72,6 +72,7 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
     case 'resume-gate': return cmdResumeGate(args);
     case 'event-log':   return cmdEventLog(args);
     case 'clear-log':   return cmdClearLog(args);
+    case 'reset':        return cmdReset(args);
     case 'playbooks':   return cmdPlaybooks(args);
     case 'playbook':    return cmdPlaybook(args);
     case 'build-plan':  return cmdBuildPlan(args);
@@ -430,6 +431,11 @@ async function cmdClearLog(_args: string[]): Promise<void> {
   print({ cleared: true });
 }
 
+async function cmdReset(_args: string[]): Promise<void> {
+  const result = await op.resetGraph();
+  print(result);
+}
+
 async function cmdPlaybooks(_args: string[]): Promise<void> {
   const result = await op.playbooks();
 
@@ -615,6 +621,7 @@ Commands:
   resume-gate <id> [--condition <val>]  Resume a suspended gate
   event-log                      Read the event log
   clear-log                      Clear the event log
+  reset                          Reset the graph to empty (remove all pieces and wires)
   playbooks                      Browse the playbook catalog
   playbook <name> [--variant <name>]  Read a full playbook entry (merged with variant if given)
   build-plan --plan <json>       Build a graph from a plan

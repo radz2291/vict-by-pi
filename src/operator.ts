@@ -276,6 +276,10 @@ export class Operator {
     await this.delete('/event-log');
   }
 
+  async resetGraph(): Promise<{ removedNodes: number; removedEdges: number }> {
+    return this.post<any>('/reset', {});
+  }
+
   // ── Playbook methods ─────────────────────────────────────
 
   async playbooks(): Promise<PlaybookCatalog> {
