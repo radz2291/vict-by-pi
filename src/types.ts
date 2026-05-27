@@ -161,6 +161,15 @@ export interface GrammarSchema {
   /** Valid type-to-type connection pairs */
   validConnections: [string, string][];
 
+  /** Connection pairs with language context (multi-language apps only) */
+  connectionDetails?: Array<{
+    from: string;
+    to: string;
+    fromLanguage: string | null;
+    toLanguage: string | null;
+    crossLanguage: boolean;
+  }>;
+
   /** Type definitions with descriptions and properties */
   typeDefinitions?: GrammarTypeDefinition[];
 
@@ -183,6 +192,10 @@ export interface GrammarTypeDefinition {
   processor?: string;
   /** Describes the output format for this type (e.g., fan, join) */
   outputFormat?: string;
+  /** Runtime dependencies this type requires (e.g., 'pi-sdk') */
+  requirements?: string[];
+  /** Owning language ID (set by combined grammar in multi-language apps) */
+  language?: string;
 }
 
 export interface GrammarPropertyDefinition {
