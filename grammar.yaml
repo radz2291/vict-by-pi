@@ -43,7 +43,7 @@ grammar:
       processor: mutation
 
     - name: realtime
-      description: Entry point for Supabase real-time change events. Fires when a watched table row is inserted, updated, or deleted. Subscription lifecycle is managed by the application layer.
+      description: 'Entry point for Supabase real-time change events. Fires when a watched table row is inserted, updated, or deleted. Subscription lifecycle is managed by the application layer. Input payload must include: eventType (INSERT/UPDATE/DELETE), table, new (row data after change), old (row data before change), schema.'
       connectsTo: [query, mutation, storage]
       properties:
         - name: table
@@ -56,7 +56,7 @@ grammar:
       processor: realtime
 
     - name: auth-hook
-      description: Entry point for Supabase Auth lifecycle events. Fires on sign-in, sign-out, token refresh, and user changes. Subscription lifecycle is managed by the application layer.
+      description: 'Entry point for Supabase Auth lifecycle events. Fires on sign-in, sign-out, token refresh, and user changes. Subscription lifecycle is managed by the application layer. Input payload must include: event (SIGNED_IN/SIGNED_OUT/etc), user (object or null), session (object or null).'
       connectsTo: [query, mutation, storage]
       properties:
         - name: event
@@ -117,6 +117,7 @@ grammar:
         - name: count
           type: number
           required: true
+          description: Total filtered row count (before limit/offset). Reflects all rows matching the filter, not the number of rows returned in data.
         - name: error
           type: string
           required: false
@@ -280,6 +281,8 @@ grammar:
       - "Storage upload → mutation is the standard pattern for file-plus-metadata. Upload the file, then insert metadata into a tracking table."
       - "Error wires on query/mutation/storage catch Supabase API errors (RLS denials, constraint violations, connection failures). When an error wire exists and Supabase returns an error, the error signal routes to the error wire instead of the normal output."
       - "Error signals have shape { pieceId, error, payload, timestamp }. Do NOT wire errors directly to a mutation — the error signal fields won't match table columns and will produce a secondary error. Wire to a sink or function instead."
+      - "Supabase errors behave differently depending on wiring. Without an error wire: errors are embedded in the result (query-result.error or mutation-result.error), the execution succeeds (success: true), and normal output flows. With an error wire: errors produce an error signal, the error wire fires, and NO normal output is produced."
+      - "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test. Check the database after testing mutations."
       - "The Supabase client is configured in app.yaml config or via SUPABASE_URL/SUPABASE_ANON_KEY environment variables. All pieces share the same client."
     edge-properties:
       error:
