@@ -1,0 +1,95 @@
+# Storage patterns — file operations combined with database tracking
+#
+# Cross-language: uses source/sink from lang-app + storage/mutation from lang-supabase.
+
+- name: file-upload-with-metadata
+  tags: [source, storage, mutation, sink, error-handling, cross-language]
+  when: |
+    The task needs to upload a file to Supabase Storage and also track
+    the file's metadata in a database table. This is the standard pattern
+    for any file upload feature that needs to list, search, or reference
+    uploaded files later.
+    Example: user uploads an avatar, file goes to storage, metadata goes to profiles table.
+
+  reasoning: |
+    1. File input arrives → source as entry point (from lang-app)
+       - Payload must contain the file data (base64, blob, or buffer)
+    2. Upload to storage → storage piece
+       - Set bucket, op: upload, and path (use {{payload.field}} for dynamic paths)
+       - The storage result contains the file path and metadata
+    3. Track in database → mutation piece
+       - Insert a row into a tracking table with the file path, size, content type
+       - Use {{payload.field}} to reference storage result fields or original input
+    4. Result → sink to confirm upload
+    5. Storage can fail (bucket not found, size limit, permissions) → error wire
+    6. Mutation can fail (RLS, constraint violation) → error wire from mutation
+
+    Decision points:
+    - What bucket? → set storage.bucket
+    - What path pattern? → use {{payload.userId}}/avatar.jpg style templates
+    - Should existing files be overwritten? → set storage.upsert: true
+    - What metadata table? → set mutation.table
+    - What metadata to store? → depends on your tracking table schema
+    - Content type? → set storage.contentType or let Supabase infer from extension
+
+    Important notes:
+    - 50MB limit for single uploads. Larger files need chunked handling.
+    - Storage operations use Supabase Storage RLS, separate from table RLS.
+    - The order matters: upload first, then track. If upload fails, no tracking row.
+    - If tracking fails after upload succeeds, the file is in storage but untracked.
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the upload}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${upload}
+        type: storage
+        does: "Upload file to storage bucket"
+      - id: ${track}
+        type: mutation
+        does: "Insert file metadata into tracking table"
+      - id: ${output}
+        type: sink
+        does: "${what happens after successful upload and tracking}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling for upload or tracking failure}"
+    wires:
+      - from: ${entry}
+        to: ${upload}
+      - from: ${upload}
+        to: ${track}
+      - from: ${track}
+        to: ${output}
+      - from: ${upload}
+        to: ${on-error}
+        error: true
+      - from: ${track}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the upload? (source piece)"
+    - "${upload}: bucket name and path pattern? Use {{payload.field}} for dynamic paths."
+    - "${track}: what metadata table and what columns to insert?"
+    - "${output}: what happens after — confirmation URL, success message?"
+    - "${on-error}: how to handle upload or tracking failures?"
+
+  variants:
+    - name: upload-only
+      when: "file only needs to be uploaded to storage, no database tracking needed"
+      changes:
+        - remove: { piece: "${track}" }
+        - remove:
+            wire: { from: "${upload}", to: "${track}" }
+        - remove:
+            wire: { from: "${track}", to: "${on-error}" }
+        - remove:
+            wire: { from: "${track}", to: "${output}" }
+        - add:
+            wires:
+              - from: ${upload}
+                to: ${output}

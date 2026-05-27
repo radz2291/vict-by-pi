@@ -1,0 +1,160 @@
+# Data access patterns — query and mutation with error handling
+#
+# Cross-language: uses source/sink from lang-app + query/mutation from lang-supabase.
+# All entries tagged cross-language for discoverability.
+
+- name: query-with-error-handling
+  tags: [source, query, sink, function, error-handling, cross-language]
+  when: |
+    The task needs to read data from a Supabase table based on input,
+    return the results, and handle database errors separately.
+    Example: search messages, load user profile, list orders with filters.
+
+  reasoning: |
+    1. Input arrives → source as entry point (from lang-app)
+    2. Query database → query piece with table, select, and filter
+       - Static filters: hardcode column values
+       - Dynamic filters: use {{payload.field}} to filter on incoming data
+    3. Results → sink to output them (from lang-app)
+    4. Query can fail (RLS denial, connection error, bad filter) → error wire
+       - Without error wire: errors embed in query-result.error, success stays true
+       - With error wire: errors route to error handler, NO normal output
+    5. Error handler → function to log or transform the error signal
+
+    Decision points:
+    - What table? → set query.table
+    - What columns? → set query.select (default * returns all)
+    - Dynamic filters? → use {{payload.field}} in filter values
+    - Single row expected? → set query.single: true (returns object, not array)
+    - Pagination? → set query.limit and query.offset
+    - Should errors be handled separately? → keep error wire + handler
+    - Should errors be stored locally? → use write-error-to-store variant
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the query}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${query}
+        type: query
+        does: "${what data to fetch}"
+      - id: ${output}
+        type: sink
+        does: "${what happens with results}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${query}
+      - from: ${query}
+        to: ${output}
+      - from: ${query}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the query? (source piece)"
+    - "${query}: what table and filters? Use {{payload.field}} for dynamic values."
+    - "${output}: what format should results take?"
+    - "${on-error}: how to handle errors — log (handler) or store (write behavior)?"
+
+  variants:
+    - name: write-error-to-store
+      when: "query errors should be written to a local store for later inspection"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${query}", to: "${on-error}" }
+        - add:
+            pieces:
+              - id: ${error-store}
+                type: store
+                does: "Query error log"
+              - id: ${log-error}
+                type: function
+                does: "Log query error to store"
+                behavior:
+                  type: write
+                  fields:
+                    store: "${error-store}"
+                    intent: append
+            wires:
+              - from: ${query}
+                to: ${log-error}
+                error: true
+
+    - name: query-no-error-handling
+      when: "errors should stay embedded in the result (query-result.error field) rather than routed separately"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${query}", to: "${on-error}" }
+
+- name: mutation-flow
+  tags: [source, mutation, sink, function, error-handling, cross-language]
+  when: |
+    The task needs to write data to a Supabase table — insert, update,
+    delete, or upsert — based on input. Errors should be handled separately.
+    Example: submit form data, update a record, delete expired entries.
+
+  reasoning: |
+    1. Input arrives → source as entry point (from lang-app)
+    2. Write to database → mutation piece with table, op, and filter
+       - insert: payload becomes the new row(s)
+       - update: filter identifies rows, payload fields are new values
+       - delete: filter identifies rows to remove (WARNING: no filter = delete all)
+       - upsert: like insert but with conflict handling
+    3. Result → sink to confirm or display (from lang-app)
+    4. Mutation can fail (constraint violation, RLS, connection) → error wire
+       - Without error wire: errors embed in mutation-result.error
+       - With error wire: errors route to error handler, NO normal output
+
+    Decision points:
+    - What operation? → set mutation.op (insert, update, delete, upsert)
+    - What table? → set mutation.table
+    - For update/delete: what filter identifies the rows? → set mutation.filter
+    - For upsert: what column is the conflict key? → set mutation.conflict
+    - Should the result return row data? → set mutation.returning (representation or minimal)
+    - Should errors be handled separately? → keep error wire + handler
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the mutation}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${write}
+        type: mutation
+        does: "${what data to write and how}"
+      - id: ${output}
+        type: sink
+        does: "${what happens after writing}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${write}
+      - from: ${write}
+        to: ${output}
+      - from: ${write}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the write?"
+    - "${write}: operation (insert/update/delete/upsert), table, and filter?"
+    - "${output}: what happens after — confirmation, display, nothing?"
+    - "${on-error}: how to handle errors?"
+
+  variants:
+    - name: mutation-no-error-handling
+      when: "errors should stay embedded in the result (mutation-result.error field)"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${write}", to: "${on-error}" }

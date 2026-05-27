@@ -1,0 +1,91 @@
+# Realtime patterns — event-driven flows triggered by database changes
+#
+# Cross-language: realtime is an entry point (from lang-supabase), downstream
+# pieces come from lang-app or other supabase types.
+
+- name: realtime-triggered-query
+  tags: [realtime, query, sink, cross-language]
+  when: |
+    The task needs to react to database changes (insert, update, delete)
+    by querying related data and producing output.
+    Example: when a new message is inserted, fetch the full conversation;
+    when a user updates their profile, reload related data.
+
+  reasoning: |
+    1. Database change occurs → realtime piece fires (entry point)
+       - Set table to watch and event to filter (INSERT, UPDATE, DELETE, or *)
+       - The realtime event contains: eventType, table, new (row after), old (row before)
+    2. Query related data → query piece
+       - Use {{new.fieldName}} to access the new row's fields
+       - Use {{old.fieldName}} to access the old row's fields (before change)
+       - These template variables resolve from the realtime event payload
+    3. Results → sink to output or trigger next action
+
+    Important wiring rules:
+    - realtime is an entry point — never wire another piece TO it
+    - Use the on edge property to route specific event types
+    - Without on, ALL matched events flow to ALL downstream pieces
+    - DELETE events are NOT filterable (Postgres limitation)
+    - realtime old only contains primary key unless REPLICA IDENTITY FULL is set
+
+    Decision points:
+    - What table to watch? → set realtime.table
+    - Which events? → set realtime.event
+    - Server-side filter? → set realtime.filter (PostgREST format: column=eq.value)
+    - What to query after the change? → set query.table and query.filter
+    - Route different events differently? → use separate wires with on property
+
+  graph:
+    pieces:
+      - id: ${change}
+        type: realtime
+        does: "Watch ${table} for ${event} changes"
+      - id: ${fetch}
+        type: query
+        does: "${what to query after the change}"
+      - id: ${output}
+        type: sink
+        does: "${what happens with the fetched data}"
+    wires:
+      - from: ${change}
+        to: ${fetch}
+      - from: ${fetch}
+        to: ${output}
+
+  choices:
+    - "${change}: what table and which events (INSERT, UPDATE, DELETE, *)?"
+    - "${fetch}: what related data to fetch? Use {{new.field}} for dynamic filters."
+    - "${output}: what happens with the queried data?"
+
+  variants:
+    - name: realtime-with-event-routing
+      when: "different event types should trigger different actions (e.g., INSERT does one thing, DELETE does another)"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-delete}
+                type: function
+                does: "${what happens on delete events}"
+            wires:
+              - from: ${change}
+                to: ${on-delete}
+                on: DELETE
+
+    - name: realtime-triggered-mutation
+      when: "the database change should trigger another write (e.g., update a timestamp, insert a log row)"
+      changes:
+        - remove: { piece: "${fetch}" }
+        - remove:
+            wire: { from: "${change}", to: "${fetch}" }
+        - remove:
+            wire: { from: "${fetch}", to: "${output}" }
+        - add:
+            pieces:
+              - id: ${react}
+                type: mutation
+                does: "${what to write in response to the change}"
+            wires:
+              - from: ${change}
+                to: ${react}
+              - from: ${react}
+                to: ${output}

@@ -1,0 +1,96 @@
+# Auth patterns — flows triggered by authentication lifecycle events
+#
+# Cross-language: auth-hook is an entry point (from lang-supabase), downstream
+# pieces come from lang-app or other supabase types.
+
+- name: auth-triggered-action
+  tags: [auth-hook, mutation, sink, cross-language]
+  when: |
+    The task needs to react to authentication events (sign-in, sign-out,
+    token refresh) by performing an action like updating a last-seen timestamp,
+    loading user data, or cleaning up sessions.
+    Example: on sign-in, update user's last_login; on sign-out, clear session data.
+
+  reasoning: |
+    1. Auth event occurs → auth-hook piece fires (entry point)
+       - Set event filter: SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, etc.
+       - The auth event contains: event, user (object or null), session (object or null)
+    2. Perform action → mutation piece
+       - Use {{user.id}} to access the user's ID for filters
+       - Use {{user.email}} or other user fields for dynamic values
+    3. Result → sink to confirm or trigger next step
+
+    Important wiring rules:
+    - auth-hook is an entry point — never wire another piece TO it
+    - Use the on edge property to route specific auth events
+    - On SIGNED_OUT: user and session are null. Don't wire directly to a query
+      that needs user ID without handling the null case.
+    - TOKEN_REFRESHED fires frequently — avoid heavy operations on it.
+    - When a non-matching auth event arrives, output contains skipped: true
+      and no downstream delivery occurs.
+
+    Decision points:
+    - Which auth events to handle? → set auth-hook.event
+    - What action to perform? → typically a mutation (update user data)
+    - Should different events trigger different actions? → use separate wires with on
+    - On SIGNED_OUT, user is null — is the downstream action safe with null user?
+
+  graph:
+    pieces:
+      - id: ${auth-event}
+        type: auth-hook
+        does: "Listen for ${event} auth events"
+      - id: ${action}
+        type: mutation
+        does: "${what to do on auth event}"
+      - id: ${output}
+        type: sink
+        does: "${what happens after the action}"
+    wires:
+      - from: ${auth-event}
+        to: ${action}
+      - from: ${action}
+        to: ${output}
+
+  choices:
+    - "${auth-event}: which auth events (SIGNED_IN, SIGNED_OUT, *)?"
+    - "${action}: what mutation — update user data, insert log row, etc?"
+    - "${output}: what happens after — confirmation, nothing?"
+
+  variants:
+    - name: auth-load-user-data
+      when: "on sign-in, load additional user data from a table instead of writing"
+      changes:
+        - remove: { piece: "${action}" }
+        - remove:
+            wire: { from: "${auth-event}", to: "${action}" }
+        - remove:
+            wire: { from: "${action}", to: "${output}" }
+        - add:
+            pieces:
+              - id: ${load}
+                type: query
+                does: "${what user data to load}"
+            wires:
+              - from: ${auth-event}
+                to: ${load}
+              - from: ${load}
+                to: ${output}
+
+    - name: auth-with-event-routing
+      when: "sign-in and sign-out should trigger different actions"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-signout}
+                type: function
+                does: "${what happens on sign-out}"
+              - id: ${signout-output}
+                type: sink
+                does: "${sign-out result}"
+            wires:
+              - from: ${auth-event}
+                to: ${on-signout}
+                on: SIGNED_OUT
+              - from: ${on-signout}
+                to: ${signout-output}

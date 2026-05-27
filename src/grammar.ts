@@ -107,6 +107,25 @@ export class SupabaseGrammar implements BootableGrammar {
     return { action: 'stop' };
   }
 
+  // ── Live edit sync ────────────────────────────────────────
+
+  syncPieces(engineNodes: EngineNode[], addedIds: string[], removedIds: string[]): void {
+    const myTypes = new Set(this.types);
+    for (const id of removedIds) {
+      this.pieces.delete(id);
+    }
+    for (const node of engineNodes) {
+      if (addedIds.includes(node.id) && !this.pieces.has(node.id) && myTypes.has(node.type)) {
+        this.pieces.set(node.id, {
+          id: node.id,
+          type: node.type,
+          does: node.properties?.does ?? `Live-edited ${node.type}`,
+          properties: node.properties ?? {},
+        });
+      }
+    }
+  }
+
   getSchemaData(): GrammarSchema {
     return {
       id: this.id,
