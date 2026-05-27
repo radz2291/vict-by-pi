@@ -31,7 +31,7 @@ Gaps discovered while building `@vict/lang-supabase` — the first real language
 
 **Impact:** This is a pre-existing bug in `@vict/grammar` that blocks `tsc --noEmit` for any downstream package. Our module uses `skipLibCheck: true` in tsconfig.json to work around it, but this means type errors in our own code that reference grammar types won't be caught.
 
-**Recommendation:** Fix the type in `grammar/src/validation/types.ts` so `FieldShape.type` uses the proper union type instead of `string`.
+**Status:** ✅ Fixed. `ContractField.type` in `grammar/src/types.ts` now uses `FieldType` union type (`'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref' | 'any'`) matching `FieldShape.type` in engine. Added `'any'` to both union types to support lang-supabase's `type: any` contract fields. `skipLibCheck: true` removed from all 8 tsconfig.json files. `GrammarPropertyDefinition.type` remains `string | undefined` as it serves a different purpose (composition hints, not contract shape validation).
 
 ---
 
@@ -101,7 +101,7 @@ Gaps discovered while building `@vict/lang-supabase` — the first real language
 | Gap | Severity | Type |
 |---|---|---|
 | 1. app.yaml format underdocumented | High — blocks first multi-language boot | Missing example |
-| 2. Pre-existing grammar type error | Medium — blocks tsc --noEmit | Framework bug |
+| 2. Pre-existing grammar type error | ~~Medium — blocks tsc --noEmit~~ ✅ Fixed | Framework bug |
 | 3. createLanguage() discovery underspecified | Medium — required reading runtime source | Missing algorithm docs |
 | 4. Boot lifecycle piece re-feeding ambiguous | Medium — caused test failures | Ambiguous docs |
 | 5. Cross-connection validation requires app.yaml | High — blocks first cross-language wire | Missing example |
@@ -134,7 +134,13 @@ Gaps discovered during the independent evaluation of `@vict/lang-supabase`.
 
 **Classification:** Framework limitation — live editing via CLI creates skeleton nodes that pass through without properties. The workaround is to edit the blueprint YAML and restart the server.
 
-**Recommendation:** Add `--property key=value` flags to the `add-piece` CLI command, or add a dedicated `set-property` command for updating piece properties on a live graph.
+**Status:** ✅ Fixed. Added `--property key=value` (repeatable) and `--properties <json>` flags to `vict add-piece`. String values with JSON-like content are automatically parsed as JSON, supporting nested values like `--property filter='{"sender":{"neq":"alice"}}'`. Also updated `parseArgs` to support repeatable flags. The engine already supported properties on add-node operations — this was a CLI gap, not an engine gap.
+
+**Example:**
+```bash
+vict add-piece my-query query --does "Fetch messages" --property table=messages --property select="id, text"
+vict add-piece my-mutation mutation --does "Insert row" --properties '{"table":"logs","op":"insert"}'
+```
 
 ---
 
@@ -146,9 +152,11 @@ Gaps discovered during the independent evaluation of `@vict/lang-supabase`.
 
 **Classification:** Framework limitation — the `test` endpoint runs the processor in isolation (no wire routing, no downstream delivery) but cannot prevent external side effects. For Supabase mutations, the database write IS the processor's behavior. The `sideEffects: false` claim is misleading for any processor that makes external HTTP calls.
 
-**Workaround:** The lang-supabase guide now warns: "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test."
+**Status:** ✅ Fixed. Replaced `sideEffects: false` (boolean) with `SideEffectsLevel` three-state enum: `'none'` | `'internal-only'` | `'full'`. Grammar types declare their side-effect level in grammar.yaml (`sideEffects: full` for external/mutation/storage types). The engine's `test()` resolves the level from the grammar schema. If a grammar doesn't declare side effects, the default is `'internal-only'` (honest safe default — assumes some state mutation rather than falsely claiming none). The `--property` and `--properties` flags also work with the new field.
 
-**Recommendation:** Either (a) have the engine's test endpoint detect and flag external side effects, or (b) change the response field from `sideEffects: false` to `externalSideEffects: unknown` for transparency. At minimum, the engine should not claim `sideEffects: false` when it cannot verify that claim.
+**Changed types:** `TestResult.sideEffects` (engine), `OperatorTestResult.sideEffects` (agent), `GrammarTypeDefinition.sideEffects` (engine + grammar), `ContractFieldDefinition.type` (engine), `ContractField.type` (grammar), `FieldShape.type` (engine).
+
+**Future improvement:** Add `dryRun: boolean` to processor context so languages can skip external calls during test.
 
 ---
 
