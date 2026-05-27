@@ -52,8 +52,8 @@ export function resolveExpression(
     return resolveConcatenation(expression, payload);
   }
 
-  // Handle template syntax {{field}}
-  const templateMatch = expression.match(/\{\{(\w+)\}\}/);
+  // Handle template syntax {{field}} or {{nested.field}}
+  const templateMatch = expression.match(/\{\{([\w.]+)\}\}/);
   if (templateMatch) {
     return resolveTemplate(expression, payload);
   }
@@ -137,10 +137,28 @@ function splitOnPlus(expression: string): string[] {
  * Resolve {{field}} template references in a string.
  */
 function resolveTemplate(template: string, payload: any): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
-    const val = payload[key];
+  return template.replace(/\{\{([\w.]+)\}\}/g, (_, key) => {
+    const val = getNestedValue(payload, key);
     return val !== undefined ? String(val) : '';
   });
+}
+
+// ── Config Reference Resolution ─────────────────────────────
+
+/**
+ * Get a nested value from an object using dot notation.
+ * getNestedValue({a: {b: 1}}, 'a.b') → 1
+ */
+function getNestedValue(obj: any, path: string): any {
+  if (obj === null || obj === undefined) return undefined;
+  const parts = path.split('.');
+  let current = obj;
+  for (const part of parts) {
+    if (current === null || current === undefined) return undefined;
+    if (typeof current !== 'object') return undefined;
+    current = current[part];
+  }
+  return current;
 }
 
 // ── Config Reference Resolution ─────────────────────────────

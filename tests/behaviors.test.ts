@@ -90,6 +90,31 @@ describe('resolveExpression', () => {
   it('missing field in concatenation → empty string', () => {
     expect(resolveExpression("'prefix: ' + missing", {})).toBe('prefix: ');
   });
+
+  it('dot-notation template {{nested.field}} resolves nested payload', () => {
+    expect(resolveExpression('{{user.email}}', { user: { email: 'alice@example.com' } }))
+      .toBe('alice@example.com');
+  });
+
+  it('dot-notation template with surrounding text', () => {
+    expect(resolveExpression('Hello {{user.name}}!', { user: { name: 'Bob' } }))
+      .toBe('Hello Bob!');
+  });
+
+  it('dot-notation template in concatenation', () => {
+    expect(resolveExpression("'User: ' + {{user.id}}", { user: { id: 'alice-uuid' } }))
+      .toBe('User: alice-uuid');
+  });
+
+  it('deeply nested dot-notation template', () => {
+    expect(resolveExpression('{{a.b.c}}', { a: { b: { c: 'deep' } } }))
+      .toBe('deep');
+  });
+
+  it('missing nested field → empty string in template', () => {
+    expect(resolveExpression('{{user.missing}}', { user: { name: 'Alice' } }))
+      .toBe('');
+  });
 });
 
 // ── Config Reference Resolution ─────────────────────────────
@@ -167,6 +192,20 @@ describe('map behavior', () => {
 
     const result = await executeBehavior(config, {}, makeCtx());
     expect(result).toEqual({ name: undefined });
+  });
+
+  it('resolves dot-notation template in map fields', async () => {
+    const config: BehaviorConfig = {
+      type: 'map',
+      fields: { email: '{{user.email}}', name: '{{user.name}}' },
+    };
+
+    const result = await executeBehavior(
+      config,
+      { user: { email: 'alice@example.com', name: 'Alice' } },
+      makeCtx()
+    );
+    expect(result).toEqual({ email: 'alice@example.com', name: 'Alice' });
   });
 
   it('non-string values pass through', async () => {
