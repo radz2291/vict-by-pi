@@ -53,5 +53,6 @@ Either wider columns or a smarter truncation that preserves key terms from `when
 
 ## Document History
 
+- **v1.2** (2026-05-28) — Gap 1 reclassified from framework gap to lang-app bug (fixed: dot-notation in resolveExpression). Added Gap 3 (app.yaml docs, out of scope).
 - **v1.1** (2026-05-28) — Gap 1 fixed with post-merge choice pruning
 - **v1.0** (2026-05-28) — Initial documentation from Round 2 evaluation: choices-after-variant, compact truncation
