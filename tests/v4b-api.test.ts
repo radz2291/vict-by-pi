@@ -129,7 +129,7 @@ describe('AppInstance.test()', () => {
 
     expect(result.pieceId).toBe('save-msg');
     expect(result.output).toBeDefined();
-    expect(result.sideEffects).toBe(false);
+    expect(result.sideEffects).toBe('internal-only');
     expect(result.duration).toBeGreaterThanOrEqual(0);
     expect(result.error).toBeUndefined();
   });

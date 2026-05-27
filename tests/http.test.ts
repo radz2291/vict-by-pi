@@ -277,7 +277,7 @@ describe('HTTP — v4-B endpoints', () => {
 
     expect(result.pieceId).toBe('msg-input');
     expect(result.output).toBeDefined();
-    expect(result.sideEffects).toBe(false);
+    expect(result.sideEffects).toBe('internal-only');
   });
 
   it('GET /trace/:id follows graph from piece', async () => {

@@ -184,7 +184,7 @@ describe('MultiAppInstance feature parity', () => {
     const app = await boot();
     const result = await app.test('user-msg', { text: 'hello' });
     expect(result.pieceId).toBe('user-msg');
-    expect(result.sideEffects).toBe(false);
+    expect(result.sideEffects).toBe('internal-only');
   });
 
   it('trace() returns graph from piece', async () => {

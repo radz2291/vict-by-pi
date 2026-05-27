@@ -208,6 +208,7 @@ async function loadLanguageGrammar(
           })),
           processor: t.processor,
           outputFormat: t.outputFormat,
+          sideEffects: t.sideEffects,
         })),
         contracts: parsedGrammar.contracts?.map(c => ({
           name: c.name,
