@@ -501,7 +501,7 @@ Fewer than 3 suggests the domain might not have enough distinct roles to justify
      connectsTo: [source, function, sink, ...]
    ```
 
-5. **Cross-language connections are NOT in grammar.yaml.** They're declared in `app.yaml` via `cross-connections`. The runtime merges them. Two grammars never reference each other.
+5. **Cross-language connections are NOT in grammar.yaml.** They're declared in `app.yaml` via `cross-connections`. The runtime merges them. Two grammars never reference each other. **Wires between types in different languages are rejected** unless the specific type pair is listed in `cross-connections`. You must restart the server after updating `cross-connections`.
 
 ### Common type patterns
 
@@ -876,6 +876,89 @@ export async function createLanguage(config: LanguageFactoryConfig): Promise<Lan
 
 The runtime CLI calls `createLanguage()` with the parsed grammar and blueprint data. The grammar's `preBoot()` and `boot()` are called by the runtime's boot sequence (see boot.ts).
 
+### Module discovery — how the runtime finds your language
+
+The runtime CLI uses a convention-based resolution algorithm to find and load your `createLanguage()` function. You don't register anything — the right naming makes it work.
+
+**Resolution algorithm** (in `runtime/src/cli.ts`):
+
+1. Determine the package name from `grammar.id` in app.yaml:
+   - If `package:` is specified in the grammar entry, use that exact package name.
+   - Otherwise, map `grammar.id` to `@vict/lang-{id}`.
+   - Known aliases: `'ara-app'` → `@vict/lang-app`, `'pi-chat'` → `@vict/lang-ai`.
+2. Try `import(packageName)` — resolves via Node.js module resolution (checks `node_modules`, `file:` links in package.json).
+3. If that fails, fall back to `join(appDir, '..', pkgDirName, 'src', 'index.ts')` — resolves the source file directly relative to the app directory.
+
+**The factory must be a named export** called `createLanguage`, not a default export:
+
+```ts
+// src/index.ts
+export { createLanguage } from './grammar.js';
+```
+
+**Example resolution for a grammar with `id: supabase`:**
+- Package name: `@vict/lang-supabase`
+- First try: `import('@vict/lang-supabase')` → resolves via `file:../lang-supabase` link in app's `node_modules`
+- Fallback: `<appDir>/../lang-supabase/src/index.ts`
+
+### Optional dependencies
+
+When your language integrates with an external service (database, API, SDK), the dependency may not be installed in every consumer's project. Use this pattern to handle it gracefully:
+
+**1. Declare as optional in package.json:**
+
+```json
+{
+  "peerDependencies": {
+    "@supabase/supabase-js": "^2.x"
+  },
+  "peerDependenciesMeta": {
+    "@supabase/supabase-js": { "optional": true }
+  }
+}
+```
+
+**2. Dynamic import with fallback:**
+
+```ts
+// src/client.ts
+export async function createClient(config: ClientConfig): Promise<ClientResult> {
+  // Try config first, then environment variables
+  const url = config.url || process.env.SUPABASE_URL;
+  const key = config.key || process.env.SUPABASE_ANON_KEY;
+
+  if (!url || !key) {
+    return { client: null, offline: true };
+  }
+
+  try {
+    // @ts-expect-error — optional dependency, may not be installed
+    const { createClient } = await import('@supabase/supabase-js');
+    const client = createClient(url, key);
+    return { client, offline: false };
+  } catch {
+    // Package not installed — fall back to offline
+    return { client: null, offline: true };
+  }
+}
+```
+
+**3. Check offline mode in processors:**
+
+```ts
+// In each processor:
+if (ctx.offline) {
+  return { result: { data: [], count: 0, offline: true }, targets };
+}
+```
+
+**Key points:**
+- Use `peerDependencies` + `peerDependenciesMeta.optional: true`, not `optionalDependencies` — this makes the consumer choose whether to install it.
+- Use `@ts-expect-error` on the dynamic import to suppress TypeScript errors when the package isn't installed.
+- Always provide an offline fallback so the language module can be imported and tested without the real dependency.
+- The `LanguageFactoryConfig.offline` flag tells your factory whether to attempt the real connection.
+- Reference implementation: `lang-supabase/src/client.ts`.
+
 ### Key rules
 
 1. **Every type in grammar.yaml MUST have a case in the switch.** Missing a case means that type's pieces silently passthrough.
@@ -908,6 +991,8 @@ Understanding the boot sequence prevents mistakes:
 **Critical:** `preBoot()` runs before `engine.load()`. The engine validates edges against your `validConnections`, so pieces must be populated in `preBoot()` so validation can look up node types.
 
 **Critical:** `boot()` runs after `engine.load()`. This is when you get edge access (`getOutgoing`). Your processors call this function via `ctx.getOutgoing`.
+
+**Critical:** The runtime passes the same `GrammarBootData` to both `preBoot()` and `boot()`. If your `boot()` method clears state first (as the example above shows with `this.pieces.clear()`), you MUST re-populate pieces and flows from the `data` parameter. Passing `pieces: []` to `boot()` wipes everything `preBoot()` set up. This is intentional — `boot()` supports re-boot scenarios where state needs to be rebuilt.
 
 ---
 
@@ -1076,7 +1161,122 @@ Before a language module is "done," verify every item:
 
 ---
 
-## Section 11: Technical Exploration Map
+## Section 11: Multi-Language App Configuration (app.yaml)
+
+When your language is used alongside other languages in a multi-language app, everything is configured through `app.yaml`. This file tells the runtime which languages to load, how their types can connect, and how to wire pieces across language boundaries.
+
+### Minimal app.yaml
+
+```yaml
+app:
+  name: My Multi-Language App
+
+grammars:
+  - id: app
+    file: ../lang-app/grammar.yaml
+    config:
+      handlers: ./handlers/*.ts
+  - id: my-lang
+    file: ../lang-my-lang/grammar.yaml
+    # config: ← optional, passed to createLanguage() as config parameter
+
+cross-connections:
+  - from: app.source
+    to: my-lang.my-type
+  - from: my-lang.my-type
+    to: app.sink
+
+blueprints:
+  - grammar: app
+    file: blueprint.yaml
+  - grammar: my-lang
+    file: my-lang-blueprint.yaml
+```
+
+### Keys explained
+
+| Key | Required | What it does |
+|---|---|---|
+| `app.name` | Yes | Human-readable app name |
+| `grammars` | Yes | Array of language entries |
+| `grammars[].id` | Yes | Unique identifier for this language in the app. Used for module discovery and cross-references. |
+| `grammars[].file` | Yes* | Path to the language's `grammar.yaml`. Resolved relative to the app directory. *If omitted, falls back to `../lang-{id}/grammar.yaml`. |
+| `grammars[].config` | No | Arbitrary config passed to `createLanguage()` as the `config` parameter. Language-specific. |
+| `grammars[].package` | No | Override the npm package name for module discovery. Default: `@vict/lang-{id}`. |
+| `cross-connections` | No | Allowed type pairs between languages. Format: `{from}: grammarId.type` → `{to}: grammarId.type`. |
+| `cross-flows` | No | Actual wires between specific pieces across languages. See below. |
+| `blueprints` | Yes | One blueprint file per grammar. Even if empty, the file must exist. |
+| `blueprints[].grammar` | Yes | The grammar `id` this blueprint belongs to (not the package name). |
+| `blueprints[].file` | Yes | Path to the blueprint YAML. Resolved relative to the app directory. |
+
+### Cross-connections
+
+Cross-connections declare **which type pairs are valid** between languages. Without them, the engine rejects any wire between types in different languages.
+
+```yaml
+cross-connections:
+  - from: app.source        # grammarId.type
+    to: my-lang.query       # grammarId.type
+  - from: my-lang.query
+    to: app.sink
+```
+
+**You must restart the server** after adding or changing cross-connections. They're loaded at boot time.
+
+### Cross-flows
+
+Cross-flows define **actual wires between specific pieces** across languages. They go in `app.yaml`, not in blueprint `flows:`.
+
+```yaml
+cross-flows:
+  - name: my-cross-flow         # Required. Unique name for this flow group.
+    connections:
+      - from: my-source          # Bare piece ID (not grammar-prefixed)
+        to: my-query             # Bare piece ID
+      - from: my-query
+        to: my-sink
+        on: INSERT               # Optional: conditional routing
+      - from: my-query
+        to: error-handler
+        error: true              # Optional: error wire
+```
+
+**Key points:**
+- Connections use **bare piece IDs** (e.g., `my-query`), not grammar-prefixed IDs (e.g., `my-lang/my-query`).
+- Each cross-flow requires a unique `name` and a `connections` array.
+- The `on` and `error` edge properties work the same as in blueprint flows.
+
+### Blueprint files
+
+Every grammar in a multi-language app needs its own blueprint file, even if it has no pieces:
+
+```yaml
+# Empty blueprint — valid, just no pieces
+app:
+  name: My Lang
+
+pieces: []
+flows: []
+effects: []
+```
+
+If a blueprint file is missing, the server will fail to boot with "Blueprint file not found."
+
+### Common pitfalls
+
+- **Wrong key names:** Use `grammars:` (not `languages:`), `blueprints:` (not `modules:`), `grammar:` inside blueprints (not `language:`).
+- **Missing blueprint file:** Every grammar needs one, even empty. The file must exist at the path declared in `blueprints[].file`.
+- **Cross-language wire rejected:** The type pair must be in `cross-connections:`. Add it and restart.
+- **Cross-flow uses prefixed IDs:** Use bare piece IDs (`from: my-piece`), not `from: lang/my-piece`.
+- **Cross-flow missing name:** Every cross-flow needs a `name` field and a `connections` array.
+
+### Real example
+
+For a working multi-language app using lang-app + lang-supabase, see `test-lang-app/` in the Vict repository. The `app.yaml` shows 10 cross-connections between ara-app and supabase types.
+
+---
+
+## Section 12: Technical Exploration Map
 
 ### Core concepts
 
