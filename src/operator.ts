@@ -345,9 +345,21 @@ export class Operator {
       }
     }
 
+    // Prune choices that reference removed piece variables.
+    // Choices follow the convention: "${variableName}: question text"
+    // If a variant removed a piece with id "${variableName}", its choice is stale.
+    // Free-text choices (not starting with "${") are always kept.
+    const survivingPieceIds = new Set(mergedPieces.map(p => p.id));
+    const mergedChoices = entry.choices.filter(choice => {
+      const match = choice.match(/^\$\{([^}]+)\}/);
+      if (!match) return true; // free-text choice — always keep
+      return survivingPieceIds.has(`\${${match[1]}}`);
+    });
+
     return {
       ...entry,
       graph: { pieces: mergedPieces, wires: mergedWires },
+      choices: mergedChoices,
       variantApplied: variantName,
     };
   }

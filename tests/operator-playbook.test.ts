@@ -104,15 +104,14 @@ afterAll(() => {
 describe('Operator — playbook methods', () => {
 
   describe('playbooks()', () => {
-    it('returns patterns and composition', async () => {
+    it('returns patterns catalog', async () => {
       const result = await operator.playbooks();
 
-      // New format: { patterns, composition }
+      // Catalog returns patterns only — playbooks are self-describing via tags
       expect(result.patterns).toBeDefined();
       expect(Array.isArray(result.patterns)).toBe(true);
       expect(result.patterns.length).toBe(8);
-      expect(result.composition).toBeDefined();
-      expect(result.composition.length).toBeGreaterThan(0);
+      expect(result.composition).toBeUndefined();
 
       // Each pattern entry has name, tags, when
       for (const entry of result.patterns) {
@@ -298,6 +297,12 @@ describe('Operator — playbookWithVariant()', () => {
     expect(pieceIds).not.toContain('${on-error}');
     expect(pieceIds).toContain('${error-store}');
     expect(pieceIds).toContain('${log-error}');
+
+    // Choices: ${on-error} removed, ${entry}/${lookup}/${output} kept
+    expect(result.choices).not.toContainEqual(expect.stringContaining('${on-error}'));
+    expect(result.choices).toContainEqual(expect.stringContaining('${entry}'));
+    expect(result.choices).toContainEqual(expect.stringContaining('${lookup}'));
+    expect(result.choices).toContainEqual(expect.stringContaining('${output}'));
   });
 
   it('throws for non-existent variant', async () => {
@@ -332,6 +337,12 @@ describe('Operator — playbookWithVariant()', () => {
     expect(pieceIds).not.toContain('${deliver}');
     expect(pieceIds).toContain('${notification-store}');
     expect(pieceIds).toContain('${log-notification}');
+
+    // Choices: ${deliver} removed, free-text choice kept
+    expect(result.choices).not.toContainEqual(expect.stringContaining('${deliver}'));
+    // The free-text choice about connecting existing graph pieces should survive
+    const freeTextChoices = result.choices.filter(c => !c.startsWith('${'));
+    expect(freeTextChoices.length).toBeGreaterThan(0);
   });
 
   it('passthrough-pipeline pipeline-with-per-step-errors adds separate handlers', async () => {
@@ -365,6 +376,9 @@ describe('Operator — playbookWithVariant()', () => {
       w => w.from === '${step-2}' && w.to === '${store-result}'
     );
     expect(hasStepWire).toBe(true);
+
+    // Choices: ${output} removed
+    expect(result.choices).not.toContainEqual(expect.stringContaining('${output}'));
   });
 });
 
@@ -378,5 +392,52 @@ describe('Operator — playbook error handling', () => {
       expect(() => JSON.parse(err.message)).toThrow();
       expect(err.message).toContain('Playbook not found');
     }
+  });
+});
+
+describe('Operator — choice pruning after variant merge', () => {
+  it('prunes choices for removed pieces', async () => {
+    const base = await operator.playbook('search-with-external-api');
+    const merged = await operator.playbookWithVariant('search-with-external-api', 'search-with-local-store');
+
+    // Base has ${on-error} choice, variant removes ${on-error} piece
+    const baseOnError = base.choices.find(c => c.startsWith('${on-error}'));
+    expect(baseOnError).toBeDefined();
+    expect(merged.choices.find(c => c.startsWith('${on-error}'))).toBeUndefined();
+  });
+
+  it('keeps choices for surviving pieces', async () => {
+    const merged = await operator.playbookWithVariant('search-with-external-api', 'search-with-local-store');
+
+    // ${entry}, ${lookup}, ${output} survive the merge
+    expect(merged.choices.find(c => c.startsWith('${entry}'))).toBeDefined();
+    expect(merged.choices.find(c => c.startsWith('${lookup}'))).toBeDefined();
+    expect(merged.choices.find(c => c.startsWith('${output}'))).toBeDefined();
+  });
+
+  it('keeps free-text choices (no ${variable} prefix)', async () => {
+    const merged = await operator.playbookWithVariant('send-notification', 'notification-to-store');
+
+    // send-notification has a free-text choice about connecting existing pieces
+    const freeTextChoices = merged.choices.filter(c => !c.startsWith('${'));
+    expect(freeTextChoices.length).toBeGreaterThan(0);
+  });
+
+  it('preserves all choices when no pieces are removed', async () => {
+    const base = await operator.playbook('human-approval');
+    const merged = await operator.playbookWithVariant('human-approval', 'conditional-gate-skip');
+
+    // conditional-gate-skip only ADDS pieces, doesn't remove any
+    // So all base choices should survive
+    for (const choice of base.choices) {
+      expect(merged.choices).toContain(choice);
+    }
+  });
+
+  it('choice count is always <= base choice count', async () => {
+    const base = await operator.playbook('search-with-external-api');
+    const merged = await operator.playbookWithVariant('search-with-external-api', 'search-with-local-store');
+
+    expect(merged.choices.length).toBeLessThanOrEqual(base.choices.length);
   });
 });
