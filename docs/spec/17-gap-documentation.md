@@ -121,9 +121,7 @@ Gaps discovered during the independent evaluation of `@vict/lang-supabase`.
 **Expected:** `valid: false` (per creation guide: "Missing name = parse error").
 **Actual:** `valid: true`.
 
-**Classification:** Framework limitation — the `language-validate` endpoint checks connection rules but does not validate individual type definitions for required fields like `name`.
-
-**Recommendation:** Add required-field validation to the grammar parser or the `language-validate` endpoint. The validator should check that each type has a `name` field.
+**Status:** ✅ Resolved. The independent evaluator confirmed that `language-validate` now correctly catches missing `name` fields and returns `valid: false` with error `"Type definition missing required \"name\" field"`. The fix was likely in an earlier grammar parser update that occurred between the builder's initial testing and the evaluator's re-test.
 
 ---
 
@@ -169,3 +167,63 @@ vict add-piece my-mutation mutation --does "Insert row" --properties '{"table":"
 **Classification:** Framework gap — fixed. Added `description?: string` to `ContractField` (grammar), `ContractFieldDefinition` (engine), `YamlContractField` (parser), and all runtime mapping sites.
 
 **Status:** Fixed. Contract field descriptions now surface through `/language/:id` and the CLI discovery commands.
+
+---
+
+## Independent Evaluation Gaps (third eval)
+
+Gaps discovered during the final independent evaluation of `@vict/lang-supabase` by a fresh agent.
+
+---
+
+## GAP-E1: `--yaml` flag expects inline content, not file path
+
+**What the evaluator tried:** `vict language-validate --yaml ../lang-supabase/grammar.yaml`
+**Expected:** Validate the file at that path.
+**Actual:** `valid: false` — the flag takes inline YAML content, not a file path.
+
+**Status:** ✅ Fixed. Updated CLI help text and error messages for both `vict language-validate --yaml` and `vict check --yaml` to clarify: takes inline YAML content, not a file path. Workaround: `--yaml "$(cat file.yaml)"`. Also documented in the language creation guide validation checklist.
+
+**Affected files:** `agent/src/cli.ts`, `docs/spec/11-language-creation.md`
+
+---
+
+## GAP-E3: Grammar ID display name vs app.yaml id
+
+**What the evaluator tried:** Understand the relationship between `grammars[].id` in app.yaml and the language name shown by `vict languages`.
+**What happened:** Used `id: app` in app.yaml, but `vict languages` shows `"id": "ara-app"`. The displayed ID comes from `grammar.yaml`'s `name` field, not `app.yaml`'s `id` field. These are two different identifiers used for different purposes.
+
+**Status:** ✅ Fixed. Clarified in the language creation guide (Section 11 keys table and module discovery algorithm) that `grammars[].id` is for wiring/module discovery, while `grammar.yaml`'s `name` is what `vict languages` displays.
+
+**Affected files:** `docs/spec/11-language-creation.md`
+
+---
+
+## GAP-E4: Storage test requires pre-existing bucket
+
+**What the evaluator tried:** Test storage upload/download against the real Supabase project.
+**What happened:** The test project has no storage buckets. `list` returns empty data without error (bucket doesn't exist), but `upload` or `download` would fail.
+
+**Classification:** Test environment setup, not a framework gap. The grammar.yaml guide documents storage operations clearly. A comprehensive storage test requires bucket provisioning in the Supabase project.
+
+**Status:** No fix needed — test environment limitation.
+
+---
+
+## Summary (all gaps)
+
+| Gap | Severity | Status | Type |
+|---|---|---|---|
+| 1. app.yaml format underdocumented | High | ✅ Fixed (guide Section 11) | Missing example |
+| 2. Pre-existing grammar type error | Medium | ✅ Fixed | Framework bug |
+| 3. createLanguage() discovery | Medium | ✅ Fixed (guide Section 8) | Missing algorithm docs |
+| 4. Boot lifecycle piece re-feeding | Medium | ✅ Fixed (guide Section 8) | Ambiguous docs |
+| 5. Cross-connection validation | High | ✅ Fixed (guide Sections 4 + 11) | Missing example |
+| 6. Optional dependencies pattern | Low | ✅ Fixed (guide Section 8) | Missing pattern |
+| 7. language-validate missing name | Medium | ✅ Resolved | Already works |
+| 8. add-piece no properties | Medium | ✅ Fixed | Framework limitation |
+| 9. test endpoint side effects | High | ✅ Fixed | Framework limitation |
+| E1. --yaml inline content | Low | ✅ Fixed | CLI UX gap |
+| E3. Grammar ID vs name | Low | ✅ Fixed | Documentation gap |
+| E4. Storage test env | Low | No fix needed | Test environment |
+| E8. Contract field descriptions | Low | ✅ Fixed | Framework gap |
