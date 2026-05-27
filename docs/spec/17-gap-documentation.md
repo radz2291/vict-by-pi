@@ -135,3 +135,17 @@ Gaps discovered during the independent evaluation of `@vict/lang-supabase`.
 **Classification:** Framework limitation — live editing via CLI creates skeleton nodes that pass through without properties. The workaround is to edit the blueprint YAML and restart the server.
 
 **Recommendation:** Add `--property key=value` flags to the `add-piece` CLI command, or add a dedicated `set-property` command for updating piece properties on a live graph.
+
+---
+
+## GAP 9: `test` endpoint side effects are not prevented
+
+**What the evaluator tried:** Test a mutation piece via `vict test <id>`.
+**Expected:** No side effects (response claims `sideEffects: false`).
+**Actual:** Row was inserted into the real Supabase database.
+
+**Classification:** Framework limitation — the `test` endpoint runs the processor in isolation (no wire routing, no downstream delivery) but cannot prevent external side effects. For Supabase mutations, the database write IS the processor's behavior. The `sideEffects: false` claim is misleading for any processor that makes external HTTP calls.
+
+**Workaround:** The lang-supabase guide now warns: "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test."
+
+**Recommendation:** Either (a) have the engine's test endpoint detect and flag external side effects, or (b) change the response field from `sideEffects: false` to `externalSideEffects: unknown` for transparency. At minimum, the engine should not claim `sideEffects: false` when it cannot verify that claim.

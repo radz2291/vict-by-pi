@@ -313,3 +313,42 @@ All fixes verified against the live Supabase project:
 - Mutation `returning: minimal` returns `data: null` (valid per updated contract)
 - Database cleaned to 7/3/3 (7 messages, 3 conversations, 3 profiles)
 - Blueprints reset to empty; server killed
+
+---
+
+## Post-Fix Round 2: Independent Evaluation Fixes
+
+All items from the independent evaluation report have been triaged and resolved.
+
+### Documentation Fixes (grammar.yaml)
+
+| # | Issue | Fix |
+|---|---|---|
+| Issue 3 / GAP-E2 | `count` semantics ambiguous with `limit` | Added `description` to `query-result.count`: "Total filtered row count (before limit/offset). Reflects all rows matching the filter, not the number of rows returned in data." |
+| Issue 1 | `success: true` with error field confuses consumers | Added rule: "Supabase errors behave differently depending on wiring. Without an error wire: errors are embedded in the result, execution succeeds (success: true). With an error wire: errors produce an error signal, the error wire fires, NO normal output." |
+| GAP-E4 | Error dual behavior undocumented | Same fix as Issue 1 |
+| GAP-E5 | Realtime input uses `eventType`, output uses `event` | Added input payload format to realtime description: "Input payload must include: eventType (INSERT/UPDATE/DELETE), table, new, old, schema." Added input payload format to auth-hook description: "Input payload must include: event, user, session." |
+| Issue 2 / GAP-E3 | `test` endpoint has real side effects | Added rule: "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test." |
+
+### Framework Limitations (docs/spec/17-gap-documentation.md)
+
+| # | Issue | Documented As |
+|---|---|---|
+| Issue 2 / GAP-E3 | `test` endpoint side effects | GAP 9 — framework cannot prevent external side effects |
+
+### No Action Needed
+
+| # | Issue | Reason |
+|---|---|---|
+| Issue 1 (FK join) | Already fixed in Round 1 — PostgREST schema cache dependency, guide updated |
+| GAP-E1 | Already fixed in Round 1 — cross-flows format documented with example |
+| GAP-E6 | Evaluator confirmed it works — `language-validate` catches missing `name` correctly |
+| GAP-E7 | Already documented as GAP 8 — framework limitation |
+
+### Test Results
+
+| Suite | Count |
+|---|---|
+| lang-supabase | 76/76 |
+| engine | 184/184 |
+| grammar | 77/77 |
