@@ -882,7 +882,7 @@ The runtime CLI uses a convention-based resolution algorithm to find and load yo
 
 **Resolution algorithm** (in `runtime/src/cli.ts`):
 
-1. Determine the package name from `grammar.id` in app.yaml:
+1. Determine the package name from the `id` field in app.yaml's grammars entry. Note: this `id` is different from `grammar.yaml`'s `name` field. The `id` in app.yaml is for wiring and module discovery. The `name` in grammar.yaml is what shows up in `vict languages`. Example: `id: app` in app.yaml → `name: ara-app` in grammar.yaml → `vict languages` shows `ara-app`.
    - If `package:` is specified in the grammar entry, use that exact package name.
    - Otherwise, map `grammar.id` to `@vict/lang-{id}`.
    - Known aliases: `'ara-app'` → `@vict/lang-app`, `'pi-chat'` → `@vict/lang-ai`.
@@ -1177,7 +1177,7 @@ Before a language module is "done," verify every item:
 
 - [ ] `vict brief` shows the language's types correctly when loaded
 - [ ] `vict execute` runs a flow end-to-end using the new language
-- [ ] `vict language-validate` passes with no errors
+- [ ] `vict language-validate` passes with no errors (`--yaml` takes inline YAML content, not a file path: `--yaml "$(cat grammar.yaml)"`)
 - [ ] `POST /language/validate` endpoint accepts the grammar.yaml
 
 ### Multi-language
@@ -1226,7 +1226,7 @@ blueprints:
 |---|---|---|
 | `app.name` | Yes | Human-readable app name |
 | `grammars` | Yes | Array of language entries |
-| `grammars[].id` | Yes | Unique identifier for this language in the app. Used for module discovery and cross-references. |
+| `grammars[].id` | Yes | Identifier used for module discovery and cross-connections. This is NOT the name shown by `vict languages` — that comes from `grammar.yaml`'s `name` field. These are two different identifiers: `id` is for wiring (app.yaml), `name` is for display (grammar.yaml). |
 | `grammars[].file` | Yes* | Path to the language's `grammar.yaml`. Resolved relative to the app directory. *If omitted, falls back to `../lang-{id}/grammar.yaml`. |
 | `grammars[].config` | No | Arbitrary config passed to `createLanguage()` as the `config` parameter. Language-specific. |
 | `grammars[].package` | No | Override the npm package name for module discovery. Default: `@vict/lang-{id}`. |
