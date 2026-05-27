@@ -593,7 +593,7 @@ async function cmdLanguageValidate(args: string[]): Promise<void> {
   const parsed = parseArgs(args);
   const yaml = await readYamlOrStdin(parsed);
   if (!yaml) {
-    console.error(JSON.stringify({ error: 'Usage: vict language-validate --yaml <yaml>' }));
+    console.error(JSON.stringify({ error: 'Usage: vict language-validate --yaml <yaml-content> (inline YAML, not file path. Use: --yaml "$(cat file.yaml)")' }));
     process.exit(1);
   }
   print(await op.languageValidate(yaml));
@@ -629,7 +629,7 @@ Commands:
   heal --diagnosis <json>        Apply a diagnosis and fix
   languages                      List loaded languages
   language <id>                  Full detail of one language
-  language-validate [--yaml <yaml>]  Validate a proposed grammar.yaml
+  language-validate [--yaml <yaml-content>]  Validate a proposed grammar.yaml (inline YAML content, not a file path. Use: --yaml "$(cat file.yaml)")
 
 Global options:
   --port <number>                Server port (default: 4321)
