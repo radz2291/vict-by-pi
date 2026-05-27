@@ -39,7 +39,7 @@ export async function createClient(config: ClientConfig): Promise<ClientResult> 
   }
 
   try {
-    // @ts-expect-error — optional dependency, may not be installed
+    // @ts-ignore — optional dependency, may not be installed
     const { createClient } = await import('@supabase/supabase-js');
     const client = createClient(url, key, {
       auth: {

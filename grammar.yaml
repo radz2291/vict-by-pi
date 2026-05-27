@@ -4,6 +4,7 @@ grammar:
   types:
     - name: query
       description: Read data from a Supabase table. Applies select, filter, order, and pagination to shape results.
+      sideEffects: full
       connectsTo: [query, mutation, storage]
       properties:
         - name: table
@@ -25,6 +26,7 @@ grammar:
 
     - name: mutation
       description: Write data to a Supabase table. Supports insert, update, delete, and upsert with conflict handling.
+      sideEffects: full
       connectsTo: [query, mutation, storage]
       properties:
         - name: table
@@ -44,6 +46,7 @@ grammar:
 
     - name: realtime
       description: 'Entry point for Supabase real-time change events. Fires when a watched table row is inserted, updated, or deleted. Subscription lifecycle is managed by the application layer. Input payload must include: eventType (INSERT/UPDATE/DELETE), table, new (row data after change), old (row data before change), schema.'
+      sideEffects: none
       connectsTo: [query, mutation, storage]
       properties:
         - name: table
@@ -57,6 +60,7 @@ grammar:
 
     - name: auth-hook
       description: 'Entry point for Supabase Auth lifecycle events. Fires on sign-in, sign-out, token refresh, and user changes. Subscription lifecycle is managed by the application layer. Input payload must include: event (SIGNED_IN/SIGNED_OUT/etc), user (object or null), session (object or null).'
+      sideEffects: none
       connectsTo: [query, mutation, storage]
       properties:
         - name: event
@@ -66,6 +70,7 @@ grammar:
 
     - name: storage
       description: File operations on Supabase Storage. Upload, download, list, remove, move, copy, and signed URL generation.
+      sideEffects: full
       connectsTo: [query, mutation, storage]
       properties:
         - name: bucket
