@@ -959,6 +959,33 @@ if (ctx.offline) {
 - The `LanguageFactoryConfig.offline` flag tells your factory whether to attempt the real connection.
 - Reference implementation: `lang-supabase/src/client.ts`.
 
+**Environment variables and `.env` loading:**
+
+The runtime CLI automatically loads `.env` files from the app directory at boot (you'll see `injected env (N) from <dir>/.env` in the server output). Language modules can use this for credentials and configuration without requiring app.yaml config:
+
+```ts
+// Priority: config (app.yaml) > environment variables > offline
+const url = config.url || process.env.MY_SERVICE_URL;
+const key = config.key || process.env.MY_SERVICE_KEY;
+```
+
+**Priority order for credentials:**
+1. `config` — explicit values in app.yaml's `grammars[].config`
+2. `process.env` — environment variables, loaded from `.env` in the app directory
+3. Offline mode — return mock data, no external calls
+
+Document the expected environment variable names in your grammar.yaml guide so agents know what to set. Example from lang-supabase:
+
+```yaml
+# In guide procedures:
+steps:
+  - "Set environment variables MY_SERVICE_URL and MY_SERVICE_KEY in the app directory's .env file"
+  - "Or provide config in app.yaml under grammars[].config"
+pitfalls:
+  - "Config in app.yaml takes priority over environment variables."
+  - "Never commit secrets to git. Use environment variables or .env files."
+```
+
 ### Key rules
 
 1. **Every type in grammar.yaml MUST have a case in the switch.** Missing a case means that type's pieces silently passthrough.
