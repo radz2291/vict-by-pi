@@ -12,3 +12,4 @@ grammar/
 layout/
 pi-service/
 runtime/
+lang-supabase/

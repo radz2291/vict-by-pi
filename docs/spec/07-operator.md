@@ -389,11 +389,11 @@ await op.clearEventLog();
 
 ### playbooks(): Promise\<PlaybookCatalog\>
 
-Returns the playbook catalog (lightweight entries) plus composition hints. Each entry has `name`, `tags`, and `when` — enough for the agent to decide which playbook fits the task without fetching full entries.
+Returns the playbook catalog (lightweight entries). Each entry has `name`, `tags`, and `when` — enough for the agent to decide which playbook fits the task without fetching full entries. Playbooks are self-describing via tags — no separate composition data needed.
 
 **Maps to:** `GET /playbooks`
 
-**Returns:** `PlaybookCatalog` (array of `PlaybookCatalogEntry` objects). The HTTP response also includes a `composition` array of `{ combine, when, hint }` objects. The operator returns only the patterns array when errors occur, otherwise the full response.
+**Returns:** `PlaybookCatalog` (array of `PlaybookCatalogEntry` objects). The operator returns the patterns array from the HTTP response.
 
 On HTTP error, returns an empty array (not an error object).
 
@@ -406,7 +406,7 @@ const catalog = await op.playbooks();
 // ]
 ```
 
-**Composition hints** are served alongside the catalog at `GET /playbooks` (in the `composition` field) and are displayed in the CLI's compact output.
+**Tags enable discovery.** Agents search the catalog by tag to find patterns relevant to their task. Cross-language playbooks are tagged with `cross-language`.
 
 ### playbook(name: string): Promise\<PlaybookEntry\>
 

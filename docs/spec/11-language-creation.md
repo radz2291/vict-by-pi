@@ -1303,7 +1303,93 @@ For a working multi-language app using lang-app + lang-supabase, see `test-lang-
 
 ---
 
-## Section 12: Technical Exploration Map
+## Section 12: Evaluation Loop
+
+After you build a language module and pass the validation checklist above, **you are not done.** You built it, so you know how it works. A fresh consumer doesn't have your context.
+
+The evaluation loop finds gaps the builder can't see. It works by giving a fresh agent (zero context) only the documented surface and watching where they stumble.
+
+Full methodology: `docs/spec/12-evaluation-loop.md`
+
+The short version:
+
+1. **Build** the language module (you just did this)
+2. **Prepare** a test environment with real data and empty blueprints
+3. **Evaluate** — give a fresh agent the eval prompt. They can only read grammar.yaml, types.ts, the creation guide, and type definitions. They build from scratch and test every scenario.
+4. **Triage** — classify every finding: design decision (no fix), doc gap (update grammar.yaml), bug (fix code), or framework limitation (document it)
+5. **Fix** — close gaps based on triage, run all tests, verify against real data
+6. **Re-evaluate** — another fresh agent with the same prompt
+7. **Repeat** until a fresh evaluator passes clean with no gaps
+
+**grammar.yaml is the contract.** If grammar.yaml says one thing and the code does another, that's a bug. If grammar.yaml doesn't say something and the evaluator guesses, that's a gap. If grammar.yaml says something the evaluator didn't like, that's a design decision.
+
+A typical language module converges in 2–3 evaluation rounds.
+
+---
+
+## Section 12.5: Playbooks
+
+After your language module passes evaluation, the next step is creating playbooks — reusable workflow patterns that help agents build apps with your types without guessing.
+
+### What playbooks are
+
+Playbooks are YAML data files that encode common graph patterns. Each playbook says:
+- **when** to use it
+- **why** each piece exists (reasoning)
+- **what** the graph looks like (pieces + wires with `${variables}`)
+- **what** the agent must decide (choices)
+- **how** variants modify the base pattern
+
+Agents discover playbooks via `vict playbooks` and apply them via `vict build-plan`. Without playbooks, agents build from scratch — reading grammar types, guessing piece combinations, and debugging. With playbooks, agents pick a pattern, fill in variables, and build.
+
+### When to create playbooks
+
+**Create playbooks if:** your language has types that commonly combine into patterns. If agents will build similar flows repeatedly, encode them.
+
+- `lang-app` has 8 patterns (search, pipeline, store-then-read, notification, approval, parallel, error routing) — high reuse.
+- `lang-ai` has 4 types in a simple pipeline — probably doesn't need playbooks.
+- `lang-supabase` has query/mutation/realtime patterns that agents will repeat — high reuse.
+- `lang-space` is a declarative layout language — playbooks don't apply.
+
+### Where playbooks live
+
+In the language module's `playbooks/` directory:
+
+```
+lang-supabase/
+  playbooks/
+    data-access.yaml      ← query + mutation patterns
+    realtime.yaml         ← realtime event patterns
+    storage.yaml          ← file operation patterns
+```
+
+The runtime scans `playbooks/*.yaml` at boot and merges all languages' playbooks into a single catalog served at `GET /playbooks`.
+
+### How to create playbooks
+
+Full guide: `docs/spec/13-playbook-creation.md` (coming next).
+
+The quick version:
+1. Identify recurring patterns from your evaluation reports — what flows did evaluators build repeatedly?
+2. Extract the common structure into a playbook entry with `${variables}` for the variable parts
+3. Add `tags` that reference the types used — agents search by tag
+4. Add `variants` for common modifications (with/without error handling, with/without caching)
+5. Validate by running the evaluation loop with a fresh agent who can only use `vict playbooks` + `vict build-plan`
+
+### Evaluating playbooks
+
+The same evaluation loop methodology (`docs/spec/12-evaluation-loop.md`) applies to playbooks:
+
+- **Fresh agent** builds an app using only `vict playbooks`, `vict playbook <name>`, and `vict build-plan`
+- **No source code access** — the playbook entry itself (when, reasoning, choices, graph) is the documentation
+- **Report the same way** — what worked, what didn't, gaps discovered
+- **Triage the same way** — grammar.yaml is the contract, playbook YAML is the pattern contract
+
+If a fresh agent can build a working app using only playbooks + grammar.yaml, the playbooks are done.
+
+---
+
+## Section 13: Technical Exploration Map
 
 ### Core concepts
 

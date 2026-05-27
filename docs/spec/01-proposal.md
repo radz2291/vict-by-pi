@@ -514,7 +514,7 @@ One path. All apps. No per-language boot factories.
 | `GET` | `/trace/{id}` | Follow graph from a piece. Include contracts. |
 | `GET` | `/event-log` | Recorded events with timestamps. |
 | `DELETE` | `/event-log` | Clear the event log. |
-| `GET` | `/playbooks` | Playbook catalog + composition hints. |
+| `GET` | `/playbooks` | Playbook catalog, discoverable by tags. |
 | `GET` | `/playbooks/:name` | Full playbook entry with graph, choices, variants. |
 
 ### The CLI
@@ -536,7 +536,7 @@ Reads app.yaml. Boots everything. Serves HTTP. One command.
 - Provides interaction protocols (how to debug, how to build, what to check first)
 - Provides a typed HTTP client (Operator) for agents to interact with a running app
 - Provides a CLI (`vict`) for agents to interact with a running app from the shell
-- Provides playbook catalog and composition hints for reusable workflow patterns
+- Provides playbook catalog for reusable workflow patterns, discoverable by tags
 
 ### What it does NOT do
 - Does not derive knowledge (grammar.yaml IS the knowledge)

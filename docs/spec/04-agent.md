@@ -249,7 +249,7 @@ const result = await op.trace('nonexistent');
 | `check(yaml)` | `POST /check` | `OperatorCheckResult` |
 | `resumeGate(id, payload, condition?)` | `POST /resume/:id` | `OperatorResumeResult` |
 | `readEventLog()` | `GET /event-log` | `any[]` |
-| `playbooks()` | `GET /playbooks` | `PlaybookCatalog` | Catalog + composition hints |
+| `playbooks()` | `GET /playbooks` | `PlaybookCatalog` | Pattern catalog, discoverable by tags |
 | `playbook(name)` | `GET /playbooks/:name` | `PlaybookEntry` | Full entry with graph, choices, variants |
 | `playbookWithVariant(name, variant)` | `GET /playbooks/:name` + merge | `PlaybookEntry & { variantApplied }` | Entry with variant applied |
 | `buildPlan(plan)` | `POST /edit` | `BuildPlanResult` | Build graph from plan |

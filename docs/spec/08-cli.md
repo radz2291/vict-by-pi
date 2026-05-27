@@ -520,7 +520,7 @@ Composition hints:
     How: Add an error wire from the failing step to a function with write behavior...
 ```
 
-**JSON output:** Full `PlaybookCatalog` array (each entry has `name`, `tags`, `when`). The HTTP response also includes a `composition` array of `{ combine, when, hint }` objects.
+**JSON output:** Full `PlaybookCatalog` array (each entry has `name`, `tags`, `when`).
 
 ---
 

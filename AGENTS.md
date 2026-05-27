@@ -1,7 +1,7 @@
 # Vict — Project Briefing
 
-**Version:** 3.0
-**Updated:** 2026-05-26
+**Version:** 3.2
+**Updated:** 2026-05-27
 
 ---
 
@@ -169,6 +169,8 @@ Dependencies flow downward. Engine is the leaf. No upward imports. No sideways i
 | How delivery modes work | `engine/src/runtime.ts` |
 | Agent briefing + trace | `agent/src/briefing.ts`, `agent/src/trace.ts` |
 | **Creating new languages** | `docs/spec/11-language-creation.md` |
+| **Creating playbooks** | `docs/spec/13-playbook-creation.md` |
+| **Evaluating languages** | `docs/spec/12-evaluation-loop.md` |
 | **Language validation** | `POST /language/validate` or `vict language-validate` |
 
 ---

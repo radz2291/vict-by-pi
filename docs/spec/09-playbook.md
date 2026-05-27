@@ -207,41 +207,20 @@ The agent then fills in `${variables}` on the **merged** graph and calls `buildP
 
 ---
 
-## Composition Guide
+## Playbook Discovery
 
-The playbook catalog includes **composition hints** — guidance for combining multiple playbooks. These are static, authored by the framework, and returned alongside the catalog.
+Playbooks are self-describing. Agents discover patterns by searching **tags** in the catalog — no separate composition cheat sheet needed.
 
-### COMPOSITION_GUIDE Structure
+Each playbook entry includes:
+- **tags** — all types used in the graph, plus cross-cutting concerns (`error-handling`, `realtime`, `cross-language`)
+- **when** — when to consider this pattern
+- **reasoning** — the decision tree explaining why each piece exists
 
-```ts
-interface CompositionHint {
-  combine: string[];  // Playbook names that work together
-  when: string;       // When this composition is useful
-  hint: string;       // How to combine them
-}
-```
+An agent searching for `query` finds all playbooks that include a query piece. An agent searching for `error-handling` finds patterns with error wires. Tags are the discovery mechanism — they work across any number of languages without a hardcoded hint list.
 
-### Built-In Composition Hints
+### Cross-language discovery
 
-| Combine | When | Hint |
-|---|---|---|
-| passthrough-pipeline + error-to-local-store | Pipeline steps need error storage | Add an error wire from the failing step to a function with write behavior targeting a local store. |
-| passthrough-pipeline + error-to-external-service | Pipeline steps need external error reporting | Add an error wire from the failing step to a function with call behavior targeting an external API. |
-| passthrough-pipeline + error-to-local-store + error-to-external-service | Different steps need different error strategies | Use the pipeline-with-per-step-errors variant, then attach error-to-local-store to validation errors and error-to-external-service to transform errors. |
-| search-with-external-api + send-notification | Search results should trigger a notification | Connect the search output to the notification format-message piece. |
-| human-approval + send-notification | Approval results should trigger notifications | Connect on-approved or on-rejected to the notification format-message piece. |
-
-### Composition Examples
-
-**Pipeline + local error storage:**
-1. Start with `passthrough-pipeline` (variant: `pipeline-with-error-handling`)
-2. Add `error-to-local-store` pattern for the error handler piece
-3. The error wire from pipeline steps connects to the error logging function
-
-**Search + notification:**
-1. Start with `search-with-external-api`
-2. Add `send-notification` pattern
-3. Wire the search output piece to `${format-message}` from the notification pattern
+When a playbook uses types from multiple languages (e.g., `source` from `lang-app` + `query` from `lang-supabase`), the `cross-language` tag makes it discoverable. An agent who sees `source` + `query` in the tags knows they need both languages loaded.
 
 ---
 
@@ -280,14 +259,13 @@ The full YAML is the source of truth — this section is a quick reference. Use 
 
 ### playbooks(): Promise\<PlaybookCatalog\>
 
-Returns the lightweight catalog for all loaded playbooks plus composition hints.
+Returns the lightweight catalog for all loaded playbooks. Playbooks are self-describing via tags — no separate composition data needed.
 
-**Returns:** `{ patterns: PlaybookCatalogEntry[], composition: CompositionHint[] }`
+**Returns:** `{ patterns: PlaybookCatalogEntry[] }`
 
 ```ts
 const result = await op.playbooks();
 // result.patterns → [{ name, tags, when }, ...]
-// result.composition → [{ combine, when, hint }, ...]
 ```
 
 **Error handling:** Returns an empty array if the server has no playbooks. Returns `{ _operatorError: true, ... }` on HTTP errors.
@@ -406,7 +384,7 @@ const result = await op.buildPlan({
 
 ### vict playbooks
 
-Browse the playbook catalog with composition hints.
+Browse the playbook catalog. Lists all available patterns with names, tags, and when-to-use descriptions.
 
 **Maps to:** `op.playbooks()`
 
@@ -423,14 +401,9 @@ search-with-external-api        source, function, call, sink  The task needs an 
 passthrough-pipeline             source, function, sink       The task needs to accept input...
 
 5 playbooks. Use "vict playbook <name>" for details.
-
-Composition hints:
-  passthrough-pipeline + error-to-local-store:
-    When: pipeline steps need error storage
-    How: Add an error wire from the failing step to a function with write behavior...
 ```
 
-**JSON output:** `{ patterns: PlaybookCatalogEntry[], composition: CompositionHint[] }`
+**JSON output:** `{ patterns: PlaybookCatalogEntry[] }`
 
 ---
 
@@ -588,16 +561,6 @@ interface PlaybookVariantChange {
 type PlaybookCatalog = PlaybookCatalogEntry[];
 ```
 
-### CompositionHint
-
-```ts
-interface CompositionHint {
-  combine: string[];   // Playbook names that work together
-  when: string;        // When this composition is useful
-  hint: string;        // How to combine them
-}
-```
-
 ### GraphPlan
 
 ```ts
@@ -639,17 +602,13 @@ interface BuildPlanResult {
 
 ### GET /playbooks
 
-Returns the playbook catalog plus composition hints.
+Returns the playbook catalog. Playbooks are self-describing via tags — no separate composition data.
 
 **Response:**
 ```json
 {
   "patterns": [
     { "name": "search-with-external-api", "tags": ["source", "function", "call", "sink", "error-handling"], "when": "The task needs an entry point..." },
-    ...
-  ],
-  "composition": [
-    { "combine": ["passthrough-pipeline", "error-to-local-store"], "when": "pipeline steps need error storage", "hint": "Add an error wire..." },
     ...
   ]
 }
@@ -679,7 +638,7 @@ The playbook workflow is a five-step process. Agents should follow it in order:
 vict playbooks --format compact
 ```
 
-Read the names, tags, and `when` descriptions. Identify which playbook matches the task. The composition hints suggest how multiple playbooks combine.
+Read the names, tags, and `when` descriptions. Identify which playbook matches the task. Tags enable discovery — search for types you need (`query`, `error-handling`, `realtime`, `cross-language`).
 
 ### Step 2: Read the full entry
 

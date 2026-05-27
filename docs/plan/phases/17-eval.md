@@ -1,5 +1,9 @@
 # Phase 17 — Language Module Evaluation: @vict/lang-supabase
 
+> **This is a spec, not a one-shot instruction.** It's written once and reused for every round of the evaluation loop until the language passes clean. Don't customize it per round — only the report content changes.
+>
+> **Structure:** The constraints (read boundaries, rules, report format) are structural — same for any language. The language-specific sections (types, credentials, seed data, scenarios) are customized per language module.
+
 You are a fresh agent evaluating a new Vict language module. You have never used it before. Your job is to test whether `@vict/lang-supabase` works from a consumer's perspective — not by reading implementation code, but by using it as it's designed to be used.
 
 ---
@@ -43,7 +47,7 @@ The test app connects to a **real Supabase project** with live data. This is not
 
 ## Supabase Test Database
 
-The project has these tables with seed data:
+The Supabase project has these tables with seed data:
 
 ### `messages` (7 rows)
 
@@ -79,51 +83,52 @@ All tables have RLS enabled with anonymous access policies. You can read, insert
 
 ---
 
-## Setup
+## Supabase Credentials
 
-1. Start the server:
+The Supabase credentials are available via environment variables. To connect, you must set these before starting the runtime server:
+
+```
+export SUPABASE_URL=https://zfqyrhjjqmcmnnrpiawl.supabase.co
+export SUPABASE_ANON_KEY=sb_publishable_HEthgiy6w1mLxQetmuMa2A_nsCFBmBY
+```
+
+Alternatively, create a `.env` file in your app directory:
+```
+SUPABASE_URL=https://zfqyrhjjqmcmnnrpiawl.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_HEthgiy6w1mLxQetmuMa2A_nsCFBmBY
+```
+
+The runtime CLI automatically loads `.env` from the app directory on boot. You'll see `injected env (2)` confirming the variables were loaded.
+
+---
+
+## Step 0: Create the Test App
+
+Before you can test anything, you need a running multi-language app. Create it from scratch:
+
+1. Create a directory: `mkdir -p /Users/YBRJ/Desktop/RZ/Vict/test-lang-app`
+
+2. Create `app.yaml` to declare both grammars and cross-connections. You'll need to figure out the correct format from the docs and type definitions. **Record any guesswork as a gap.**
+
+3. Create empty blueprint files for each grammar.
+
+4. Start the server:
    ```
    cd /Users/YBRJ/Desktop/RZ/Vict && npx tsx runtime/src/cli.ts ./test-lang-app --port=4321
    ```
 
-2. You should see `injected env (2) from test-lang-app/.env` — Supabase credentials loaded from `.env`.
-
-3. Wait for `Vict listening on http://localhost:4321`.
-
-4. All CLI commands:
+5. Verify both languages loaded:
    ```
-   cd /Users/YBRJ/Desktop/RZ/Vict/agent && npx tsx src/cli.ts --port=4321 <command>
+   cd /Users/YBRJ/Desktop/RZ/Vict/agent && npx tsx src/cli.ts --port=4321 languages
    ```
 
-5. Or via HTTP:
-   ```
-   curl http://localhost:4321/<endpoint>
-   curl -X POST http://localhost:4321/<endpoint> -H 'Content-Type: application/json' -d '<json>'
-   ```
+6. You should see `app` (8 types) and `supabase` (5 types). If not, debug and fix.
 
-6. When done: `pkill -f "runtime/src/cli.ts.*4321"`
-
-**The blueprints start empty.** You build everything from scratch. The `app.yaml` already declares both grammars (app + supabase) and cross-connections. The `.env` provides Supabase credentials automatically.
+**Everything from here assumes the server is running and both languages are loaded.**
 
 ---
 
-## Critical note about `add-piece`
-
-Pieces added via `vict add-piece` are added to the engine graph but their **properties may not be available to processors**. If you add a query piece with `--property table=messages` and then execute it, the processor might not see those properties and return passthrough data instead of real Supabase results.
-
-To test with **real properties that processors can see**, you must restart the server with the pieces declared in `test-lang-app/supabase-blueprint.yaml`. The files are at:
-- `test-lang-app/blueprint.yaml` (ara-app pieces)
-- `test-lang-app/supabase-blueprint.yaml` (supabase pieces)
-
-After editing a blueprint YAML, restart the server for changes to take effect.
-
-**This behavior (add-piece not syncing properties to grammar) is a known framework limitation. Document it if you encounter it, but don't treat it as a lang-supabase bug — it affects all language modules.**
-
----
-
-## Test Plan
-
-### 1. Discovery — can you understand what's available?
+## Step 1: Discovery — can you understand what's available?
 
 - `vict languages` — do you see both languages? Are type names clear?
 - `vict language supabase` — do you get full type details? Properties? Connections? Contracts?
@@ -131,9 +136,12 @@ After editing a blueprint YAML, restart the server for changes to take effect.
 - `vict language-validate` with the real grammar.yaml — does it pass?
 - `vict language-validate` with a broken grammar (missing name, unknown type in connectsTo) — does it catch it?
 
-### 2. Blueprint query — does real Supabase data come back?
+---
 
-Add a query piece to `supabase-blueprint.yaml`:
+## Step 2: Query — does real Supabase data come back?
+
+Add a query piece to the supabase blueprint YAML, restart the server, and execute:
+
 ```yaml
 pieces:
   - id: load_msgs
@@ -147,7 +155,6 @@ pieces:
       order: id.asc
 ```
 
-Restart server. Execute:
 ```
 vict execute load_msgs --payload '{"conversationId":"conv-1"}'
 ```
@@ -156,7 +163,9 @@ vict execute load_msgs --payload '{"conversationId":"conv-1"}'
 - Try conv-2 — 2 messages from Bob and Carol?
 - Try conv-999 — empty array, not an error?
 
-### 3. Query features — select, order, limit, filter operators
+---
+
+## Step 3: Query features — select, order, limit, filter operators
 
 Test each query property against real data:
 
@@ -167,7 +176,9 @@ Test each query property against real data:
 - `filter: { id: { gte: 4 } }` — messages 4-7?
 - `select: "id, text, conversations(name)"` — foreign key join?
 
-### 4. Insert mutation — can you write real data?
+---
+
+## Step 4: Insert mutation — can you write real data?
 
 Add a mutation piece. Insert a test message:
 ```
@@ -178,7 +189,9 @@ vict execute add_msg --payload '{"conversation_id":"conv-1","text":"Eval test","
 - Query conv-1 again — is the new message there?
 - **Delete it** — add a delete mutation, filter by sender=evaluator, execute.
 
-### 5. Realtime entry point — event shaping and routing
+---
+
+## Step 5: Realtime entry point — event shaping and routing
 
 Inject a fake realtime event:
 ```
@@ -189,7 +202,9 @@ vict execute watch_msgs --payload '{"eventType":"INSERT","table":"messages","new
 - Wire realtime → query with `on: INSERT`. Inject a DELETE event. Is it filtered out?
 - Wire realtime → query without `on`. Inject a DELETE event. Does it pass through?
 
-### 6. Auth-hook entry point
+---
+
+## Step 6: Auth-hook entry point
 
 Inject a fake auth event:
 ```
@@ -198,23 +213,29 @@ vict execute auth_check --payload '{"event":"SIGNED_IN","user":{"id":"alice"},"s
 
 - Does the output match `auth-event` contract (event, user, session)?
 
-### 7. Cross-language flow — data crossing language boundaries
+---
+
+## Step 7: Cross-language flow — data crossing language boundaries
 
 Build: `source (app) → query (supabase) → sink (app)`.
 
-- Add an ara-app source piece to `blueprint.yaml`.
+- Add an ara-app source piece.
 - Wire source to a supabase query piece.
-- Execute at the source.
+- Execute at the source with the right payload.
 - Does real Supabase data reach the app sink?
 
-### 8. Error handling — what happens when things go wrong?
+---
+
+## Step 8: Error handling — what happens when things go wrong?
 
 - Query a non-existent table. What does the error look like?
 - Mutation with `op: delete` and no filter. What happens?
 - Insert with invalid column. What error returns?
 - Wire a `query → sink (error: true)`. Can you trigger the error path?
 
-### 9. Contract validation — do outputs match declared shapes?
+---
+
+## Step 9: Contract validation — do outputs match declared shapes?
 
 For each of the 5 contracts in grammar.yaml:
 - Execute the corresponding piece type.
@@ -222,7 +243,9 @@ For each of the 5 contracts in grammar.yaml:
 - Is every required field present?
 - Are contracts enforced (rejected if wrong) or just documentation?
 
-### 10. Surface gaps — where the docs fail you
+---
+
+## Step 10: Surface gaps — where the docs fail you
 
 As you work, note every moment you:
 - Couldn't find information in the allowed docs
@@ -234,7 +257,9 @@ These are the gaps that matter most.
 
 ---
 
-## Report Format
+## Report
+
+Write your report to `/Users/YBRJ/Desktop/RZ/Vict/docs/plan/phases/17-eval-report-1.md` (round 1). If this is not the first evaluation round, ask the user which round number to use, or check if previous reports exist and increment.
 
 ### What Worked
 
@@ -265,6 +290,7 @@ For each gap:
 
 ## Rules
 
+- Create the test app yourself from scratch (Step 0).
 - Start the server yourself. Kill it when done.
 - Use `vict reset` between scenarios if you want a clean graph. But note: resetting clears engine state, not blueprint state. For pieces with properties, edit the blueprint YAML and restart.
 - Record every command and every response.
@@ -272,3 +298,4 @@ For each gap:
 - Don't skip steps. Don't assume. Test everything.
 - Clean up: delete any test rows you insert. The database should end with 7 messages, 3 conversations, 3 profiles.
 - Do not read source code. If you must, that's a gap.
+- Remove the test app directory when done: `rm -rf /Users/YBRJ/Desktop/RZ/Vict/test-lang-app`

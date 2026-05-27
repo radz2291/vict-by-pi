@@ -1,6 +1,10 @@
 # Phase 17 — Language Module Fix: @vict/lang-supabase
 
-Read the latest evaluation report at `docs/plan/phases/17-eval-report.md`.
+> **This is a spec, not a one-shot instruction.** It's written once and reused for every round of the evaluation loop. It reads whatever the latest evaluation report contains — it doesn't assume specific failures.
+>
+> **It's report-agnostic:** the prompt doesn't contain findings. The agent reads the report at runtime. The triage framework is the same regardless of what the report says.
+
+Read the latest evaluation report. If no specific path is provided, ask the user. Reports are numbered per round: `docs/plan/phases/17-eval-report-1.md`, `17-eval-report-2.md`, etc. Always read the highest-numbered report.
 
 Close every gap. Not just the critical ones — all of them.
 
@@ -56,7 +60,7 @@ Close every gap. Not just the critical ones — all of them.
 
 9. **Clean up.** Delete any test rows you insert. The database should end with 7 messages, 3 conversations, 3 profiles. Reset blueprints to empty when done. Kill the server when done.
 
-10. **Update the report.** When you're done, append a "Fix Summary" section to `docs/plan/phases/17-eval-report.md` listing what you fixed and what remains.
+10. **Update the report.** When you're done, append a "Fix Summary" section to the same report file you read. List what you fixed and what remains. The next evaluator will write a new numbered report, so this summary stays with the round it fixes.
 
 ---
 
