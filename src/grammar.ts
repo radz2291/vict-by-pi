@@ -174,7 +174,10 @@ export class PiServiceGrammar implements BootableGrammar {
   async processNode(node: EngineNode, payload: any): Promise<ProcessResult> {
     const piece = this.pieces.get(node.id);
     if (!piece) {
-      return { result: payload, targets: [] };
+      // Unknown piece (e.g., added via live editing) — forward to outgoing edges
+      const outgoing = this.getOutgoingFn(node.id);
+      const targets = outgoing.map(edge => ({ edgeId: edge.id, payload }));
+      return { result: payload, targets };
     }
 
     const ctx: PiChatProcessorContext = {
@@ -226,6 +229,7 @@ export class PiServiceGrammar implements BootableGrammar {
           name: 'agent',
           description: 'AI assistant powered by Pi SDK. Processes prompts, streams events in real-time.',
           connectsTo: ['chat-store'],
+          requirements: ['pi-sdk'],
           properties: [
             { name: 'model', description: 'Provider/model ID (e.g. anthropic/claude-sonnet-4)' },
             { name: 'thinkingLevel', description: 'Reasoning depth', values: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] },
@@ -356,6 +360,26 @@ export class PiServiceGrammar implements BootableGrammar {
 
     if (piChatEvent) {
       this.emitEvent(piChatEvent);
+    }
+  }
+
+  // ── Live Edit Sync ─────────────────────────────────────────
+
+  /** Sync pieces with engine nodes after live edits */
+  syncPieces(engineNodes: EngineNode[], addedIds: string[], removedIds: string[]): void {
+    for (const id of removedIds) {
+      this.pieces.delete(id);
+    }
+    const myTypes = new Set(this.types);
+    for (const node of engineNodes) {
+      if (addedIds.includes(node.id) && !this.pieces.has(node.id) && myTypes.has(node.type)) {
+        this.pieces.set(node.id, {
+          id: node.id,
+          type: node.type as any,
+          does: node.properties?.does ?? `Live-edited ${node.type}`,
+          properties: node.properties ?? {},
+        });
+      }
     }
   }
 
