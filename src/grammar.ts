@@ -222,6 +222,7 @@ export class PiServiceGrammar implements BootableGrammar {
           name: 'chat-input',
           description: 'User message entry point. Receives text, images, and prompt options.',
           connectsTo: ['agent'],
+          sideEffects: 'none',
           properties: [
             { name: 'kind', description: 'Input variant', values: ['text', 'image', 'multimodal'] },
             { name: 'expandTemplates', description: 'Whether to expand prompt templates before sending' },
@@ -234,6 +235,7 @@ export class PiServiceGrammar implements BootableGrammar {
           name: 'agent',
           description: 'AI assistant powered by Pi SDK. Processes prompts, streams events in real-time.',
           connectsTo: ['chat-store'],
+          sideEffects: 'full',
           requirements: ['pi-sdk'],
           properties: [
             { name: 'model', description: 'Provider/model ID (e.g. anthropic/claude-sonnet-4)' },
@@ -249,6 +251,7 @@ export class PiServiceGrammar implements BootableGrammar {
           name: 'chat-store',
           description: 'Persists conversation history and messages.',
           connectsTo: ['session-control', 'agent'],
+          sideEffects: 'internal-only',
           properties: [
             { name: 'persist', description: 'Persistence mode', values: ['session', 'local'] },
             { name: 'structure', description: 'Expected data shape (informational)' },
@@ -259,6 +262,7 @@ export class PiServiceGrammar implements BootableGrammar {
           name: 'session-control',
           description: 'Imperative session operations — compact, setModel, abort, fork, etc.',
           connectsTo: ['agent', 'session-control'],
+          sideEffects: 'internal-only',
           properties: [
             { name: 'command', description: 'Operation to execute', values: ['compact', 'setModel', 'setThinkingLevel', 'abort', 'steer', 'followUp', 'fork', 'branch', 'newSession', 'switchSession', 'navigateTree', 'dispose'] },
             { name: 'model', description: 'Model ID for setModel command' },
