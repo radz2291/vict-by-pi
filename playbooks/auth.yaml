@@ -4,7 +4,7 @@
 # pieces come from lang-app or other supabase types.
 
 - name: auth-triggered-action
-  tags: [auth-hook, mutation, sink, cross-language]
+  tags: [auth-hook, function, mutation, sink, cross-language]
   when: |
     The task needs to react to authentication events (sign-in, sign-out,
     token refresh) by performing an action like updating a last-seen timestamp,
@@ -15,10 +15,17 @@
     1. Auth event occurs → auth-hook piece fires (entry point)
        - Set event filter: SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, etc.
        - The auth event contains: event, user (object or null), session (object or null)
-    2. Perform action → mutation piece
-       - Use {{user.id}} to access the user's ID for filters
+    2. Transform payload → function with map behavior
+       - CRITICAL: auth-hook outputs {event, user, session} which does NOT match
+         any table schema. You MUST add a function with map behavior between
+         auth-hook and mutation/query to reshape the payload.
+       - The map function extracts only the fields the downstream piece needs.
+       - Example map to extract user fields for a mutation:
+         behavior: { type: map, fields: { id: "{{user.id}}", email: "{{user.email}}", last_login: "now" } }
+    3. Perform action → mutation piece
+       - Use {{user.id}} to access the user's ID for filters (in the map function)
        - Use {{user.email}} or other user fields for dynamic values
-    3. Result → sink to confirm or trigger next step
+    4. Result → sink to confirm or trigger next step
 
     Important wiring rules:
     - auth-hook is an entry point — never wire another piece TO it
@@ -28,10 +35,14 @@
     - TOKEN_REFRESHED fires frequently — avoid heavy operations on it.
     - When a non-matching auth event arrives, output contains skipped: true
       and no downstream delivery occurs.
+    - NEVER wire auth-hook directly to mutation — the auth payload {event, user, session}
+      will be treated as table columns and cause "column not found" errors.
+      Always use a map function in between.
 
     Decision points:
     - Which auth events to handle? → set auth-hook.event
-    - What action to perform? → typically a mutation (update user data)
+    - What fields does the downstream action need? → define in the map function
+    - What action to perform after transformation? → typically a mutation (update user data)
     - Should different events trigger different actions? → use separate wires with on
     - On SIGNED_OUT, user is null — is the downstream action safe with null user?
 
@@ -40,6 +51,12 @@
       - id: ${auth-event}
         type: auth-hook
         does: "Listen for ${event} auth events"
+      - id: ${transform}
+        type: function
+        does: "Extract fields for ${action}"
+        behavior:
+          type: map
+          fields: {}
       - id: ${action}
         type: mutation
         does: "${what to do on auth event}"
@@ -48,12 +65,15 @@
         does: "${what happens after the action}"
     wires:
       - from: ${auth-event}
+        to: ${transform}
+      - from: ${transform}
         to: ${action}
       - from: ${action}
         to: ${output}
 
   choices:
     - "${auth-event}: which auth events (SIGNED_IN, SIGNED_OUT, *)?"
+    - "${transform}: what fields to extract? Map user/session fields to the columns the downstream piece needs (e.g., { id: '{{user.id}}', email: '{{user.email}}' })."
     - "${action}: what mutation — update user data, insert log row, etc?"
     - "${output}: what happens after — confirmation, nothing?"
 
@@ -63,7 +83,7 @@
       changes:
         - remove: { piece: "${action}" }
         - remove:
-            wire: { from: "${auth-event}", to: "${action}" }
+            wire: { from: "${transform}", to: "${action}" }
         - remove:
             wire: { from: "${action}", to: "${output}" }
         - add:
@@ -72,7 +92,7 @@
                 type: query
                 does: "${what user data to load}"
             wires:
-              - from: ${auth-event}
+              - from: ${transform}
                 to: ${load}
               - from: ${load}
                 to: ${output}
@@ -82,6 +102,12 @@
       changes:
         - add:
             pieces:
+              - id: ${signout-transform}
+                type: function
+                does: "${extract sign-out fields}"
+                behavior:
+                  type: map
+                  fields: {}
               - id: ${on-signout}
                 type: function
                 does: "${what happens on sign-out}"
@@ -90,7 +116,9 @@
                 does: "${sign-out result}"
             wires:
               - from: ${auth-event}
-                to: ${on-signout}
+                to: ${signout-transform}
                 on: SIGNED_OUT
+              - from: ${signout-transform}
+                to: ${on-signout}
               - from: ${on-signout}
                 to: ${signout-output}

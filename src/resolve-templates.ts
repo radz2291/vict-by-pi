@@ -47,11 +47,16 @@ export function resolveTemplates(value: any, payload: any): any {
 /**
  * Resolve templates in a single string.
  * `{{fieldName}}` → payload[fieldName]
+ * `{{payload.fieldName}}` → payload[fieldName] (payload. prefix stripped)
  * `{{nested.path}}` → payload.nested.path (dot notation)
  */
 function resolveString(str: string, payload: any): string {
   return str.replace(TEMPLATE_PATTERN, (_match, fieldPath: string) => {
-    const value = getNestedValue(payload, fieldPath);
+    // Strip optional 'payload.' prefix — the payload IS the root object
+    const resolvedPath = fieldPath.startsWith('payload.')
+      ? fieldPath.slice('payload.'.length)
+      : fieldPath;
+    const value = getNestedValue(payload, resolvedPath);
     if (value === undefined) {
       // Keep template literal — Supabase will reject it with a clear error
       return `{{${fieldPath}}}`;

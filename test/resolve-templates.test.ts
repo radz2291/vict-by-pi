@@ -80,6 +80,48 @@ describe('resolveTemplates', () => {
       status: 'active',
     });
   });
+
+  describe('payload. prefix stripping', () => {
+    it('resolves {{payload.field}} the same as {{field}}', () => {
+      const result = resolveTemplates(
+        '{{payload.conversationId}}',
+        { conversationId: 'conv-1' }
+      );
+      expect(result).toBe('conv-1');
+    });
+
+    it('resolves {{payload.field}} in filter objects', () => {
+      const result = resolveTemplates(
+        { conversation_id: '{{payload.conversationId}}' },
+        { conversationId: 'conv-1' }
+      );
+      expect(result).toEqual({ conversation_id: 'conv-1' });
+    });
+
+    it('resolves {{payload.nested.field}} for nested objects', () => {
+      const result = resolveTemplates(
+        '{{payload.user.id}}',
+        { user: { id: 'alice' } }
+      );
+      expect(result).toBe('alice');
+    });
+
+    it('keeps {{payload.field}} literal when field is missing', () => {
+      const result = resolveTemplates(
+        '{{payload.missing}}',
+        { other: 'value' }
+      );
+      expect(result).toBe('{{payload.missing}}');
+    });
+
+    it('resolves mixed {{payload.x}} and {{y}} in same string', () => {
+      const result = resolveTemplates(
+        '{{payload.a}}-{{b}}',
+        { a: 'hello', b: 'world' }
+      );
+      expect(result).toBe('hello-world');
+    });
+  });
 });
 
 describe('getNestedValue', () => {
