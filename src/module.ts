@@ -67,6 +67,7 @@ export interface TypeDefinition {
   properties: { name: string; description?: string; values?: string[]; type?: string }[];
   processor?: string;
   outputFormat?: string;
+  sideEffects?: 'none' | 'internal-only' | 'full';
 }
 
 /** Behavior definition for agent discovery */

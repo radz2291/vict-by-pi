@@ -4,6 +4,7 @@ grammar:
   types:
     - name: source
       description: Entry point for user actions. Triggers flows when fired.
+      sideEffects: none
       connectsTo: [function, fan, gate]
       properties:
         - name: kind
@@ -17,6 +18,7 @@ grammar:
 
     - name: function
       description: Transforms payloads. The workhorse.
+      sideEffects: none
       connectsTo: [function, sink, store, external, fan, gate, join]
       properties:
         - name: handler
@@ -35,6 +37,7 @@ grammar:
 
     - name: sink
       description: Renders data through components.
+      sideEffects: internal-only
       connectsTo: []
       properties:
         - name: format
@@ -50,6 +53,7 @@ grammar:
 
     - name: store
       description: Reactive store. Holds state.
+      sideEffects: internal-only
       connectsTo: [function]
       properties:
         - name: structure
@@ -61,6 +65,7 @@ grammar:
 
     - name: external
       description: Gateway to outside systems.
+      sideEffects: full
       connectsTo: [function]
       properties:
         - name: handler
@@ -76,6 +81,7 @@ grammar:
 
     - name: fan
       description: Split an array into individual items for parallel processing
+      sideEffects: none
       connectsTo: [function, sink, external, fan]
       properties:
         - name: over
@@ -89,6 +95,7 @@ grammar:
 
     - name: join
       description: Collect all fan outputs and emit a single merged result
+      sideEffects: internal-only
       connectsTo: [function, sink, external]
       properties:
         - name: expectedCount
@@ -99,6 +106,7 @@ grammar:
 
     - name: gate
       description: Suspends until external event or timeout.
+      sideEffects: internal-only
       connectsTo: [function, sink, external]
       properties:
         - name: timeout

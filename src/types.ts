@@ -229,7 +229,7 @@ export interface ContractDefinition {
 
 export interface ContractField {
   name: string;
-  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref';
+  type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'ref' | 'any';
   required: boolean;
   values?: string[];
   of?: string;
