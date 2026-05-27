@@ -222,7 +222,7 @@ grammar:
           - "Dynamic filter values MUST use {{payload.field}} syntax. Static filters always return the same data."
           - "single: true returns a single object in data (not an array). The query-result.data type becomes object instead of array. Use this when you expect exactly one row."
           - "Empty data: [] is not an error — it means no rows matched the filter."
-          - "Foreign key joins use dot notation in select: \"id, profiles(email)\". Requires FK relationship to be indexed in PostgREST schema cache."
+          - "Foreign key joins use dot notation in select: \"id, profiles(email)\". If you get error 'Could not find a relationship between X and Y in the schema cache': see resolve-issues procedure."
       build-mutation-flow:
         steps:
           - "Choose entry point (usually ara-app source)"
@@ -273,6 +273,19 @@ grammar:
           - "path with {{payload.field}} lets you build dynamic file paths."
           - "signed-url generates a URL string, not file content. Use download for actual file data."
           - "Storage operations use Supabase Storage RLS, separate from table RLS."
+      resolve-issues:
+        steps:
+          - "If query returns 'Could not find a relationship' error: the FK exists in Postgres but PostgREST hasn't indexed it. Run: supabase db execute --sql \"NOTIFY pgrst, 'reload schema'\""
+          - "If query returns 'Could not find the table' error: the table may not exist or the anon role lacks SELECT permission. Check with: supabase db execute --sql \"GRANT SELECT ON TABLE <table> TO anon\""
+          - "If storage returns empty data for a bucket: the bucket may not exist. Create it with: supabase storage create-bucket <name>"
+          - "If mutation fails with RLS policy violation: the anon role lacks INSERT/UPDATE/DELETE permission. Check policies in Supabase Dashboard or: supabase db execute --sql \"GRANT INSERT ON TABLE <table> TO anon\""
+          - "View current schema and relationships: supabase db execute --sql \"SELECT * FROM information_schema.table_constraints WHERE constraint_type = 'FOREIGN KEY'\""
+          - "Check PostgREST schema cache status: supabase db execute --sql \"SELECT * FROM pg_catalog.pg_notification_queue('\"pgrst\"')\""
+        pitfalls:
+          - "supabase CLI must be linked to your project: supabase link --project-ref <ref>"
+          - "Schema cache reloads are not instant — wait 2-3 seconds after NOTIFY before retrying queries."
+          - "GRANT statements override RLS policies but don't create them. Use Supabase Dashboard for policy management."
+          - "The Supabase CLI has full project access — use service role permissions, not anon. Be careful with GRANT and ALTER statements."
     rules:
       - "Query filters use {{payload.field}} for dynamic values. Static filters always return the same data."
       - "Mutations for update/delete require a filter. Without it, update is a no-op and delete removes ALL rows."
@@ -283,7 +296,7 @@ grammar:
       - "Error signals have shape { pieceId, error, payload, timestamp }. Do NOT wire errors directly to a mutation — the error signal fields won't match table columns and will produce a secondary error. Wire to a sink or function instead."
       - "Supabase errors behave differently depending on wiring. Without an error wire: errors are embedded in the result (query-result.error or mutation-result.error), the execution succeeds (success: true), and normal output flows. With an error wire: errors produce an error signal, the error wire fires, and NO normal output is produced."
       - "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test. Check the database after testing mutations."
-      - "The Supabase client is configured in app.yaml config or via SUPABASE_URL/SUPABASE_ANON_KEY environment variables. All pieces share the same client."
+      - "The Supabase CLI (supabase) is available for project management: schema changes, permissions, storage buckets, schema cache reloads, and SQL execution. Use it to resolve issues that the language module surfaces as errors."
     edge-properties:
       error:
         type: boolean
