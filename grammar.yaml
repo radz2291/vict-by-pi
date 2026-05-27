@@ -199,14 +199,15 @@ grammar:
           - "Config in app.yaml takes priority over environment variables."
       build-cross-language-flow:
         steps:
-          - "In app.yaml, add both languages under languages: with their respective modules"
-          - "Define cross-connections: under each language to declare allowed type pairs between languages"
-          - "Define cross-flows: under app.yaml to wire pieces across languages"
-          - "cross-flows format: { from: '<language-id>/<piece-id>', to: '<language-id>/<piece-id>' [, properties: { on: 'INSERT' }] }"
-          - "Example: cross-flows: [{ from: 'ara-app/my-source', to: 'supabase/my-query' }, { from: 'supabase/my-query', to: 'ara-app/my-sink' }]"
+          - "In app.yaml, add both languages under grammars: with their respective grammar.yaml files"
+          - "Define cross-connections: at top level to declare allowed type pairs between languages"
+          - "Define cross-flows: at top level to wire pieces across languages"
+          - "cross-flows format: named groups with connections array. Each connection uses bare piece IDs (not grammar-prefixed)"
+          - "Example: cross-flows: [{ name: my-flow, connections: [{ from: my-source, to: my-query }, { from: my-query, to: my-sink, on: INSERT }] }]"
         pitfalls:
-          - "Cross-language wires use <language-id>/<piece-id> format, NOT just piece-id"
-          - "cross-connections: declares which type pairs are valid (e.g. ara-app/source → supabase/query)"
+          - "cross-flows connections use bare piece IDs (e.g. from: my-query), NOT grammar-prefixed IDs (e.g. from: supabase/my-query)"
+          - "Each cross-flow requires a unique name field and a connections array"
+          - "cross-connections: declares which type pairs are valid (e.g. app.source → supabase.query)"
           - "cross-flows: defines the actual wires between specific pieces"
           - "Do NOT put cross-language wires in blueprint flows: — they go in app.yaml cross-flows:"
       build-query-flow:
@@ -278,6 +279,7 @@ grammar:
       - "Use on edge property with realtime/auth-hook to route events by type. Without on, all events flow to all downstream pieces."
       - "Storage upload → mutation is the standard pattern for file-plus-metadata. Upload the file, then insert metadata into a tracking table."
       - "Error wires on query/mutation/storage catch Supabase API errors (RLS denials, constraint violations, connection failures). When an error wire exists and Supabase returns an error, the error signal routes to the error wire instead of the normal output."
+      - "Error signals have shape { pieceId, error, payload, timestamp }. Do NOT wire errors directly to a mutation — the error signal fields won't match table columns and will produce a secondary error. Wire to a sink or function instead."
       - "The Supabase client is configured in app.yaml config or via SUPABASE_URL/SUPABASE_ANON_KEY environment variables. All pieces share the same client."
     edge-properties:
       error:
