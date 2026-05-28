@@ -3,6 +3,116 @@
 # Cross-language: auth-hook is an entry point (from lang-supabase), downstream
 # pieces come from lang-app or other supabase types.
 
+- name: auth-multi-load
+  tags: [auth-hook, function, query, sink, cross-language]
+  when: |
+    The task needs to load multiple data sets on a single auth event.
+    Example: on sign-in, load user profile AND conversations AND unread counts;
+    on app open, fetch settings and notifications together.
+    Use this when one auth event needs to trigger multiple independent queries.
+
+  reasoning: |
+    1. Auth event occurs → auth-hook piece fires (entry point)
+       - Set event filter (typically SIGNED_IN or INITIAL_SESSION)
+       - The auth event contains: event, user (object or null), session (object or null)
+    2. Transform payload → function with map behavior
+       - CRITICAL: auth-hook outputs {event, user, session} which does NOT match
+         any table schema. You MUST use a map function to extract the user ID.
+       - The map outputs a payload with just the fields each query needs as filters.
+       - Example: { user_id: "{{user.id}}" } lets both queries use {{payload.user_id}}
+    3. Query data set A → query piece with table and filter
+       - Use {{payload.user_id}} (or whatever the map function outputs) for filters
+    4. Query data set B → second query piece with different table and filter
+       - Wired from the SAME map function output — both queries fire independently
+    5. Output each result → sink pieces for each query result
+
+    Why this pattern exists:
+    - Apps typically need to load 2–5 data sets on sign-in (profile, conversations,
+      settings, notifications, unread counts). Each query is independent.
+    - The map function fans out: its output triggers ALL downstream queries.
+    - Each query produces its own result, delivered to its own sink.
+    - This avoids chaining queries sequentially (slow) or building multiple
+      separate auth-hook flows (redundant entry point).
+
+    Important wiring rules:
+    - auth-hook is an entry point — never wire another piece TO it
+    - The map function MUST come between auth-hook and any query/mutation
+    - Both queries wire from the SAME map function — this creates a fan-out
+    - Each query result goes to its own sink — they execute independently
+    - On SIGNED_OUT: user is null. Use auth-triggered-action for sign-out handling.
+    - NEVER wire auth-hook directly to query — the auth payload fields won't
+      match table columns and will produce filter errors.
+
+    Decision points:
+    - Which auth event? → typically SIGNED_IN or INITIAL_SESSION
+    - What fields does each query need? → define in the map function
+    - First data set? → set query A table and filter
+    - Second data set? → set query B table and filter
+    - Need a third data set? → add another query + sink pair manually after buildPlan
+
+  graph:
+    pieces:
+      - id: ${auth-event}
+        type: auth-hook
+        does: "Listen for ${event} auth events"
+      - id: ${transform}
+        type: function
+        does: "Extract user ID for queries"
+        behavior:
+          type: map
+          fields: {}
+      - id: ${load-a}
+        type: query
+        does: "${first data set to load}"
+      - id: ${output-a}
+        type: sink
+        does: "${what happens with first data set}"
+      - id: ${load-b}
+        type: query
+        does: "${second data set to load}"
+      - id: ${output-b}
+        type: sink
+        does: "${what happens with second data set}"
+    wires:
+      - from: ${auth-event}
+        to: ${transform}
+      - from: ${transform}
+        to: ${load-a}
+      - from: ${load-a}
+        to: ${output-a}
+      - from: ${transform}
+        to: ${load-b}
+      - from: ${load-b}
+        to: ${output-b}
+
+  choices:
+    - "${auth-event}: which auth event triggers the loads (typically SIGNED_IN)?"
+    - "${transform}: what fields to extract? Map {{user.id}} to the field name queries will filter on (e.g., { user_id: '{{user.id}}' })."
+    - "${load-a}: first data set — table, filter (use {{payload.user_id}}), and columns?"
+    - "${output-a}: what happens with the first data set?"
+    - "${load-b}: second data set — table, filter, and columns?"
+    - "${output-b}: what happens with the second data set?"
+
+  variants:
+    - name: auth-multi-load-with-write
+      when: "one of the data sets should be written (e.g., update last_login) instead of queried"
+      changes:
+        - remove: { piece: "${load-b}" }
+        - remove:
+            wire: { from: "${transform}", to: "${load-b}" }
+        - remove:
+            wire: { from: "${load-b}", to: "${output-b}" }
+        - add:
+            pieces:
+              - id: ${write}
+                type: mutation
+                does: "${what to write on auth event}"
+            wires:
+              - from: ${transform}
+                to: ${write}
+              - from: ${write}
+                to: ${output-b}
+
 - name: auth-triggered-action
   tags: [auth-hook, function, mutation, sink, cross-language]
   when: |
