@@ -554,6 +554,7 @@ export class Operator {
         };
         if (wire.error) edgeProps.error = true;
         if (wire.condition) edgeProps.on = wire.condition;
+        if (wire.on) edgeProps.on = wire.on;
 
         add.push({
           from: wire.from,

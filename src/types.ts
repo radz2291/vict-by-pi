@@ -101,6 +101,8 @@ export interface WireDef {
   flow?: string;
   error?: boolean;
   condition?: string;
+  /** Event-type filter for entry points (realtime, auth-hook). Maps to edge.properties.on. */
+  on?: string;
 }
 
 /** Batch edit for raw /edit access */
@@ -234,6 +236,8 @@ export interface PlaybookWire {
   flow?: string;
   error?: boolean;
   condition?: string;
+  /** Event-type filter for entry points (realtime, auth-hook). Maps to edge.properties.on. */
+  on?: string;
 }
 
 export interface PlaybookVariant {
