@@ -51,8 +51,27 @@ Either wider columns or a smarter truncation that preserves key terms from `when
 
 ---
 
+## Gap 3: `on` edge property not passed through buildPlan — FIXED
+
+**Severity:** Moderate
+**Discovered:** Round 4 evaluation
+**Status:** Fixed
+
+### What
+
+The playbook YAML uses `on: SIGNED_OUT` on wires for event-type routing. But the operator's `WireDef` type only had `condition`, and `toEngineBatch` mapped `wire.condition` → `edge.properties.on`. When an agent sent `on: "SIGNED_OUT"` in a wire via `buildPlan`, the `on` field was silently ignored — edges were created without the `on` property, so auth-hook and realtime processors couldn't filter events.
+
+### Fix
+
+Added `on` as an explicit field on `WireDef` and `PlaybookWire` types. Updated `toEngineBatch` to check both `wire.on` and `wire.condition` (backward compat).
+
+**Files:** `agent/src/types.ts`, `agent/src/operator.ts`
+
+---
+
 ## Document History
 
+- **v1.3** (2026-05-28) — Gap 3 fixed: on edge property passed through buildPlan. Storage prerequisites added.
 - **v1.2** (2026-05-28) — Gap 1 reclassified from framework gap to lang-app bug (fixed: dot-notation in resolveExpression). Added Gap 3 (app.yaml docs, out of scope).
 - **v1.1** (2026-05-28) — Gap 1 fixed with post-merge choice pruning
 - **v1.0** (2026-05-28) — Initial documentation from Round 2 evaluation: choices-after-variant, compact truncation
