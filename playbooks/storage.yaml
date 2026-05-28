@@ -37,6 +37,10 @@
     - Storage operations use Supabase Storage RLS, separate from table RLS.
     - The order matters: upload first, then track. If upload fails, no tracking row.
     - If tracking fails after upload succeeds, the file is in storage but untracked.
+    - PREREQUISITE: The storage bucket must exist and have appropriate RLS policies
+      before this flow can work. Create the bucket via Supabase dashboard or API
+      (requires service role key). The anon key alone cannot create buckets.
+      Ensure the bucket allows uploads for the intended auth context.
 
   graph:
     pieces:
