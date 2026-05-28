@@ -482,9 +482,7 @@ async function cmdReset(_args: string[]): Promise<void> {
 async function cmdPlaybooks(_args: string[]): Promise<void> {
   const result = await op.playbooks();
 
-  // Handle new format { patterns, composition } or legacy array
   const patterns = Array.isArray(result) ? result : (result as any).patterns ?? [];
-  const composition = Array.isArray(result) ? [] : (result as any).composition ?? [];
 
   if (format === 'compact') {
     if (!patterns || patterns.length === 0) {
@@ -502,15 +500,6 @@ async function cmdPlaybooks(_args: string[]): Promise<void> {
       console.log(`${name}  ${tags} ${whenShort}`);
     }
     console.log(`\n${patterns.length} playbooks. Use "vict playbook <name>" for details.`);
-
-    if (composition && composition.length > 0) {
-      console.log('\nComposition hints:');
-      for (const hint of composition as any[]) {
-        console.log(`  ${hint.combine.join(' + ')}:`);
-        console.log(`    When: ${hint.when}`);
-        console.log(`    How: ${hint.hint}`);
-      }
-    }
     return;
   }
   print(result);
