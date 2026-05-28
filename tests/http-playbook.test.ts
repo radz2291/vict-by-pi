@@ -72,8 +72,8 @@ describe('HTTP — playbook endpoints', () => {
     expect(result.patterns).toBeDefined();
     expect(Array.isArray(result.patterns)).toBe(true);
     expect(result.patterns.length).toBe(8);
-    expect(result.composition).toBeDefined();
-    expect(result.composition.length).toBeGreaterThan(0);
+    // No composition field — playbooks are self-describing via tags
+    expect(result.composition).toBeUndefined();
 
     // Each catalog entry has name, tags, when
     for (const item of result.patterns) {
@@ -146,6 +146,6 @@ describe('HTTP — playbook endpoints', () => {
     const result = await get(`${server.url}/playbooks`);
 
     expect(result.patterns).toEqual([]);
-    expect(result.composition.length).toBeGreaterThan(0);
+    expect(result.composition).toBeUndefined();
   });
 });

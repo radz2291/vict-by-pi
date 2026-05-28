@@ -3,9 +3,9 @@
 // ============================================================
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { loadPlaybooks, COMPOSITION_GUIDE } from '../src/playbook-loader.js';
+import { loadPlaybooks } from '../src/playbook-loader.js';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const TEST_DIR = join(import.meta.dirname, '__playbook_loader_test__');
 
@@ -220,15 +220,47 @@ describe('Playbook loader', () => {
     expect(entry.variants[0].changes).toHaveLength(2);
   });
 
-  it('COMPOSITION_GUIDE has valid entries with playbook names', () => {
-    expect(COMPOSITION_GUIDE.length).toBeGreaterThan(0);
-    for (const hint of COMPOSITION_GUIDE) {
-      expect(Array.isArray(hint.combine)).toBe(true);
-      expect(hint.combine.length).toBeGreaterThanOrEqual(2);
-      expect(typeof hint.when).toBe('string');
-      expect(hint.when.length).toBeGreaterThan(0);
-      expect(typeof hint.hint).toBe('string');
-      expect(hint.hint.length).toBeGreaterThan(0);
-    }
+  it('playbook tags enable cross-language discovery', () => {
+    // Tags are the discovery mechanism — agents search by tag to find relevant patterns.
+    // No hardcoded composition hints needed; playbooks are self-describing.
+    writeFileSync(join(TEST_DIR, 'playbooks', 'tags-test.yaml'), `
+- name: test-pattern-a
+  tags: [source, function, query]
+  when: "When testing A"
+  reasoning: "Because A"
+  graph:
+    pieces:
+      - id: \${entry}
+        type: source
+        does: "Entry"
+    wires: []
+  choices: []
+  variants: []
+- name: test-pattern-b
+  tags: [mutation, storage, cross-language]
+  when: "When testing B"
+  reasoning: "Because B"
+  graph:
+    pieces:
+      - id: \${writer}
+        type: function
+        does: "Write"
+    wires: []
+  choices: []
+  variants: []
+`);
+    const store = loadPlaybooks([TEST_DIR]);
+    const catalog = store.catalog();
+    const allTags = new Set(catalog.flatMap((e: any) => e.tags));
+    expect(allTags.size).toBeGreaterThan(0);
+    expect(allTags.has('query')).toBe(true);
+    expect(allTags.has('cross-language')).toBe(true);
+    // The two new entries must have tags
+    const entryA = catalog.find((e: any) => e.name === 'test-pattern-a');
+    const entryB = catalog.find((e: any) => e.name === 'test-pattern-b');
+    expect(entryA).toBeDefined();
+    expect(entryA.tags).toContain('query');
+    expect(entryB).toBeDefined();
+    expect(entryB.tags).toContain('cross-language');
   });
 });

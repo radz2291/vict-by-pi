@@ -17,6 +17,7 @@
     "@types/js-yaml": "^4.0.9",
     "@vict/engine": "file:../engine",
     "@vict/grammar": "file:../grammar",
+    "dotenv": "^17.4.2",
     "js-yaml": "^4.1.1"
   },
   "devDependencies": {

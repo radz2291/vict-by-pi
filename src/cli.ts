@@ -429,7 +429,6 @@ async function bootMultiLanguage() {
       blueprintDir: dirname(blueprintPathResolved),
       grammarDir: dirname(grammarPath),
       config: langConfig,
-      offline: true, // multi-language defaults to offline mode for safety
     });
 
     grammarEntries[grammarId] = result;
