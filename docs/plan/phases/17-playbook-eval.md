@@ -198,6 +198,24 @@ For each playbook, resolve the `${variables}` and apply via `vict build-plan`. Y
 5. Does the storage piece process? Does the chain work?
 6. Clean up
 
+### 3f. realtime-passthrough
+
+1. Read the playbook: `vict playbook realtime-passthrough`
+2. Create a plan: realtime watching `messages` for INSERT → map function extracting `id`, `text`, `sender` from `{{new.*}}` → sink
+3. Apply
+4. Execute at the realtime piece with a fake INSERT event payload containing `new: {id, conversation_id, text, sender}`
+5. Does the map function extract the correct fields? Does the sink receive clean row data (not the raw event envelope)?
+6. Clean up
+
+### 3g. auth-multi-load
+
+1. Read the playbook: `vict playbook auth-multi-load`
+2. Create a plan: auth-hook for SIGNED_IN → map extracting user ID → [query profiles, query conversations] → [sink, sink]
+3. Apply
+4. Execute at the auth-hook piece with a fake SIGNED_IN event for user alice
+5. Do both queries fire? Does the profile query return alice's data? Does the conversations query return all 3 conversations?
+6. Clean up
+
 **Record:** Did `buildPlan` succeed for each? Did all pieces and wires get created? Did execution produce expected results?
 
 ---
@@ -210,8 +228,12 @@ For each variant in the playbooks, test the variant merge:
 - `vict playbook query-with-error-handling --variant query-no-error-handling` — does it return a graph with no error pieces?
 - `vict playbook realtime-triggered-query --variant realtime-triggered-mutation` — does it swap query for mutation?
 - `vict playbook realtime-triggered-query --variant realtime-with-event-routing` — does it add the DELETE branch?
+- `vict playbook realtime-triggered-query --variant realtime-with-update-branch` — does it add an UPDATE branch with map → mutation → sink?
+- `vict playbook realtime-passthrough --variant realtime-with-event-routing` — does it add a DELETE branch with its own map and sink?
+- `vict playbook realtime-passthrough --variant realtime-to-mutation` — does it replace sink with mutation + sink?
 - `vict playbook auth-triggered-action --variant auth-load-user-data` — does it swap mutation for query?
 - `vict playbook auth-triggered-action --variant auth-with-event-routing` — does it add the sign-out branch?
+- `vict playbook auth-multi-load --variant auth-multi-load-with-write` — does it replace the second query with a mutation?
 - `vict playbook file-upload-with-metadata --variant upload-only` — does it remove the tracking mutation?
 - `vict playbook mutation-flow --variant mutation-no-error-handling` — does it remove error handling?
 
@@ -232,6 +254,25 @@ The app should:
 4. Verify results against the seed data
 
 **Record:** Could you build a complete app without any manual graph editing? What was missing?
+
+## Step 5b: Build a messaging app (WhatsApp clone)
+
+Using only playbooks, build the core flows of a messaging app. This tests whether the playbook catalog covers a realistic multi-flow application end-to-end.
+
+The app should have these flows, each built from a separate `build-plan` call:
+1. **Load messages** — `query-with-error-handling`: source → query messages for a conversation (ordered by id)
+2. **Send message** — `mutation-flow`: source → insert message into messages table
+3. **Receive message live** — `realtime-passthrough`: realtime watching messages for INSERT → map `{{new.*}}` → sink
+4. **Sign in → load data** — `auth-multi-load`: auth-hook SIGNED_IN → map `{{user.id}}` → [query profiles, query conversations] → [sink, sink]
+
+After building all four flows:
+1. Execute the sign-in flow with `user.id = "alice"`. Verify both profile and conversations load.
+2. Execute the load-messages flow with `conversationId = "conv-1"`. Verify 3 messages returned.
+3. Execute the send-message flow to insert a test message. Verify it was inserted.
+4. Execute the receive-message realtime flow with a fake INSERT event. Verify the map extracts clean row data.
+5. Delete the test message. Verify 7 messages remain.
+
+**Record:** Could you build a 4-flow messaging app using only playbooks? Which flows required improvisation beyond what the playbooks provided?
 
 ---
 
