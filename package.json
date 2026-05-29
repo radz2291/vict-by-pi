@@ -12,8 +12,15 @@
   },
   "dependencies": {
     "@vict/engine": "file:../engine",
-    "@vict/grammar": "file:../grammar",
+    "@vict/grammar": "file:../grammar"
+  },
+  "peerDependencies": {
     "@earendil-works/pi-coding-agent": "^0.74.0"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "typescript": "^5.7.0",
