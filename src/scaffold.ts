@@ -411,6 +411,7 @@ function generatePackageJson(appName: string, languages: LanguageInfo[]): string
     type: 'module',
     scripts: {
       start: 'npx tsx ../runtime/src/cli.ts . --port=4321',
+      vict: 'npx tsx ../agent/src/cli.ts',
     },
     dependencies: deps,
     devDependencies: {
