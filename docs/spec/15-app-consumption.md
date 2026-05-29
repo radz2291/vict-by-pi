@@ -1,0 +1,1007 @@
+# Vict — App Consumption Guide
+
+A complete guide for building applications with Vict languages. Where the language creation guide (spec 11) teaches "how to create a language," this teaches "how to use languages to build an app." The full process from "I want X" to a running graph.
+
+**Prerequisite reading:** `docs/spec/02-principles.md` (the root principle: engine delivers, grammar validates, language processes, app declares).
+
+---
+
+## Section 0: Invoking the CLI
+
+All `vict` commands in this guide are run via the agent CLI. From the Vict monorepo root:
+
+```bash
+# From the Vict/ directory:
+npx tsx agent/src/cli.ts <command> [options]
+
+# Examples:
+npx tsx agent/src/cli.ts init my-app --languages app
+npx tsx agent/src/cli.ts languages
+npx tsx agent/src/cli.ts brief --format compact
+```
+
+**Running from an app directory:** The CLI connects to a running server on `--port` (default 4321). You can run it from any directory, but it must be able to resolve `agent/src/cli.ts`. The simplest approach is to always run from the Vict root.
+
+**Starting the server:** The runtime server is separate from the CLI:
+
+```bash
+# From your app directory (e.g., my-app/):
+npx tsx ../runtime/src/cli.ts . --port=4321
+```
+
+**Shorthand convention:** This guide shows commands as `vict <command>` for readability. Every bare `vict` command means `npx tsx agent/src/cli.ts`.
+
+---
+
+## Section 1: Understanding the Landscape
+
+Before building anything, discover what's available. Vict provides three layers of discovery: what languages exist, what each language offers, and how languages compose.
+
+### 1.1 Discover available languages
+
+The `vict init` command and the agent CLI both know about the four production languages in the monorepo:
+
+| Language | Package | What it provides | Best for |
+|---|---|---|---|
+| **lang-app** | `@vict/lang-app` | 8 types: source, function, sink, store, external, fan, gate, join. 7 behaviors: map, call, write, route, pick, default, template. Effects, handlers, contracts. | General-purpose data flow. Every app needs this. |
+| **lang-ai** | `@vict/lang-ai` | 4 types: chat-input, agent, chat-store, session-control. Pi SDK integration, streaming events. | AI chat flows. Agent-based interaction. |
+| **lang-space** | `@vict/lang-space` | 3 types: container, area, overlay. Layout trees, screen structure. | Spatial layout. UI structure. |
+| **lang-supabase** | `@vict/lang-supabase` | 5 types: query, mutation, realtime, auth-hook, storage. Supabase database, auth, storage integration. | Database operations. Real-time data. File storage. |
+
+### 1.2 Inspect a running app's languages
+
+When a Vict app is running, use the HTTP surface to see what's loaded:
+
+```bash
+# List all loaded languages with type counts
+vict languages
+
+# Full detail of one language — types, connections, contracts, guide
+vict language ara-app
+vict language supabase
+vict language pi-chat
+vict language layout
+```
+
+Each language's detail shows:
+- **Types** — name, description, what it connects to, properties, side effects
+- **Connections** — valid type-to-type wiring rules
+- **Contracts** — named data shapes (input/output guarantees)
+- **Behaviors** — built-in operations that replace custom handlers
+- **Guide** — procedures (step-by-step instructions), rules (gotchas), edge properties
+
+### 1.3 Evaluate whether a language fits
+
+Ask these questions:
+
+1. **Does the type list cover my domain?** If you need "read from database," lang-supabase has `query`. If you need "transform data," lang-app has `function` with behaviors.
+2. **Do the connections allow my flow?** Check `connectsTo` — if `source` can't reach your target type, you need an intermediate type.
+3. **Do the contracts match my data shapes?** If a type promises `query-result` with `{ data, count, error }`, your downstream pieces must handle that shape.
+4. **What side effects does it have?** `sideEffects: full` means real I/O (database writes, API calls). `sideEffects: none` means safe to test freely. This affects how you test and debug.
+5. **Does the guide cover my use case?** Each language's `guide.procedures` documents common workflows. If your flow matches a procedure, follow it.
+
+### 1.4 The language standard
+
+All production languages conform to the language standard (spec 14). This means:
+
+- Every type has a **description** visible to agents
+- Every type has **connectsTo** — the wiring rules are machine-readable
+- **Contracts** exist for types with predictable output shapes
+- **Guides** exist for languages with non-obvious interactions
+- **Error wiring** is implemented for types with external side effects
+- **sideEffects** are declared on every type
+
+If a language doesn't meet the standard, it will have gaps. Check spec 14's audit checklist to verify.
+
+---
+
+## Section 2: Planning the App
+
+### 2.1 Decompose the need into data flows
+
+Every app is a graph of data flows. Start by identifying:
+
+1. **Entry points** — Where does data enter? User actions (source), external events (realtime, auth-hook), chat messages (chat-input)
+2. **Processing** — What transformations happen? Business logic (function + handlers), AI generation (agent), database operations (query, mutation)
+3. **Storage** — What persists? Local state (store), conversation history (chat-store), database tables (mutation)
+4. **Exits** — Where does data leave? Display (sink), external systems (external), file storage (storage)
+
+Write each step as a noun: "Search input → Fetch messages → Display list." Each noun maps to a type.
+
+### 2.2 Map flows to available language types
+
+Use the type descriptions from `vict language <id>` to map each step:
+
+| Human step | Likely type | Language |
+|---|---|---|
+| "User clicks search" | source (kind: tap) | lang-app |
+| "Transform the data" | function (behavior: map) | lang-app |
+| "Run custom logic" | function (handler: my-handler) | lang-app |
+| "Query the database" | query | lang-supabase |
+| "Insert a row" | mutation (op: insert) | lang-supabase |
+| "Watch for changes" | realtime (event: INSERT) | lang-supabase |
+| "Upload a file" | storage (op: upload) | lang-supabase |
+| "Display results" | sink | lang-app |
+| "Hold state" | store | lang-app |
+| "Branch on a value" | function (behavior: route) | lang-app |
+| "Process in parallel" | fan → ... → join | lang-app |
+| "Wait for external event" | gate | lang-app |
+| "Send chat message" | chat-input | lang-ai |
+| "AI processes prompt" | agent | lang-ai |
+| "Save conversation" | chat-store | lang-ai |
+| "Define screen layout" | container / area / overlay | lang-space |
+
+### 2.3 Decide: single language or multi-language?
+
+**Single language** when:
+- The flow stays within one domain (e.g., data transformation pipeline with lang-app alone)
+- All entry points and exits are in one language
+
+**Multi-language** when:
+- You need types from two or more languages (e.g., lang-app sources + lang-supabase queries)
+- The flow crosses domain boundaries (e.g., user action → database → display)
+
+Most non-trivial apps are multi-language. The runtime handles composition via `app.yaml` — you declare `cross-connections` (which type pairs can wire across languages) and `cross-flows` (the actual wires between specific pieces).
+
+### 2.4 Decide: use a playbook or build from scratch?
+
+**Use a playbook when:**
+- Your flow matches a common pattern in the catalog
+- `vict playbooks` shows a pattern whose `when` description matches your task
+- You're building something the language designers anticipated
+
+**Build from scratch when:**
+- No playbook matches your flow
+- You need a custom combination of types
+- You're exploring a novel pattern
+
+Playbooks are faster (3x, per evaluation data). Always check `vict playbooks` first.
+
+### 2.5 Plan cross-language connections
+
+For multi-language apps, plan which types connect across languages:
+
+1. **List cross-language wires** — e.g., "app.source → supabase.query", "supabase.query → app.sink"
+2. **Check validity** — each pair must exist in the target language's type list and the source language's `connectsTo`
+3. **Declare cross-connections** — these go in `app.yaml` under `cross-connections:`
+4. **Declare cross-flows** — the actual wires between specific pieces, also in `app.yaml`
+
+Cross-connections are loaded at boot time. You must restart the server after changing them.
+
+---
+
+## Section 3: Initializing the Project
+
+### 3.1 Create the app skeleton
+
+Use `vict init` to generate a project skeleton from language setup declarations:
+
+```bash
+# Single language
+vict init my-pipeline --languages app
+
+# Multi-language
+vict init my-app --languages app,supabase
+
+# AI chat app
+vict init my-chat --languages app,ai
+
+# Full-stack with layout
+vict init my-fullstack --languages app,supabase,space
+```
+
+What happens:
+
+```
+vict init my-app --languages app,supabase
+        │
+        ▼
+1. Resolve language packages
+   - Find @vict/lang-app in monorepo → read grammar.yaml
+   - Find @vict/lang-supabase in monorepo → read grammar.yaml
+   - Extract setup section from each
+        │
+        ▼
+2. Generate project skeleton
+   my-app/
+     app.yaml           ← merged from language list + setup declarations
+     package.json       ← @vict/runtime + each language package
+     tsconfig.json      ← standard ESM config
+     blueprint.yaml     ← empty skeleton (one per language)
+     .env.example       ← merged from setup.config entries with env vars
+     handlers/
+       .gitkeep         ← created when any language has setup.handlers: true
+```
+
+The scaffold is data-driven: it reads `grammar.yaml` `setup` sections. New languages teach the scaffold without touching scaffold code.
+
+### 3.2 What files get generated
+
+| File | Source | Purpose |
+|---|---|---|
+| `app.yaml` | Merged from all languages | Declares languages, blueprints, cross-connections |
+| `package.json` | Fixed template + language deps | Node.js package with Vict dependencies |
+| `tsconfig.json` | Fixed template | ESM + ES2022 + TypeScript config |
+| `blueprint.yaml` | One per language (from setup.blueprints) | Where pieces and flows are declared |
+| `.env.example` | From setup.config entries with env/secret | Template for required environment variables |
+| `handlers/` | Created if any language has `setup.handlers: true` | Handler files directory |
+| `layout.yaml` | Created if lang-space's setup.extra-files declares it | Layout blueprint for spatial languages |
+
+### 3.3 The generated app.yaml
+
+For `vict init my-app --languages app,supabase`, the generated `app.yaml` looks like:
+
+```yaml
+app:
+  name: my-app
+
+grammars:
+  - id: app
+    file: ../lang-app/grammar.yaml
+  - id: supabase
+    file: ../lang-supabase/grammar.yaml
+    config:
+      url: "${SUPABASE_URL}"
+      key: "${SUPABASE_ANON_KEY}"
+
+blueprints:
+  - grammar: app
+    file: blueprint.yaml
+  - grammar: supabase
+    file: blueprint-supabase.yaml
+
+cross-connections: []
+cross-flows: []
+```
+
+Cross-connections and cross-flows start empty. You fill them based on Section 2.5's planning.
+
+### 3.4 Fill in configuration
+
+After scaffolding:
+
+1. **Copy `.env.example` to `.env`** and fill in real values:
+   ```bash
+   cp .env.example .env
+   # Edit .env with real credentials
+   ```
+
+2. **For languages with config** (e.g., lang-supabase needs `url` and `key`), the app.yaml already maps env vars. Set them in `.env`.
+
+3. **For languages with handlers** (e.g., lang-app), create handler files in `handlers/`:
+   ```typescript
+   // handlers/my-handler.ts
+   export default async function(input: any, ctx: any) {
+     return { result: input.text.toUpperCase() };
+   }
+   ```
+
+4. **Install dependencies:**
+   ```bash
+   cd my-app
+   npm install
+   ```
+
+5. **Boot the app:**
+   ```bash
+   npx tsx ../runtime/src/cli.ts . --port=4321
+   ```
+
+### 3.5 When to customize app.yaml
+
+- **Add cross-connections** when using multiple languages together. Required for any wire between types in different languages.
+- **Add cross-flows** when you have specific pieces that need to connect across languages.
+- **Add config** when a language needs credentials or settings (see `vict language <id>` for what config keys exist).
+- **Override blueprint paths** if you want non-default file names.
+
+---
+
+## Section 4: Building the Graph
+
+### 4.1 Using playbooks
+
+Playbooks encode common graph patterns. The workflow:
+
+```bash
+# 1. Browse available playbooks
+vict playbooks
+
+# 2. Read a playbook that matches your need
+vict playbook search-with-external-api
+
+# 3. Read a variant if needed
+vict playbook search-with-external-api --variant search-with-local-store
+
+# 4. Build the graph from the playbook
+#    The agent reads the playbook's graph, choices, and reasoning,
+#    resolves ${variables} to concrete piece IDs and handler names,
+#    then calls buildPlan with the resolved plan.
+vict build-plan --plan '{
+  "task": "Search messages from API",
+  "sourcePlaybook": "search-with-external-api",
+  "pieces": [
+    {"id": "search-input", "type": "source", "does": "Search input", "kind": "tap", "field": "query"},
+    {"id": "run-search", "type": "function", "does": "Call search API", "behavior": {"type": "call", "url": "https://api.example.com/search", "method": "GET"}},
+    {"id": "show-results", "type": "sink", "does": "Display results", "format": "list"}
+  ],
+  "wires": [
+    {"from": "search-input", "to": "run-search", "carries": "data"},
+    {"from": "run-search", "to": "show-results", "carries": "data"}
+  ],
+  "choices": {},
+  "questions": [],
+  "assumptions": []
+}'
+```
+
+### 4.2 Building from scratch
+
+When no playbook fits, build piece by piece:
+
+```bash
+# 1. Start the server
+npx tsx ../runtime/src/cli.ts . --port=4321
+
+# 2. Check what types are available
+vict brief --format compact
+
+# 3. Add pieces
+vict add-piece search-input source --does "Search input" --kind tap --field query
+vict add-piece run-search function --does "Fetch messages" --behavior '{"type":"call","url":"https://api.example.com/search","method":"GET"}'
+vict add-piece show-results sink --does "Display results" --format list
+
+# 4. Wire pieces
+vict add-wire search-input run-search --carries data
+vict add-wire run-search show-results --carries data
+
+# 5. Test immediately
+vict test search-input --payload '{"query":"hello"}'
+```
+
+#### Behavior syntax for `--behavior`
+
+The `--behavior` flag accepts JSON. The format depends on the behavior:
+
+**All behaviors** — use flat `{"type":"<name>", <field1>: <value1>, <field2>: <value2>}` syntax:
+
+```bash
+# map: each key-value pair is an output field → expression
+vict add-piece transform function --does "Map fields" \
+  --behavior '{"type":"map","greeting":"Hello " + name,"upper":"text"}'
+
+# call: HTTP request fields are top-level
+vict add-piece api-call function --does "Call API" \
+  --behavior '{"type":"call","url":"https://api.example.com/search","method":"GET"}'
+
+# write: store and intent are top-level
+vict add-piece save-msg function --does "Save message" \
+  --behavior '{"type":"write","store":"my-store","intent":"append"}'
+
+# route: field and branches are top-level
+vict add-piece branch function --does "Route by type" \
+  --behavior '{"type":"route","field":"status","branches":{"ok":"success","error":"fail"}}'
+
+# pick: fields is an array
+vict add-piece select function --does "Pick fields" \
+  --behavior '{"type":"pick","fields":["name","email"]}'
+
+# default: values is an object
+vict add-piece defaults function --does "Fill defaults" \
+  --behavior '{"type":"default","values":{"page":1,"limit":20}}'
+
+# template: template is a string with {{field}} references
+vict add-piece greet function --does "Build greeting" \
+  --behavior '{"type":"template","template":"Hello {{name}}, you have {{count}} messages"}'
+```
+
+**Do NOT nest fields under a `fields` or `mapping` key.** The behavior's field names from grammar.yaml (like `mapping`, `url`, `store`, `fields`) go directly as top-level keys in the JSON object.
+
+**Expression resolution in behaviors:**
+- `{{field}}` — resolves to `payload.field` (supports dot notation: `{{user.name}}`)
+- Bare word — resolves to `payload[word]` (e.g., `"text"` → `payload.text`)
+- `'literal'` — single-quoted string passes through as-is
+- `expr + expr` — string concatenation (e.g., `'Hello ' + name`)
+- `{{config.X}}` — resolves from environment config (for `call` behavior)
+
+**Important:** `{{field}}` expressions resolve against the **incoming payload**, not against store data. For store references, use the `params` piece property with `{{storeId.field}}` syntax.
+
+### 4.3 The incremental build loop
+
+Build one piece at a time. Test after each addition:
+
+1. **Add** a piece with `vict add-piece`
+2. **Test** in isolation with `vict test <id> --payload '{...}'`
+3. **Wire** to the previous piece with `vict add-wire`
+4. **Execute** the flow with `vict execute <source-id> --payload '{...}'`
+5. **Verify** the output matches expectations
+6. **Next** piece
+
+This incremental approach catches errors early. A single bad wire is easy to fix. Ten bad wires are a mess.
+
+### 4.4 Multi-language wiring
+
+Multi-language wiring uses the same commands. There are no special flags:
+
+```bash
+# After declaring cross-connections in app.yaml:
+# cross-connections:
+#   - from: app.source
+#     to: supabase.query
+
+# Add pieces from each language
+vict add-piece load-messages query --does "Fetch messages" --property table=messages --property select="id, text"
+vict add-piece search-input source --does "Search input" --kind tap --field query
+
+# Wire across languages — same as within a language
+vict add-wire search-input load-messages --carries data
+```
+
+The engine validates cross-language wires against `cross-connections`. If the type pair isn't declared, the wire is rejected.
+
+**Per-language entry points:** Each language has its own entry point types. You cannot wire a `source` (lang-app) directly to types in other languages that have their own entry points:
+
+| Language | Entry point type | Notes |
+|---|---|---|
+| lang-app | `source` | General-purpose entry point |
+| lang-supabase | `realtime`, `auth-hook` | For database change events and auth lifecycle |
+| lang-ai | `chat-input` | For chat message entry. **Cannot wire `source` → `agent`** — use `chat-input` → `agent` |
+
+For cross-language flows that start from a lang-app source, wire `source → <target-language-type>`. But for AI flows, the entry point must be `chat-input` (not `source`), because `chat-input` is the only type that connects to `agent`.
+
+For cross-flows defined in `app.yaml`, pieces are wired in the `cross-flows` section:
+
+```yaml
+cross-flows:
+  - name: search-flow
+    connections:
+      - from: search-input
+        to: load-messages
+      - from: load-messages
+        to: show-results
+```
+
+### 4.5 Adding error paths
+
+Error wires route failures to handler pieces instead of crashing the flow:
+
+```bash
+# Add an error handler
+vict add-piece log-error function --does "Log errors" --handler log-error
+
+# Wire as an error path (--error flag)
+vict add-wire run-search log-error --error
+
+# Create the handler file
+# handlers/log-error.ts:
+#   export default async function(input, ctx) {
+#     console.error(`Error in ${input.pieceId}: ${input.error}`);
+#     return { logged: true };
+#   }
+```
+
+Error wires use `--error` (or `error: true` in YAML). The error signal has the shape:
+
+```json
+{
+  "pieceId": "run-search",
+  "error": "API returned 500",
+  "payload": { "query": "hello" },
+  "timestamp": "2026-05-29T10:30:00.000Z"
+}
+```
+
+Not every piece needs an error wire. Without one, the flow stops on error. With one, the error signal flows to the error handler instead.
+
+**When to add error wires:**
+- Types with `sideEffects: full` — they touch external systems that can fail
+- Types with `sideEffects: internal-only` — optional, they rarely fail
+- Types with `sideEffects: none` — usually unnecessary, they're pure transforms
+
+**Offline mode limitation:** When Supabase credentials are not configured (offline mode), queries and mutations always return mock data (`data: [], count: 0` for queries, `status: 201` for mutations). Errors cannot be triggered in offline mode. To test error wires, you need real Supabase credentials configured in `.env`.
+
+---
+
+## Section 5: Testing and Debugging
+
+### 5.1 Testing pieces in isolation
+
+`vict test` runs one processor with no side effects (when `sideEffects: none`). No wire routing. No downstream processing. Pure evaluation.
+
+```bash
+# Test a source
+vict test search-input --payload '{"query":"hello"}'
+
+# Test a function
+vict test run-search --payload '{"query":"hello"}'
+
+# Test a query (note: sideEffects: full — may hit real database)
+vict test load-messages --payload '{"table":"messages"}'
+```
+
+The test result shows:
+- `output` — what the processor returned
+- `targets` — where data would flow (edges and payloads)
+- `contract` — whether output matched the declared contract
+- `sideEffects` — the safety level (none, internal-only, full)
+- `error` — any error message
+
+**Warning:** Pieces with `sideEffects: full` still execute real operations during testing. A `mutation` test will write to the database. A `storage` test will upload files. Check `sideEffects` before testing carelessly.
+
+### 5.2 Running the full flow
+
+`vict execute` runs the entire graph from an entry point:
+
+```bash
+# Execute from a source
+vict execute search-input --payload '{"query":"hello"}'
+
+# Execute from any piece
+vict execute run-search --payload '{"query":"hello"}'
+```
+
+The execution result shows:
+- `success` — whether the flow completed without errors
+- `suspended` — whether a gate suspended the flow
+- `events` — all engine events from the execution
+- `errors` — any error messages
+- `duration` — total execution time in milliseconds
+
+### 5.3 Reading the event log
+
+The event log records all engine events since boot (or since last clear):
+
+```bash
+# Read the event log
+vict event-log
+
+# Clear before testing for a clean trace
+vict clear-log
+
+# Then execute
+vict execute search-input --payload '{"query":"hello"}'
+
+# Read the clean trace
+vict event-log
+```
+
+The event log shows data flowing through each piece — what arrived, what was produced, what was delivered. This is the primary debugging tool.
+
+### 5.4 Debugging with trace
+
+`vict trace` shows the graph neighborhood of a piece — all incoming and outgoing wires:
+
+```bash
+vict trace run-search
+```
+
+The trace shows:
+- `receivesFrom` — which pieces send data to this one
+- `flowsTo` — which pieces this one sends data to
+- `contains` — if this is a composition, what's inside
+- `storeState` — if this is a store, what's in it
+
+Use trace to verify your wiring is correct before executing.
+
+### 5.5 Diagnosing with heal
+
+`vict diagnose` analyzes a broken piece and suggests fixes:
+
+```bash
+# Diagnose a piece that's failing
+vict diagnose broken-piece
+
+# Apply the fix
+vict heal --diagnosis '{"pieceId":"broken-piece","symptoms":[...],"rootCause":"...","fix":{...},"confidence":"high"}'
+```
+
+The healer checks for common issues: missing handlers, contract mismatches, dead letters, stuck gates, join timeouts.
+
+### 5.6 The test → fix → retest loop
+
+1. **Clear** the event log: `vict clear-log`
+2. **Execute** the flow: `vict execute <source> --payload '{...}'`
+3. **Read** the event log: `vict event-log`
+4. **Trace** the failing piece: `vict trace <id>`
+5. **Diagnose** if needed: `vict diagnose <id>`
+6. **Fix** the issue (edit handler, add wire, fix property)
+7. **Test** in isolation: `vict test <id> --payload '{...}'`
+8. **Repeat** from step 1
+
+---
+
+## Section 6: Iterating
+
+### 6.1 Live editing
+
+The running graph supports live edits without restart:
+
+```bash
+# Add pieces and wires
+vict add-piece new-fn function --does "New processing step"
+vict add-wire run-search new-fn --carries data
+vict add-wire new-fn show-results --carries data
+
+# Remove pieces (cascade removes connected wires)
+vict remove-piece old-fn --cascade
+
+# Remove a specific wire
+vict remove-wire run-search old-output
+
+# Reset the entire graph to empty
+vict reset
+```
+
+Live edits are atomic: if a batch edit has any error, nothing changes.
+
+### 6.2 State preservation
+
+Edits preserve state:
+- **Stores** keep their data when pieces are added/removed
+- **Gates** stay suspended until resumed or timed out
+- **Join collections** continue collecting after edits
+
+Only `vict reset` clears all state.
+
+### 6.3 When to edit blueprints vs live-edit
+
+**Live-edit** (via `vict add-piece`, `vict add-wire`) when:
+- You're iterating on a running app
+- You want immediate feedback
+- The change is small (add a piece, change a wire)
+
+**Edit blueprints** (edit the YAML files) when:
+- You're making structural changes
+- You need to add cross-connections or cross-flows
+- You want the changes persisted across restarts
+- You need to declare effects or update configuration
+
+After editing a blueprint, restart the server. After editing a handler file, restart the server (handlers are discovered at boot).
+
+### 6.4 Adding new flows to an existing app
+
+1. **Add pieces** for the new flow via `vict add-piece`
+2. **Wire** the new pieces to existing ones via `vict add-wire`
+3. **Test** the new flow from its entry point
+4. **Update the blueprint YAML** to persist the changes (optional — live edits persist in memory until restart)
+
+For multi-language flows:
+1. Add `cross-connections` to `app.yaml` if the new type pair isn't already declared
+2. Add `cross-flows` for the new wires
+3. Restart the server
+
+### 6.5 Adding new languages to an existing app
+
+1. **Install** the language package: `npm install @vict/lang-newlanguage`
+2. **Add** a grammar entry to `app.yaml` under `grammars:`
+3. **Add** a blueprint entry under `blueprints:`
+4. **Add** cross-connections if the new language connects to existing ones
+5. **Restart** the server
+
+---
+
+## Section 7: Real Examples
+
+### 7.1 Single-language app: Data pipeline with lang-app
+
+**Goal:** Build a pipeline that takes user input, transforms it, and displays results.
+
+**Step 1: Discover**
+
+```bash
+vict language ara-app --format compact
+# Shows 8 types: source, function, sink, store, external, fan, gate, join
+# With 7 behaviors: map, call, write, route, pick, default, template
+```
+
+**Step 2: Plan**
+
+```
+User enters text → Transform to uppercase → Display result
+       source    →       function (map)    →      sink
+```
+
+Single language. No playbook needed (simple pipeline).
+
+**Step 3: Initialize**
+
+```bash
+vict init text-transformer --languages app
+cd text-transformer
+npm install
+```
+
+**Step 4: Build**
+
+```bash
+# Start server
+npx tsx ../runtime/src/cli.ts . --port=4321 &
+
+# Build the graph
+vict add-piece text-input source --does "Text input" --kind text --field text
+vict add-piece to-upper function --does "Convert to uppercase" --behavior '{"type":"map","result":"text"}'
+vict add-piece show-result sink --does "Show result" --format single --display result
+
+# Wire
+vict add-wire text-input to-upper --carries data
+vict add-wire to-upper show-result --carries data
+
+# Test
+vict test text-input --payload '{"text":"hello world"}'
+vict execute text-input --payload '{"text":"hello world"}'
+```
+
+**Step 5: Debug**
+
+```bash
+# If output isn't right, trace the flow
+vict trace to-upper
+vict clear-log
+vict execute text-input --payload '{"text":"hello"}'
+vict event-log
+```
+
+**Step 6: Iterate**
+
+```bash
+# Add error handling
+vict add-piece handle-error function --does "Handle errors" --handler log-error
+vict add-wire to-upper handle-error --error
+
+# Create handler
+cat > handlers/log-error.ts << 'EOF'
+export default async function(input: any, ctx: any) {
+  console.error(`Error: ${input.error}`);
+  return { logged: true };
+}
+EOF
+
+# Restart server to load handler, then test
+```
+
+### 7.2 Multi-language app: Messaging with lang-app + lang-supabase
+
+**Goal:** Build a real-time messaging app that stores messages in Supabase and displays them.
+
+**Step 1: Discover**
+
+```bash
+vict languages
+# ara-app: 8 types
+# supabase: 5 types
+
+vict language supabase --format compact
+# Shows: query, mutation, realtime, auth-hook, storage
+# With contracts: query-result, mutation-result, realtime-event, auth-event, storage-result
+```
+
+**Step 2: Plan**
+
+```
+Two flows:
+
+Flow 1 (Send message):
+  User types message → Insert into Supabase → Update message list
+  source (text)      → mutation (insert)     → query (select)
+
+Flow 2 (Real-time updates):
+  New message arrives → Fetch full record → Update display
+  realtime (INSERT)   → query (select)     → sink (list)
+
+Cross-connections needed:
+  - app.source → supabase.mutation
+  - supabase.query → app.sink
+  - supabase.realtime → supabase.query
+```
+
+**Step 3: Initialize**
+
+```bash
+vict init chat-app --languages app,supabase
+cd chat-app
+
+# Fill in Supabase credentials
+cp .env.example .env
+# Edit .env:
+#   SUPABASE_URL=https://your-project.supabase.co
+#   SUPABASE_ANON_KEY=your-anon-key
+
+npm install
+```
+
+**Step 4: Edit app.yaml for cross-connections**
+
+```yaml
+# app.yaml — add cross-connections
+cross-connections:
+  - from: app.source
+    to: supabase.mutation
+  - from: supabase.query
+    to: app.sink
+  - from: supabase.realtime
+    to: supabase.query
+  - from: app.source
+    to: supabase.query
+  - from: supabase.mutation
+    to: supabase.query
+```
+
+**Step 5: Build**
+
+```bash
+# Start server
+npx tsx ../runtime/src/cli.ts . --port=4321 &
+
+# Flow 1: Send message
+vict add-piece send-message source --does "Send message" --kind text --field text
+vict add-piece insert-message mutation --does "Insert message" --property table=messages --property op=insert
+
+# Flow 2: Real-time updates
+vict add-piece new-message realtime --does "New message event" --property table=messages --property event=INSERT
+
+# Shared: Load messages
+vict add-piece load-messages query --does "Load messages" --property table=messages --property select="id, text, created_at" --property order="created_at.asc"
+
+# Display
+vict add-piece show-messages sink --does "Show messages" --format list --display "text, created_at"
+
+# Wire Flow 1: send → insert → reload
+vict add-wire send-message insert-message --carries data
+vict add-wire insert-message load-messages --carries data
+
+# Wire Flow 2: realtime → load → display
+vict add-wire new-message load-messages --condition INSERT --carries realtime-event
+
+# Wire: load → display
+vict add-wire load-messages show-messages --carries query-result
+
+# Also wire send directly to display for immediate feedback
+vict add-wire load-messages show-messages --carries query-result
+
+# Add error handling
+vict add-piece handle-db-error function --does "Handle database errors" --handler db-error-handler
+vict add-wire insert-message handle-db-error --error
+vict add-wire load-messages handle-db-error --error
+```
+
+**Step 6: Test and debug**
+
+```bash
+# Test each piece
+vict clear-log
+vict test send-message --payload '{"text":"Hello world"}'
+vict test insert-message --payload '{"text":"Hello world","table":"messages"}'
+
+# Execute full flow
+vict execute send-message --payload '{"text":"Hello world"}'
+
+# Check results
+vict event-log
+vict stores
+
+# Diagnose if something fails
+vict diagnose insert-message
+```
+
+**Step 7: Iterate**
+
+```bash
+# Add user auth integration
+vict add-piece on-sign-in auth-hook --does "On sign in" --property event=SIGNED_IN
+vict add-piece load-initial query --does "Load initial messages on auth" --property table=messages --property select="id, text, created_at" --property order="created_at.desc" --property limit=50
+
+# Wire: auth → load initial messages → display
+# (requires cross-connection: supabase.auth-hook → supabase.query)
+# Edit app.yaml to add the cross-connection, then restart
+
+vict add-wire on-sign-in load-initial --condition SIGNED_IN
+vict add-wire load-initial show-messages --carries query-result
+```
+
+### 7.3 AI chat flow with lang-ai
+
+**Goal:** Build an AI chat flow that takes user input and returns AI responses.
+
+**Key constraint:** AI flows use `chat-input` as the entry point, not `source`. The `chat-input` type connects only to `agent`.
+
+```bash
+# Initialize with AI language
+vict init my-chat --languages app,ai
+cd my-chat
+npm install
+
+# Edit app.yaml to add cross-connections for ai → app:
+# cross-connections:
+#   - from: ai.agent
+#     to: app.sink
+
+# Start server
+npx tsx ../runtime/src/cli.ts . --port=4321 &
+
+# Build the AI flow
+vict add-piece user-msg chat-input --does "User message" --kind text
+vict add-piece ai-reply agent --does "AI assistant"
+vict add-piece show-reply sink --does "Show AI reply" --format single --display text
+
+# Wire: chat-input → agent → sink
+vict add-wire user-msg ai-reply --carries data
+vict add-wire ai-reply show-reply --carries data
+
+# Test
+vict execute user-msg --payload '{"text":"Hello!"}'
+```
+
+**AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the agent processor returns a result with a non-null `error` field:
+
+```json
+{
+  "role": "assistant",
+  "text": "",
+  "messages": [],
+  "error": "PiService not booted — call boot() first",
+  "timestamp": 1780058561683,
+  "inputText": "Hello!"
+}
+```
+
+This is **not a flow failure** — the execution succeeds (`success: true`). The error field indicates the AI didn't produce a response, but the flow completed normally. The error message explains why no AI response was generated. To get real AI responses, install the Pi SDK and configure API keys.
+
+### 7.4 Key takeaways from the examples
+
+1. **Always start with `vict brief` or `vict language <id>`** — understand what's available before building
+2. **Use playbooks when they fit** — they encode common patterns and prevent mistakes
+3. **Build incrementally** — add one piece, wire it, test it, then move on
+4. **Test with `vict test` before `vict execute`** — catch errors early
+5. **Use the event log for debugging** — `vict clear-log` → `vict execute` → `vict event-log`
+6. **Cross-language wires need `cross-connections` in app.yaml** — plan these upfront
+7. **Handler changes require a server restart** — behavior changes are immediate
+8. **Error wires prevent silent failures** — add them for types with `sideEffects: full`
+9. **AI flows start with `chat-input`, not `source`** — wire `chat-input` → `agent` → `sink`
+10. **Use `--condition` (or `--on`) for conditional wires** — routes events by type (INSERT, SIGNED_IN, etc.)
+11. **Behavior fields go flat in `--behavior` JSON** — no `fields` or `mapping` wrapper needed
+
+---
+
+## Quick Reference
+
+### Command cheat sheet
+
+| What | Command |
+|---|---|
+| Discover languages | `vict languages` |
+| Language detail | `vict language <id>` |
+| Scaffold project | `vict init <name> --languages <list>` |
+| Browse playbooks | `vict playbooks` |
+| Read playbook | `vict playbook <name>` |
+| Add a piece | `vict add-piece <id> <type> [--does <desc>] [--property key=value]` |
+| Add a wire | `vict add-wire <from> <to> [--carries <name>] [--error] [--condition <val>] [--on <val>]` |
+| Remove a piece | `vict remove-piece <id> [--cascade]` |
+| Remove a wire | `vict remove-wire <from> <to>` |
+| Test a piece | `vict test <id> [--payload <json>]` |
+| Run a flow | `vict execute <id> [--payload <json>]` |
+| Build from playbook | `vict build-plan --plan <json>` |
+| Trace graph | `vict trace <id>` |
+| Event log | `vict event-log` |
+| Clear event log | `vict clear-log` |
+| Diagnose issue | `vict diagnose <id>` |
+| Apply fix | `vict heal --diagnosis <json>` |
+| Reset graph | `vict reset` |
+| Validate grammar | `vict language-validate --yaml <yaml-content>` |
+| Validate blueprint | `vict check --yaml <yaml-content>` |
+
+### Cross-reference to other specs
+
+| Topic | Spec |
+|---|---|
+| Framework principles | `docs/spec/02-principles.md` |
+| Language standard (what to expect from languages) | `docs/spec/14-language-standard.md` |
+| Language creation (how languages are built) | `docs/spec/11-language-creation.md` |
+| Playbook creation (how playbooks are built) | `docs/spec/13-playbook-creation.md` |
+| Playbook model (how playbooks work) | `docs/spec/09-playbook.md` |
+| Evaluation methodology | `docs/spec/12-evaluation-loop.md` |
+
+---
+
+## Document History
+
+- **v1.1** (2026-05-29) — Phase 23 fixes: added CLI invocation section (Section 0), fixed behavior syntax (flat format, no `fields` wrapper), added `--condition`/`--on` wire flag documentation, documented AI `chat-input` entry point constraint, added AI offline mode behavior, added offline error handling limitation, added per-language entry point table, added Section 7.3 AI chat example.
+- **v1.0** (2026-05-29) — Initial version. Mirrors spec 11 in depth and structure. Covers all 7 sections with real commands and real language capabilities.
