@@ -22,11 +22,24 @@ npx tsx agent/src/cli.ts brief --format compact
 
 **Running from an app directory:** The CLI connects to a running server on `--port` (default 4321). You can run it from any directory, but it must be able to resolve `agent/src/cli.ts`. The simplest approach is to always run from the Vict root.
 
-**Starting the server:** The runtime server is separate from the CLI:
+**Starting the server:** The runtime server is separate from the CLI. Run from your app directory:
 
 ```bash
 # From your app directory (e.g., my-app/):
 npx tsx ../runtime/src/cli.ts . --port=4321
+```
+
+The generated `package.json` also includes a `start` script:
+
+```bash
+npm start  # equivalent to the above
+```
+
+**Path resolution note:** The `../runtime/src/cli.ts` path resolves relative to your app directory inside the monorepo. If you get `ERR_MODULE_NOT_FOUND`, verify you're running from the app directory (not the Vict root). If needed, use an absolute path:
+
+```bash
+# Absolute path fallback (from any directory):
+npx tsx /path/to/Vict/runtime/src/cli.ts /path/to/your-app --port=4321
 ```
 
 **Shorthand convention:** This guide shows commands as `vict <command>` for readability. Every bare `vict` command means `npx tsx agent/src/cli.ts`.
@@ -177,6 +190,34 @@ For multi-language apps, plan which types connect across languages:
 
 Cross-connections are loaded at boot time. You must restart the server after changing them.
 
+#### Common cross-connection patterns
+
+When combining lang-app with other languages, these type pairs are the most frequently needed. Include all pairs that your flows use:
+
+**lang-app + lang-supabase:**
+
+| From | To | Use case |
+|---|---|---|
+| `app.source` | `supabase.query` | User action triggers a database read |
+| `app.source` | `supabase.mutation` | User action triggers a database write |
+| `supabase.query` | `app.sink` | Display query results |
+| `supabase.query` | `app.function` | Transform query results before display |
+| `supabase.mutation` | `app.sink` | Show mutation confirmation |
+| `supabase.mutation` | `app.function` | Process mutation result |
+| `supabase.query` | `supabase.query` | Chain queries (e.g., after mutation, reload) |
+| `supabase.mutation` | `supabase.query` | After write, re-read data |
+
+**lang-app + lang-ai:**
+
+| From | To | Use case |
+|---|---|---|
+| `ai.agent` | `app.sink` | Display AI response in UI |
+| `ai.agent` | `app.function` | Transform AI response before display |
+
+Note: `chat-input` → `agent` and `agent` → `chat-store` are within-language connections (lang-ai only) — no cross-connection needed for those.
+
+**lang-app + lang-supabase + lang-ai:** Combine all entries from both tables above.
+
 ---
 
 ## Section 3: Initializing the Project
@@ -264,6 +305,35 @@ cross-flows: []
 ```
 
 Cross-connections and cross-flows start empty. You fill them based on Section 2.5's planning.
+
+#### Blueprint flow format
+
+Blueprint YAML files use a structured flow format with `name`, `does`, and `connections` array. **Do not use flat `from/to` pairs** — each flow must have a name and a connections array:
+
+```yaml
+# ✅ CORRECT — structured flow format
+flows:
+  - name: load-messages-flow
+    does: Load messages for display
+    connections:
+      - from: load-trigger
+        to: load-messages
+        carries: data
+      - from: load-messages
+        to: show-results
+        carries: query-result
+
+# ❌ WRONG — flat from/to pairs (these produce no edges)
+flows:
+  - from: load-trigger
+    to: load-messages
+```
+
+The `name` field is required for each flow — it scopes edge IDs and appears in graph exports. The `does` field is a human-readable description. The `connections` array contains the actual wires.
+
+**Within-language vs cross-language:** In multi-language apps:
+- **Within-language flows** (e.g., `chat-input → agent` within lang-ai) go in the blueprint file for that language, using the structured format above.
+- **Cross-language flows** (e.g., `source (app) → query (supabase)`) go in `app.yaml` under `cross-flows:`, which uses a similar structured format with `name` and `connections`.
 
 ### 3.4 Fill in configuration
 
@@ -649,7 +719,7 @@ Edits preserve state:
 - **Gates** stay suspended until resumed or timed out
 - **Join collections** continue collecting after edits
 
-Only `vict reset` clears all state.
+`vict reset` removes all pieces and wires but **preserves store data**. Store contents survive across resets. This is intentional — store data represents accumulated state that may be expensive to regenerate. To fully clear everything, restart the server (which reboots from blueprints with empty stores).
 
 ### 6.3 When to edit blueprints vs live-edit
 
@@ -858,18 +928,89 @@ vict add-wire send-message insert-message --carries data
 vict add-wire insert-message load-messages --carries data
 
 # Wire Flow 2: realtime → load → display
-vict add-wire new-message load-messages --condition INSERT --carries realtime-event
+vict add-wire new-message load-messages --on INSERT --carries realtime-event
 
 # Wire: load → display
-vict add-wire load-messages show-messages --carries query-result
-
-# Also wire send directly to display for immediate feedback
 vict add-wire load-messages show-messages --carries query-result
 
 # Add error handling
 vict add-piece handle-db-error function --does "Handle database errors" --handler db-error-handler
 vict add-wire insert-message handle-db-error --error
 vict add-wire load-messages handle-db-error --error
+```
+
+**Persisting to blueprints:** The live-edited pieces above can be persisted by editing the blueprint YAML files. Each language's pieces go in their own blueprint file; cross-language wires go in `app.yaml` under `cross-flows:`. Here's how the persisted version would look:
+
+```yaml
+# blueprint.yaml (lang-app pieces)
+pieces:
+  - id: send-message
+    type: source
+    does: Send message
+    kind: text
+    field: text
+  - id: show-messages
+    type: sink
+    does: Show messages
+    format: list
+    display: "text, created_at"
+  - id: handle-db-error
+    type: function
+    does: Handle database errors
+    handler: db-error-handler
+
+flows: []  # no within-app wires in this example
+```
+
+```yaml
+# blueprint-supabase.yaml
+pieces:
+  - id: insert-message
+    type: mutation
+    does: Insert message
+    table: messages
+    op: insert
+  - id: new-message
+    type: realtime
+    does: New message event
+    table: messages
+    event: INSERT
+  - id: load-messages
+    type: query
+    does: Load messages
+    table: messages
+    select: "id, text, created_at"
+    order: created_at.asc
+
+flows: []  # no within-supabase wires in this example
+```
+
+```yaml
+# app.yaml — cross-flows connect pieces across languages
+cross-flows:
+  - name: send-message-flow
+    connections:
+      - from: send-message
+        to: insert-message
+      - from: insert-message
+        to: load-messages
+      - from: load-messages
+        to: show-messages
+        carries: query-result
+      - from: insert-message
+        to: handle-db-error
+        error: true
+      - from: load-messages
+        to: handle-db-error
+        error: true
+  - name: realtime-flow
+    connections:
+      - from: new-message
+        to: load-messages
+        on: INSERT
+      - from: load-messages
+        to: show-messages
+        carries: query-result
 ```
 
 **Step 6: Test and debug**
@@ -902,7 +1043,7 @@ vict add-piece load-initial query --does "Load initial messages on auth" --prope
 # (requires cross-connection: supabase.auth-hook → supabase.query)
 # Edit app.yaml to add the cross-connection, then restart
 
-vict add-wire on-sign-in load-initial --condition SIGNED_IN
+vict add-wire on-sign-in load-initial --on SIGNED_IN
 vict add-wire load-initial show-messages --carries query-result
 ```
 
@@ -911,6 +1052,8 @@ vict add-wire load-initial show-messages --carries query-result
 **Goal:** Build an AI chat flow that takes user input and returns AI responses.
 
 **Key constraint:** AI flows use `chat-input` as the entry point, not `source`. The `chat-input` type connects only to `agent`.
+
+**Grammar note:** The `agent` type connects to `chat-store` within lang-ai. To display AI output in an app sink, you need a cross-connection from `ai.agent` to `app.sink`. Alternatively, end the flow at `chat-store` (which persists conversation history) and display from there.
 
 ```bash
 # Initialize with AI language
@@ -929,14 +1072,55 @@ npx tsx ../runtime/src/cli.ts . --port=4321 &
 # Build the AI flow
 vict add-piece user-msg chat-input --does "User message" --kind text
 vict add-piece ai-reply agent --does "AI assistant"
+vict add-piece chat-history chat-store --does "Conversation history" --property persist=session
 vict add-piece show-reply sink --does "Show AI reply" --format single --display text
 
-# Wire: chat-input → agent → sink
+# Wire: chat-input → agent → chat-store (within lang-ai)
 vict add-wire user-msg ai-reply --carries data
+vict add-wire ai-reply chat-history --carries data
+
+# Wire: agent → sink (cross-language, requires ai.agent → app.sink cross-connection)
 vict add-wire ai-reply show-reply --carries data
 
 # Test
 vict execute user-msg --payload '{"text":"Hello!"}'
+```
+
+**Persisting to blueprints:** The AI flow can be split between the AI blueprint and cross-flows:
+
+```yaml
+# blueprint-ai.yaml (within-language AI pieces and flows)
+pieces:
+  - id: user-msg
+    type: chat-input
+    does: User message
+    kind: text
+  - id: ai-reply
+    type: agent
+    does: AI assistant
+  - id: chat-history
+    type: chat-store
+    does: Conversation history
+    persist: session
+
+flows:
+  - name: ai-chat-flow
+    does: AI chat pipeline
+    connections:
+      - from: user-msg
+        to: ai-reply
+      - from: ai-reply
+        to: chat-history
+```
+
+```yaml
+# app.yaml — cross-flow for agent → sink (cross-language)
+cross-flows:
+  - name: ai-display-flow
+    connections:
+      - from: ai-reply
+        to: show-reply
+        carries: data
 ```
 
 **AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the agent processor returns a result with a non-null `error` field:
@@ -1012,5 +1196,6 @@ This is **not a flow failure** — the execution succeeds (`success: true`). The
 
 ## Document History
 
+- **v1.2** (2026-05-29) — Phase 23 fixes: fixed `build-plan` behavior handling (flat format now preserved), added cross-connection reference tables (Section 2.5), added blueprint flow format documentation with correct structured syntax (Section 3.3), added within-language vs cross-language flow clarification, fixed AI chat example to show `agent → chat-store` as within-language wire and `agent → sink` as cross-language wire with cross-connection (Section 7.3), added server path troubleshooting (Section 0), fixed `vict reset` state preservation description (Section 6.2), fixed `--condition` to `--on` in examples, added blueprint persistence examples for messaging and AI flows.
 - **v1.1** (2026-05-29) — Phase 23 fixes: added CLI invocation section (Section 0), fixed behavior syntax (flat format, no `fields` wrapper), added `--condition`/`--on` wire flag documentation, documented AI `chat-input` entry point constraint, added AI offline mode behavior, added offline error handling limitation, added per-language entry point table, added Section 7.3 AI chat example.
 - **v1.0** (2026-05-29) — Initial version. Mirrors spec 11 in depth and structure. Covers all 7 sections with real commands and real language capabilities.

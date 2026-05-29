@@ -1,363 +1,533 @@
 # Phase 19 — Language Audit
 
-**Auditor:** Fresh agent (no prior context)
 **Date:** 2026-05-29
+**Auditor:** Fresh agent (systems-architect)
 **Standard:** `docs/spec/14-language-standard.md` v1.0
+**Scope:** lang-app, lang-ai, lang-space, lang-supabase
+
+---
+
+## Methodology
+
+Each language was audited against the 44-item checklist in the standard. Scores:
+
+- **Pass** — item exists and meets the standard
+- **Partial** — item exists but is incomplete or inaccurate
+- **Fail** — item is missing entirely
+- **N/A** — item doesn't apply (documented why)
+- **Unverifiable** — cannot verify from grammar.yaml/playbooks/types.ts alone (gap in the standard)
+
+Items I could not verify from allowed files are flagged. These represent standard gaps — the standard claims everything is "verifiable by reading grammar.yaml, its playbooks, and the HTTP surface — no source code inspection required," but some items require source access.
 
 ---
 
 ## lang-app Scorecard
 
-**Language:** `@vict/lang-app` (name: `ara-app`)
-**Types:** 8 — source, function, sink, store, external, fan, gate, join
-**Test suite:** 181 tests (180 pass, 1 fail)
+**Types (8):** source, function, sink, store, external, fan, gate, join
+**Test count:** 181 (12 files)
+**Playbooks:** 3 files (data-flow, control-flow, error-handling)
+**Dependencies:** @vict/engine, @vict/grammar
 
-### Mandatory
+### grammar.yaml completeness
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| M1 | grammar.yaml parses | ✅ Pass | `name: ara-app`, `types:` present. 8 types. |
-| M2 | Every type has name + description | ✅ Pass | All 8 types have descriptions. |
-| M3 | Every type has connectsTo | ✅ Pass | All types have `connectsTo`. `sink` has `[]` (terminal — correct). |
-| M4 | Every type has corresponding processor | ✅ Pass | 8 processor files in `src/processors/` matching all 8 types. |
-| M5 | id matches name in grammar.yaml | ⚠️ Cannot verify without reading grammar.ts | Standard says verify by booting. Would need to read source code beyond types.ts. **Flag: standard verification method for M5 requires source code access.** |
-| M6 | validConnections derived from grammar.yaml | ⚠️ Same as M5 | Cannot verify without reading grammar.ts. |
-| M7 | Processors handle missing piece data | ⚠️ Same as M5 | Cannot verify without reading processor source. |
-| M8 | Dependencies are engine + grammar only | ✅ Pass | `package.json` has only `@vict/engine` and `@vict/grammar`. |
-| M9 | Factory exports createLanguage | ✅ Pass | `index.ts` exports `createLanguage` from `module.js`. |
-| M10 | Minimum 5 tests per type | ✅ Pass | 181 total across 12 test files. Tests cover source, function, sink, store, external, fan, gate, join through `module.test.ts` (21 tests), `behaviors.test.ts` (72), `error-wiring.test.ts` (10), `full-stack.test.ts` (4), `hard-patterns.test.ts` (18), etc. Well above 5/type. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 1 | `name` exists, unique | M1 | **Pass** | `name: ara-app` — unique among all four languages |
+| 2 | `types` exists with ≥1 type | M1 | **Pass** | 8 types declared |
+| 3 | Every type has `description` | M2 | **Pass** | All 8 types have one-sentence descriptions |
+| 4 | Every type has `connectsTo` | M3 | **Pass** | All types have connectsTo arrays. `sink` has `[]` (terminal) — correct |
+| 5 | Every property has description | E1 | **Pass** | All properties across all types have descriptions |
+| 6 | Constrained values use `values` | E1 | **Pass** | `source.kind`, `sink.format`, `store.persist`, `mutation.op` all use `values` |
+| 7 | Non-string types use `type` | E1 | **Pass** | `function.params` → `type: map`, `function.contains` → `type: composition`, `fan.over` → `type: string` |
+| 8 | `sideEffects` declared | E13 | **Pass** | All 8 types declare sideEffects (none/internal-only/full). External is `full` |
+| 9 | `effects` declared | O1 | **Pass** | 6 effects declared (auth, validation, loading, caching, error, logging) |
+| 10 | `behaviors` declared | O2 | **Pass** | 7 behaviors (map, call, write, route, pick, default, template) with full field docs |
+| 11 | `setup` declared | — | **Pass** | Has handlers, blueprints, extra-files. No config (N/A — no external service) |
 
-**Mandatory summary: 7 pass, 3 blocked on source access.**
+### Contract accuracy
 
-> **Gap in standard:** M5, M6, M7 require reading `grammar.ts` and processor files to verify. The standard says "every item is verifiable by reading grammar.yaml, its playbooks, and the HTTP surface — no source code inspection required" but these items contradict that claim. The only practical verification would be booting the language and executing test scenarios. Recommend: (a) clarify M5/M6 as "verify by booting" in the standard, or (b) add `processor` field as mandatory on each type in grammar.yaml so M4/M7 can be verified from grammar.yaml alone.
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 12 | Contracts for predictable output | E2 | **Pass** | `error-signal` contract declared. Per-language rules: handler output varies → minimal contracts correct |
+| 13 | Contract field types match reality | E3 | **Unverifiable** | Cannot verify without executing processors. Contract has pieceId (string), error (string), payload (object), timestamp (string) — looks reasonable |
+| 14 | `required` matches reality | E3 | **Unverifiable** | Same — needs live testing |
+| 15 | Conditional shapes documented | E3 | **Pass** | `fan` has `outputFormat` documenting wrap shape. `join` has `outputFormat` documenting collection shape |
+| 16 | No useless contract fields | E3 | **Unverifiable** | Needs live testing |
 
-### Expected
+### Guide quality
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| E1 | Every property has description | ✅ Pass | All properties across all 8 types have descriptions. `values` used correctly (source.kind, sink.format, etc.). `type` annotations present for `composition` (function.contains) and `map` (function.params, external.config). |
-| E2 | Contracts for predictable output | ✅ Pass | 1 contract (`error-signal`) — correct per per-language rules. Handler output varies, so only error-signal is the stable shape. |
-| E3 | Contracts match reality | ⚠️ Cannot fully verify | error-signal contract fields (pieceId, error, payload, timestamp — all required, all string/object) look reasonable. Cannot confirm without runtime testing. |
-| E4 | Guide with procedures | ✅ Pass | 3 procedures: `add-handler`, `debug-flow`, `resume-gate`. Each has `steps` and `pitfalls`. |
-| E5 | Guide rules | ✅ Pass | 11 rules, all specific to this language. Examples: "Fan outputs must be collected by a join", "Fan strips parent context", "A function piece can have a handler OR a behavior — never both". Good — these are real gotchas, not generic rules. |
-| E6 | Error wiring implemented | ⚠️ Cannot verify without source | Standard requires testing error wire behavior. Would need to boot server and test. The guide says "Error paths are optional. No error wire = flow stops on error." but doesn't explain what happens with error wires present. **Partial — guide doesn't fully document both behaviors.** |
-| E7 | Error signal contract | ✅ Pass | `error-signal` contract with pieceId, error, payload, timestamp — all required. |
-| E8 | edge-properties documented | ✅ Pass | 4 properties: `error` (boolean), `on` (string), `carries` (string), `mapping` (table). All with type, description, and example. |
-| E9 | At least 5 tests per type pass | ⚠️ Partial | 180/181 pass. 1 test failing: `behaviors.test.ts > call behavior > resolves config references in headers`. This is a real bug — config template resolution for headers is broken. |
-| E10 | Playbooks for combinable types | ✅ Pass | 8 playbooks across 3 files. lang-app has 8 types that combine into many patterns — playbooks required and present. |
-| E11 | Playbook coverage | ⚠️ Partial | See analysis below. |
-| E12 | Cross-language connections | N/A | lang-app is self-contained. Cross-language optional per per-language rules. |
-| E13 | sideEffects declared | ✅ Pass | All 8 types have sideEffects: source/none, function/none, sink/internal-only, store/internal-only, external/full, fan/none, join/internal-only, gate/internal-only. |
-| E14 | Configuration/credentials docs | N/A | lang-app has no external service. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 17 | At least one procedure with steps | E4 | **Pass** | 7 procedures: add-handler, debug-flow, resume-gate, build-store-flow, build-external-flow, build-fan-join-flow, resolve-issues |
+| 18 | Per-type build procedure | O4 | **Pass** | Dedicated procedures for store, external, fan-join flows. Source/function/sink/gate covered in playbooks and general patterns |
+| 19 | Cross-language build procedure | E12 | **N/A** | lang-app is self-contained (has its own entry/exit). Cross-language optional per standard |
+| 20 | Configuration/credentials procedure | E14 | **N/A** | No external service configuration needed |
+| 21 | Pitfalls are honest | E4 | **Pass** | Specific, real gotchas: "handler AND behavior = behavior wins", "fan strips parent context", "write behavior + wire = duplicates" |
+| 22 | Rules are specific | E5 | **Pass** | 12 rules, all specific. Examples: "Fan outputs must be collected by a join", "A function piece can have a handler OR a behavior — never both" |
+| 23 | edge-properties documented | E8 | **Pass** | 4 properties (error, on, carries, mapping) with type, description, example |
+| 24 | Troubleshooting procedure | O5 | **Pass** | `resolve-issues` procedure with 8 specific issues and commands |
 
-**E11 Playbook coverage detail:**
+### Error wiring
 
-| Type | In playbook graph? | Coverage |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 25 | Processors route errors to error wires | E6 | **Unverifiable** | Cannot read processor source. grammar.yaml documents error edge property and behavior in rules |
+| 26 | Error signal contract matches reality | E7 | **Pass** | `error-signal` contract with pieceId, error, payload, timestamp — all required |
+| 27 | Guide documents error wire behavior | E6 | **Pass** | Rules: "Error paths are optional. No error wire = flow stops on error." edge-properties documents error wire. error-handling playbooks show usage |
+| 28 | Error wiring for sideEffects: full types | E6 | **Pass** | `external` (sideEffects: full) covered in error-handling playbooks and external-integration playbook |
+
+### Playbook coverage
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 29 | Playbooks exist | E10 | **Pass** | 3 files, 6 base patterns |
+| 30 | Every type in ≥1 playbook | E11 | **Pass** | source ✅, function ✅, sink ✅, store ✅, external ✅, fan ✅, join ✅, gate ✅ |
+| 31 | Entry-point types have downstream patterns | E11 | **Pass** | `source` starts multiple playbooks (external-integration, search-with-external-api, store-then-read, human-approval, parallel-processing) |
+| 32 | Side-effectful types have error playbooks | E11 | **Pass** | `external` has error variants in external-integration and error-handling.yaml |
+| 33 | Playbooks have required structure | E10 | **Pass** | All have name, tags, when, reasoning, graph (pieces + wires), choices |
+| 34 | Variants for common modifications | O7 | **Pass** | 10 variants across 3 files (e.g., approval-with-timeout, search-with-local-store, error-store-with-notify) |
+| 35 | No playbooks for declarative languages | — | **N/A** | lang-app is not declarative |
+
+### Cross-language readiness
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|---|
+| 36 | Cross-connections in app.yaml | E12 | **N/A** | lang-app is self-contained. Cross-language optional |
+| 37 | Cross-language flows in guide | E12 | **N/A** |  |
+| 38 | Processors return targets for cross-language | E12 | **N/A** |  |
+
+### Setup declaration
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 39 | setup.config complete | — | **N/A** | No external service, no config needed |
+| 40 | setup.config maps env vars | — | **N/A** |  |
+| 41 | setup.handlers correct | — | **Pass** | `handlers: true` |
+| 42 | setup.blueprints with descriptions | — | **Pass** | 1 blueprint, default, with description |
+| 43 | setup.extra-files listed | — | **Pass** | handlers/.gitkeep with description |
+| 44 | Scaffold can generate from setup | — | **Pass** | Can generate app.yaml, blueprint, handlers/ dir |
+
+### Mandatory items summary
+
+| # | Check | Score |
 |---|---|---|
-| source | ✅ | 5 playbooks (search, pipeline, store-then-read, approval, parallel) |
-| function | ✅ | All 8 playbooks |
-| sink | ✅ | 7 playbooks |
-| store | ✅ | 3 playbooks (store-then-read, error-to-local-store, parallel variant) |
-| fan | ✅ | 1 playbook (parallel-processing) |
-| join | ✅ | 1 playbook (parallel-processing) |
-| gate | ✅ | 1 playbook (human-approval) |
-| external | ❌ | NOT in any playbook graph | 
+| M1 | grammar.yaml parses | **Pass** |
+| M2 | Types have name + description | **Pass** |
+| M3 | Types have connectsTo | **Pass** |
+| M4 | Every type has processor | **Pass** (8 processors in src/processors/) |
+| M5 | id matches grammar.yaml name | **Unverifiable** — requires reading grammar.ts |
+| M6 | validConnections derived from grammar.yaml | **Unverifiable** — requires reading grammar.ts |
+| M7 | Processors handle missing piece data | **Unverifiable** — requires reading processor source |
+| M8 | Dependencies engine + grammar only | **Pass** |
+| M9 | Factory exports createLanguage | **Pass** |
+| M10 | ≥5 tests per type | **Pass** — 181 total across 8 types (~22/type avg). Suite passes clean |
 
-`external` has `sideEffects: full` but no playbook shows how to use it as a piece in a graph. The `error-to-external-service` playbook uses `function` with `call` behavior, not the `external` type. The `external` tag on that playbook is misleading — it refers to the call behavior's destination, not the grammar type.
+### lang-app Gaps
 
-**Fix needed:** Add a playbook showing `external` type usage (e.g., `source → external → sink` for request/response patterns), or document in the guide that `external` is for non-HTTP integrations and `call` behavior handles HTTP.
+**None critical.** lang-app is a mature, well-documented language that passes most items.
 
-**Expected summary: 9 pass, 3 partial, 1 N/A.**
-
-### Optional
-
-| # | Check | Result | Notes |
-|---|---|---|---|
-| O1 | Effects declared | ✅ Pass | 6 effects: auth, validation, loading, caching, error, logging. |
-| O2 | Behaviors declared | ✅ Pass | 7 behaviors: map, call, write, route, pick, default, template. Full field documentation with `body` on `call`. |
-| O3 | outputFormat on types | ✅ Pass | `fan` and `join` have `outputFormat`. Non-obvious shapes documented. |
-| O4 | Per-type build procedures | ❌ Fail | Only 3 procedures. No per-type procedure for store, external, fan, join, gate. |
-| O5 | Troubleshooting procedure | ❌ Fail | No troubleshooting procedure. The `debug-flow` procedure is close but not specific to error resolution. |
-| O6 | Integration tests | ✅ Pass | `full-stack.test.ts` (4 tests) + `join-merge.test.ts` (4 tests) cover multi-piece flows. |
-| O7 | Playbook variants | ✅ Pass | 7 variants across 8 playbooks (approval-with-timeout, parallel-with-error-capture, etc.). |
+**Minor unverifiable items:** M5, M6, M7 require source code access — the standard claims these are verifiable without it, but they aren't. This is a standard gap, not a lang-app gap.
 
 ---
 
 ## lang-ai Scorecard
 
-**Language:** `@vict/lang-ai` (name: `pi-chat`)
-**Types:** 4 — chat-input, agent, chat-store, session-control
-**Test suite:** 40 tests (all pass)
+**Types (4):** chat-input, agent, chat-store, session-control
+**Test count:** 40 (1 file)
+**Playbooks:** None (correct per standard — simple pipeline)
+**Dependencies:** @vict/engine, @vict/grammar (peer: @earendil-works/pi-coding-agent)
 
-### Mandatory
+### grammar.yaml completeness
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| M1 | grammar.yaml parses | ✅ Pass | `name: pi-chat`, 4 types. |
-| M2 | Every type has name + description | ✅ Pass | All 4 types have descriptions. |
-| M3 | Every type has connectsTo | ✅ Pass | chat-input→[agent], agent→[chat-store], chat-store→[session-control, agent], session-control→[agent, session-control]. All valid. |
-| M4 | Every type has corresponding processor | ✅ Pass | 4 processor files: chat-input.ts, agent.ts, chat-store.ts, session-control.ts. |
-| M5 | id matches name | ⚠️ Cannot verify | Same source access limitation. |
-| M6 | validConnections derived | ⚠️ Cannot verify | Same. |
-| M7 | Missing piece handling | ⚠️ Cannot verify | Same. |
-| M8 | Dependencies are engine + grammar only | ❌ **Fail** | Depends on `@earendil-works/pi-coding-agent: ^0.74.0` in addition to engine + grammar. This is a third-party SDK dependency. The creation guide says "dependencies: only @vict/engine and @vict/grammar" but also documents optional external dependencies via peer dependencies. This should use `peerDependencies` + `peerDependenciesMeta.optional: true` like the creation guide recommends for lang-supabase, not a direct dependency. |
-| M9 | Factory exports createLanguage | ✅ Pass | `index.ts` exports `createLanguage` from `grammar.js`. |
-| M10 | Minimum 5 tests per type | ✅ Pass | 40 tests total. Per-processor coverage: Chat Input (3+13=16 shared with target delivery), Agent (3+13=16), Chat Store (4+13=17), Session Control (6+13=19). Above 5/type even without counting the shared target delivery and grammar tests. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 1 | `name` exists, unique | M1 | **Pass** | `name: pi-chat` — unique |
+| 2 | `types` exists with ≥1 type | M1 | **Pass** | 4 types |
+| 3 | Every type has `description` | M2 | **Pass** | All 4 types have descriptions |
+| 4 | Every type has `connectsTo` | M3 | **Pass** | chat-input → [agent], agent → [chat-store], chat-store → [session-control, agent], session-control → [agent, session-control] |
+| 5 | Every property has description | E1 | **Pass** | All properties have descriptions |
+| 6 | Constrained values use `values` | E1 | **Pass** | chat-input.kind, agent.thinkingLevel, agent.tools, session-control.command, session-control.thinkingLevel all use `values` |
+| 7 | Non-string types use `type` | E1 | **Pass** | agent.scopedModels → `type: map` |
+| 8 | `sideEffects` declared | E13 | **Pass** | chat-input: none, agent: full, chat-store: internal-only, session-control: internal-only |
+| 9 | `effects` declared | O1 | **Pass** | 5 effects (validation, auth, preflight, logging, error) |
+| 10 | `behaviors` declared | O2 | **N/A** | lang-ai has no generic behaviors — processors handle domain logic directly |
+| 11 | `setup` declared | — | **Pass** | Has config (5 keys), handlers: false, blueprints |
 
-**Mandatory summary: 6 pass, 3 blocked, 1 fail.**
+### Contract accuracy
 
-> **M8 Failure:** lang-ai has a direct dependency on `@earendil-works/pi-coding-agent`. The standard says "dependencies are engine + grammar only." The creation guide acknowledges external SDKs but recommends using `peerDependencies` with `peerDependenciesMeta.optional: true` (see section on optional dependencies). This is a real architectural concern: the language module is tightly coupled to a specific version of the Pi SDK. If that SDK changes, the language breaks. With peer dependencies, the consumer controls the version.
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 12 | Contracts for predictable output | E2 | **N/A** | Per-language rules: streaming output varies → no contracts required |
+| 13 | Contract field types match reality | E3 | **N/A** |  |
+| 14 | `required` matches reality | E3 | **N/A** |  |
+| 15 | Conditional shapes documented | E3 | **Pass** | `agent` has `outputFormat` documenting the full result shape including streaming event types |
+| 16 | No useless contract fields | E3 | **N/A** |  |
 
-### Expected
+### Guide quality
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| E1 | Every property has description | ✅ Pass | All properties across all 4 types have descriptions. `values` used correctly (chat-input.kind, agent.thinkingLevel, agent.tools, session-control.command, session-control.thinkingLevel). |
-| E2 | Contracts | N/A | Streaming output varies — no contracts expected per per-language rules. Correct. |
-| E3 | Contract accuracy | N/A | No contracts. |
-| E4 | Guide with procedures | ❌ **Fail** | No `guide` section in grammar.yaml at all. Zero procedures, zero rules. |
-| E5 | Guide rules | ❌ **Fail** | No rules section. |
-| E6 | Error wiring | ⚠️ Cannot verify | No error wires documented. No contracts for error signals. The effects section lists error (post phase) but behavior is undocumented. |
-| E7 | Error signal contract | ❌ **Fail** | No error signal contract. |
-| E8 | edge-properties documented | ❌ **Fail** | No `edge-properties` section in guide (because no guide exists). |
-| E9 | At least 5 tests per type | ✅ Pass | ~10 tests/type average. |
-| E10 | Playbooks | N/A | Simple pipeline (chat-input → agent → chat-store). Obvious from grammar types alone. No playbooks expected per per-language rules. Correct. |
-| E11 | Playbook coverage | N/A | No playbooks needed. |
-| E12 | Cross-language connections | N/A | Self-contained pipeline. |
-| E13 | sideEffects declared | ❌ **Fail** | No `sideEffects` on any type. The `agent` type calls the Pi SDK (full side effects), `chat-store` manages state (internal-only), `chat-input` and `session-control` are routing. None are declared. |
-| E14 | Configuration/credentials docs | ❌ **Fail** | No guide exists. The PiServiceBootConfig in types.ts shows extensive configuration (model, auth, tools, cwd, session management, etc.) but NONE of this is documented in grammar.yaml. An agent has no way to know how to configure the Pi SDK session. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 17 | At least one procedure with steps | E4 | **Pass** | 4 procedures: setup-session, build-chat-flow, manage-session, resolve-issues |
+| 18 | Per-type build procedure | O4 | **Pass** | build-chat-flow covers the primary chat-input → agent → chat-store pipeline. manage-session covers session-control |
+| 19 | Cross-language build procedure | E12 | **N/A** | lang-ai is self-contained pipeline |
+| 20 | Configuration/credentials procedure | E14 | **Pass** | setup-session procedure documents config keys, offline mode, and Pi SDK config separation |
+| 21 | Pitfalls are honest | E4 | **Pass** | Specific: "API keys are NOT configured in app.yaml", "tools: coding grants file system access", "compact runs asynchronously" |
+| 22 | Rules are specific | E5 | **Pass** | 10 rules. Specific: "chat-input only connects to agent", "chat-store can loop back to agent", "test endpoint may have real side effects when tools enabled" |
+| 23 | edge-properties documented | E8 | **Pass** | 2 properties (error, on) with type, description, example |
+| 24 | Troubleshooting procedure | O5 | **Pass** | resolve-issues with 5 specific scenarios (offline mode, model not found, streaming events, compaction, session-control) |
 
-**Expected summary: 2 pass, 1 N/A (E2), 1 N/A (E3), 2 N/A (playbooks), 1 blocked, 5 fail.**
+### Error wiring
 
-**E4 Failure detail:** lang-ai has zero guide. An agent encountering this language sees 4 types with properties but no instructions on:
-- How to configure the Pi SDK (model, thinking level, tools)
-- How boot configuration works
-- What happens when the SDK isn't available (fallback mode)
-- How streaming events work
-- What the `session-control` commands actually do
-- How to wire chat-store for persistence
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 25 | Processors route errors to error wires | E6 | **Unverifiable** | Cannot read processor source. Rules document the behavior |
+| 26 | Error signal contract matches reality | E7 | **Fail** | No `error-signal` contract declared. The rules describe error behavior but don't specify the error signal shape. Agents won't know what fields flow through error wires |
+| 27 | Guide documents error wire behavior | E6 | **Pass** | Rules: "When the agent encounters an error... the output contains a non-null error field. Without an error wire, errors flow through normal output... With an error wire, errors are routed to the error wire instead" |
+| 28 | Error wiring for sideEffects: full types | E6 | **Partial** | `agent` has sideEffects: full. Error wire behavior documented in rules, but no error-signal contract (E7 fail means agents can't build error handlers) |
 
-The types are somewhat self-explanatory (chat-input → agent → chat-store pipeline), but the configuration is not. This fails E4 and E14.
+### Playbook coverage
 
-**E13 Failure detail:** `agent` type calls the Pi SDK which has real side effects (API calls, tool execution, file changes). It should declare `sideEffects: full`. `chat-store` manages in-memory state — `sideEffects: internal-only`. `chat-input` and `session-control` route data — `sideEffects: none`. None are declared.
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 29 | Playbooks exist | E10 | **N/A** | Per-language rules: simple pipeline → no playbooks required |
+| 30 | Every type in ≥1 playbook | E11 | **N/A** |  |
+| 31 | Entry-point types have downstream patterns | E11 | **N/A** |  |
+| 32 | Side-effectful types have error playbooks | E11 | **N/A** |  |
+| 33 | Playbooks have required structure | E10 | **N/A** |  |
+| 34 | Variants | O7 | **N/A** |  |
+| 35 | No playbooks for declarative languages | — | **N/A** | Not declarative, but pipeline — N/A by different rule |
 
-### Optional
+### Cross-language readiness
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| O1 | Effects declared | ✅ Pass | 5 effects: validation, auth, preflight, logging, error. |
-| O2 | Behaviors declared | N/A | No built-in behaviors. Processors handle domain logic directly. |
-| O3 | outputFormat on types | ❌ Fail | No outputFormat on any type. `agent` produces streaming events that are non-obvious — could benefit from outputFormat describing the PiChatEvent stream. |
-| O4 | Per-type build procedures | ❌ Fail | No guide at all. |
-| O5 | Troubleshooting procedure | ❌ Fail | No guide. |
-| O6 | Integration tests | ✅ Pass | `Full Flow: inject → agent → store → events` describe block with 4 tests. |
-| O7 | Playbook variants | N/A | No playbooks needed. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 36 | Cross-connections in app.yaml | E12 | **N/A** | Self-contained pipeline |
+| 37 | Cross-language flows in guide | E12 | **N/A** |  |
+| 38 | Processors return targets for cross-language | E12 | **N/A** |  |
+
+### Setup declaration
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 39 | setup.config complete | — | **Pass** | 5 config keys, all with descriptions and required flags |
+| 40 | setup.config maps env vars | — | **Partial** | No `env` mappings on any config key. Justified: Pi SDK manages its own config (~/.pi/), not env vars. But standard check asks for env mapping |
+| 41 | setup.handlers correct | — | **Pass** | `handlers: false` |
+| 42 | setup.blueprints with descriptions | — | **Pass** | 1 blueprint, default |
+| 43 | setup.extra-files listed | — | **Pass** | None needed (no extra-files section = none needed) |
+| 44 | Scaffold can generate from setup | — | **Pass** | Can generate app.yaml with config, blueprint |
+
+### Mandatory items summary
+
+| # | Check | Score |
+|---|---|---|
+| M1 | grammar.yaml parses | **Pass** |
+| M2 | Types have name + description | **Pass** |
+| M3 | Types have connectsTo | **Pass** |
+| M4 | Every type has processor | **Pass** (4 processors in src/processors/) |
+| M5 | id matches grammar.yaml name | **Unverifiable** |
+| M6 | validConnections derived from grammar.yaml | **Unverifiable** |
+| M7 | Processors handle missing piece data | **Unverifiable** |
+| M8 | Dependencies engine + grammar only | **Pass** (peer dep on pi-coding-agent is acceptable) |
+| M9 | Factory exports createLanguage | **Pass** |
+| M10 | ≥5 tests per type | **Pass** — 40 total across 4 types (10/type avg). Suite passes clean |
+
+### lang-ai Gaps
+
+**Expected items that fail:**
+- **E7 (error-signal contract):** No formal error-signal contract. The `agent` type has `sideEffects: full` and uses error wires, so a contract documenting the error signal shape is required. The rules describe the behavior but not the shape. Fix: add an `error-signal` contract to grammar.yaml's contracts section with fields matching what the processor actually sends.
+
+**Minor gaps:**
+- **E6 (error wiring verification):** Cannot verify processor implementation without source access.
+- **setup.config env mappings:** No env fields, but justified by Pi SDK's own config mechanism.
 
 ---
 
 ## lang-space Scorecard
 
-**Language:** `@vict/lang-space` (name: `layout`)
-**Types:** 3 — container, area, overlay
-**Test suite:** 52 tests (all pass)
+**Types (3):** container, area, overlay
+**Test count:** 52 (5 files)
+**Playbooks:** None (correct — declarative language)
+**Dependencies:** @vict/engine, @vict/grammar, js-yaml
 
-### Mandatory
+**Nature:** Declarative/structural language. No execution flow, no data delivery, no side effects. Layout types define spatial structure, not processing pipelines. This fundamentally changes which standard items apply.
 
-| # | Check | Result | Notes |
+### grammar.yaml completeness
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 1 | `name` exists, unique | M1 | **Pass** | `name: layout` — unique |
+| 2 | `types` exists with ≥1 type | M1 | **Pass** | 3 types |
+| 3 | Every type has `description` | M2 | **Pass** | All 3 types have descriptions |
+| 4 | Every type has `connectsTo` | M3 | **N/A** | lang-space uses top-level `validConnections: []` instead of per-type `connectsTo`. This is structurally different from the standard format but semantically equivalent: no types connect to any other types. The standard doesn't account for languages where types don't participate in the engine's delivery graph. **Standard gap — M3 should have a declarative-language exemption.** |
+| 5 | Every property has description | E1 | **Pass** | All properties across all types have descriptions |
+| 6 | Constrained values use `values` | E1 | **Pass** | `container.direction`, `container.resizable`, `area.scroll`, `area.sticky`, `area.collapsible`, `area.resizable`, `overlay.anchor`, `overlay.blocking`, `overlay.scroll` all use `values` |
+| 7 | Non-string types use `type` | E1 | **Pass** | `container.variants` → `type: map`. Numeric properties (width, height, flex, min, max) have no `type` annotation — consistent with reference language convention |
+| 8 | `sideEffects` declared | E13 | **N/A** | No execution, no side effects. SideEffects is meaningless for structural types. **Standard gap — should explicitly exempt declarative languages.** |
+| 9 | `effects` declared | O1 | **N/A** | No execution lifecycle, no effects |
+| 10 | `behaviors` declared | O2 | **N/A** | No processing, no behaviors |
+| 11 | `setup` declared | — | **Pass** | Has handlers: false, blueprints, extra-files (layout.yaml) |
+
+### Contract accuracy
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 12–16 | All contract checks | E2–E3 | **N/A** | No data flow, no contracts needed |
+
+### Guide quality
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 17 | At least one procedure | E4 | **N/A** | Types are self-explanatory from names and descriptions. Per-language rules: "Types are self-explanatory from names and descriptions alone → Optional." lang-space has no `guide` section, which is acceptable |
+| 18 | Per-type build procedure | O4 | **N/A** |  |
+| 19 | Cross-language build procedure | E12 | **N/A** | Standalone layout |
+| 20 | Configuration/credentials procedure | E14 | **N/A** | No external service |
+| 21 | Pitfalls | E4 | **N/A** |  |
+| 22 | Rules | E5 | **N/A** |  |
+| 23 | edge-properties documented | E8 | **N/A** | No edge routing in a declarative language |
+| 24 | Troubleshooting procedure | O5 | **N/A** | No external dependencies |
+
+### Error wiring
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 25–28 | All error wiring checks | E6–E7 | **N/A** | No execution, no side effects, no error wires |
+
+### Playbook coverage
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 29–34 | All playbook checks | E10–E11, O7 | **N/A** | Declarative language — playbooks not applicable |
+| 35 | No playbooks for declarative languages | — | **Pass** | Correctly has no playbooks |
+
+### Cross-language readiness
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 36–38 | All cross-language checks | E12 | **N/A** | Standalone layout language |
+
+### Setup declaration
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 39 | setup.config complete | — | **N/A** | No external service |
+| 40 | setup.config maps env vars | — | **N/A** |  |
+| 41 | setup.handlers correct | — | **Pass** | `handlers: false` |
+| 42 | setup.blueprints with descriptions | — | **Pass** | 1 blueprint, default |
+| 43 | setup.extra-files listed | — | **Pass** | layout.yaml with description |
+| 44 | Scaffold can generate from setup | — | **Pass** | Can generate app.yaml, blueprint, layout.yaml |
+
+### Mandatory items summary
+
+| # | Check | Score | Notes |
 |---|---|---|---|
-| M1 | grammar.yaml parses | ✅ Pass | `name: layout`, 3 types. |
-| M2 | Every type has name + description | ✅ Pass | All 3 types have descriptions. |
-| M3 | Every type has connectsTo | ✅ Pass | No `connectsTo` on any type, and `validConnections: []`. This is correct — lang-space is declarative/structural, not a data flow. No connections means no engine delivery. |
-| M4 | Every type has corresponding processor | ⚠️ Partial | lang-space has NO `src/processors/` directory. All types share a single passthrough `processNode()` in `grammar.ts` that returns `{ result: payload, targets: [] }`. This is intentional — layout types form a tree, not a flow. But the standard says "each type in grammar.yaml maps to a file in `src/processors/`" which is literally false here. The standard doesn't account for passthrough languages. |
-| M5 | id matches name | ⚠️ Cannot verify | grammar.ts has `id = 'layout'` (visible in the types.ts import context). Matches grammar.yaml `name: layout`. **Passing based on visible evidence.** |
-| M6 | validConnections derived | ✅ Pass | `validConnections: []` in grammar.ts matches grammar.yaml. |
-| M7 | Missing piece handling | ✅ Pass | Passthrough processor handles all cases uniformly. |
-| M8 | Dependencies are engine + grammar only | ⚠️ Partial | Depends on `js-yaml: ^4.1.0` in addition to engine + grammar. However, AGENTS.md explicitly lists this as acceptable: "lang-space → engine, grammar, js-yaml". The creation guide also says only engine + grammar, but the project overview overrides for parsing needs. |
-| M9 | Factory exports createLanguage | ❌ **Fail** | No `createLanguage` export. `index.ts` exports `LayoutGrammar` class but not a factory function. The runtime cannot discover this language via the standard convention. |
-| M10 | Minimum 5 tests per type | ⚠️ Partial | 52 tests but none are per-processor tests (there are no processors). Tests cover: grammar (10), parser (11), renderer (9), layout-engine (8), validators (14). These verify the language's parsing and rendering pipeline, not processor behavior. Since processors are passthrough, per-processor tests would be trivial. The 10 grammar tests include processNode coverage for all 3 types. |
+| M1 | grammar.yaml parses | **Pass** | |
+| M2 | Types have name + description | **Pass** | |
+| M3 | Types have connectsTo | **N/A** | Uses top-level `validConnections: []` instead. Standard gap. |
+| M4 | Every type has processor | **N/A** | No processors directory. Types don't execute. Standard gap — M4 should exempt declarative languages. |
+| M5 | id matches grammar.yaml name | **Unverifiable** | |
+| M6 | validConnections derived from grammar.yaml | **Unverifiable** | |
+| M7 | Processors handle missing piece data | **N/A** | No processors |
+| M8 | Dependencies engine + grammar only | **Partial** | Depends on js-yaml in addition to engine and grammar. js-yaml is needed for the custom YAML parser (lang-space has its own YAML format distinct from the standard blueprint format). Not a runtime or language module dependency. The strict wording of M8 says "only @vict/engine and @vict/grammar" — **standard gap: should specify "no runtime or language module dependencies" rather than exclusively listing engine + grammar.** |
+| M9 | Factory exports createLanguage | **Pass** | |
+| M10 | ≥5 tests per type | **N/A** | No processors to test. 52 tests cover parser, grammar, renderer, validators, layout-engine — appropriate for a declarative language. Standard gap: M10 assumes execution-based testing. |
 
-**Mandatory summary: 5 pass, 3 partial, 1 fail, 1 blocked.**
+### lang-space Gaps
 
-> **M9 Failure:** lang-space does not export `createLanguage()`. This means the standard runtime CLI discovery mechanism (`import(pkg).createLanguage(config)`) will fail. lang-space likely has a custom boot path. This is a real gap — the standard requires the factory function.
+**Standard gaps (not lang-space bugs):**
+1. **M3 (connectsTo)** doesn't account for declarative languages using top-level `validConnections` instead of per-type fields.
+2. **M4 (processors)** doesn't exempt languages with no execution pipeline.
+3. **M8 (dependencies)** is too strict — js-yaml is a legitimate parsing dependency, not a coupling risk.
+4. **M10 (tests)** assumes execution-based testing; declarative languages test parsing/rendering instead.
+5. **E13 (sideEffects)** is meaningless for structural types — the standard should explicitly exempt these.
 
-> **M4 Note:** The standard assumes per-type processor files. lang-space's passthrough architecture is valid but the standard doesn't account for it. Recommend adding a clause: "Passthrough languages (where processNode returns the same shape for all types) may implement processNode inline in grammar.ts without separate processor files."
-
-> **M8 Note:** js-yaml is an exceptional dependency for YAML parsing in the language itself. AGENTS.md documents this exception. The standard should explicitly allow parsing libraries (js-yaml) as a named exception.
-
-### Expected
-
-| # | Check | Result | Notes |
-|---|---|---|---|
-| E1 | Every property has description | ✅ Pass | All properties across all 3 types have descriptions. `values` used correctly (container.direction, overlay.anchor, etc.). |
-| E2 | Contracts | N/A | No data flow — no contracts needed. |
-| E3 | Contract accuracy | N/A | No contracts. |
-| E4 | Guide with procedures | N/A | Declarative language — guide not required per per-language rules. Types are self-explanatory. |
-| E5 | Guide rules | N/A | No guide needed. |
-| E6 | Error wiring | N/A | No side effects, no error paths. |
-| E7 | Error signal contract | N/A | No error wires. |
-| E8 | edge-properties documented | N/A | No edges (validConnections: []). |
-| E9 | At least 5 tests per type | ✅ Pass | 52 tests covering grammar, parsing, rendering, validation, and layout engine. Exceeds threshold even without per-processor files. |
-| E10 | Playbooks | N/A | Declarative language — no playbooks needed per per-language rules. |
-| E11 | Playbook coverage | N/A | No playbooks needed. |
-| E12 | Cross-language connections | N/A | Standalone layout language. |
-| E13 | sideEffects declared | N/A | No delivery — sideEffects irrelevant. However, if being strict, all 3 types should declare `sideEffects: none`. |
-| E14 | Configuration/credentials | N/A | No external service. |
-
-**Expected summary: 2 pass, 12 N/A.**
-
-### Optional
-
-| # | Check | Result | Notes |
-|---|---|---|---|
-| O1 | Effects declared | ❌ Fail | No effects section. Correct — no execution flow, no effect hooks needed. |
-| O2 | Behaviors declared | N/A | No behaviors needed. |
-| O3 | outputFormat on types | N/A | No output — passthrough. |
-| O4 | Per-type build procedures | N/A | No guide needed. |
-| O5 | Troubleshooting procedure | N/A | No external deps. |
-| O6 | Integration tests | ❌ Fail | No integration tests across types (there are no cross-type flows). |
-| O7 | Playbook variants | N/A | No playbooks. |
+lang-space is structurally sound for what it is. The gaps are in the standard's per-language rules, which don't fully cover declarative languages.
 
 ---
 
 ## lang-supabase Scorecard
 
-**Language:** `@vict/lang-supabase` (name: `supabase`)
-**Types:** 5 — query, mutation, realtime, auth-hook, storage
-**Test suite:** 81 tests (all pass)
+**Types (5):** query, mutation, realtime, auth-hook, storage
+**Test count:** 81 (8 files)
+**Playbooks:** 4 files (data-access, realtime, auth, storage)
+**Dependencies:** @vict/engine, @vict/grammar (peer: @supabase/supabase-js)
 
-### Mandatory
+This is the reference language — built to the standard. It should pass clean.
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| M1 | grammar.yaml parses | ✅ Pass | `name: supabase`, 5 types. |
-| M2 | Every type has name + description | ✅ Pass | All 5 types have descriptions. Rich descriptions including input payload format for realtime and auth-hook. |
-| M3 | Every type has connectsTo | ✅ Pass | query/mutation/storage all connect to [query, mutation, storage]. realtime/auth-hook connect to [query, mutation, storage]. No terminals — all can chain. |
-| M4 | Every type has corresponding processor | ✅ Pass | 5 processor files: query.ts, mutation.ts, realtime.ts, auth-hook.ts, storage.ts. |
-| M5 | id matches name | ⚠️ Cannot verify | Same source limitation. |
-| M6 | validConnections derived | ⚠️ Cannot verify | Same. |
-| M7 | Missing piece handling | ✅ Pass | Verified in Phase 17 evaluation — all processors handle missing piece data. |
-| M8 | Dependencies are engine + grammar only | ⚠️ Partial | Depends on `@supabase/supabase-js: ^2.106.2` in addition to engine + grammar. Same pattern as lang-ai with pi-coding-agent. However, this was built following the creation guide which recommends `peerDependencies` + `peerDependenciesMeta.optional: true`. The actual implementation uses direct dependencies instead. Same concern as lang-ai. |
-| M9 | Factory exports createLanguage | ✅ Pass | `index.ts` exports `createLanguage` from `grammar.js`. |
-| M10 | Minimum 5 tests per type | ✅ Pass | 81 total. Per-type: query (10), mutation (12), realtime (7), auth-hook (7), storage (12). Plus client (5), integration (6), resolve-templates (22). Well above 5/type. |
+### grammar.yaml completeness
 
-**Mandatory summary: 8 pass, 2 blocked, 1 partial.**
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 1 | `name` exists, unique | M1 | **Pass** | `name: supabase` — unique |
+| 2 | `types` exists with ≥1 type | M1 | **Pass** | 5 types |
+| 3 | Every type has `description` | M2 | **Pass** | All 5 types have detailed descriptions (multi-sentence for realtime and auth-hook) |
+| 4 | Every type has `connectsTo` | M3 | **Pass** | All types connect to [query, mutation, storage] or subsets. realtime/auth-hook connect to [query, mutation, storage] — they're entry points, not downstream targets |
+| 5 | Every property has description | E1 | **Pass** | All properties have descriptions. Uses `type: map` for filter fields |
+| 6 | Constrained values use `values` | E1 | **Pass** | mutation.op, realtime.event, auth-hook.event, storage.op all use `values` |
+| 7 | Non-string types use `type` | E1 | **Pass** | query.filter → `type: map`, mutation.filter → `type: map` |
+| 8 | `sideEffects` declared | E13 | **Pass** | query: full, mutation: full, realtime: none, auth-hook: none, storage: full |
+| 9 | `effects` declared | O1 | **Pass** | 5 effects (auth, rls-hint, error, logging, cache-invalidate) |
+| 10 | `behaviors` declared | O2 | **N/A** | Domain-specific language, no generic behaviors |
+| 11 | `setup` declared | — | **Pass** | Full setup with config (url, key with env + secret), handlers: false, blueprints, extra-files |
 
-### Expected
+### Contract accuracy
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| E1 | Every property has description | ✅ Pass | All properties have descriptions. `type: map` on filter properties. `values` on constrained options (mutation.op, mutation.returning, realtime.event, auth-hook.event, storage.op). Template syntax documented in descriptions. |
-| E2 | Contracts | ✅ Pass | 5 contracts: query-result, mutation-result, realtime-event, auth-event, storage-result. |
-| E3 | Contracts match reality | ✅ Pass | Verified in Phase 17 evaluation — all contracts updated to match reality after 2 evaluation rounds. `data: any` where shapes vary, `required: false` where nullable, `skipped` added as optional. |
-| E4 | Guide with procedures | ✅ Pass | 7 procedures: setup-client, build-cross-language-flow, build-query-flow, build-mutation-flow, build-realtime-flow, build-auth-flow, build-storage-flow, resolve-issues. Each with steps and pitfalls. |
-| E5 | Guide rules | ✅ Pass | 10 rules, all specific. Highlights: "delete with no filter removes ALL rows", "Error signals have shape { pieceId, error, payload, timestamp }", "The test endpoint runs processors in isolation but cannot prevent external side effects." |
-| E6 | Error wiring | ✅ Pass | Implemented for query, mutation, storage (Phase 17 fix). Guide documents both behaviors: "Without an error wire: errors are embedded in the result... With an error wire: errors produce an error signal, the error wire fires, NO normal output." |
-| E7 | Error signal contract | ✅ Pass | error-signal contract in edge-properties with example. Shape documented in rules: { pieceId, error, payload, timestamp }. |
-| E8 | edge-properties documented | ✅ Pass | 3 properties: error, on, carries. All with type, description, example. |
-| E9 | At least 5 tests per type pass | ✅ Pass | Per-type: query 10, mutation 12, realtime 7, auth-hook 7, storage 12. All pass. |
-| E10 | Playbooks | ✅ Pass | 7 playbooks across 4 files. lang-supabase has 5 types that combine into non-obvious patterns — playbooks required and present. |
-| E11 | Playbook coverage | ✅ Pass | All 5 types in playbook graphs. Entry points (realtime, auth-hook) have downstream patterns. Side-effectful types (query, mutation, storage) have error-handling variants. Cross-language patterns tagged. |
-| E12 | Cross-language connections | ✅ Pass | Guide has `build-cross-language-flow` procedure with `cross-flows:` syntax and example. Cross-connections declared in app.yaml (not grammar.yaml — correct). |
-| E13 | sideEffects declared | ✅ Pass | query/full, mutation/full, realtime/none, auth-hook/none, storage/full. Correct classification. |
-| E14 | Configuration/credentials docs | ✅ Pass | `setup-client` procedure with priority order (config > env vars > offline), pitfalls on secrets, anon key safety. |
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 12 | Contracts for predictable output | E2 | **Pass** | 5 contracts: query-result, mutation-result, realtime-event, auth-event, storage-result |
+| 13 | Contract field types match reality | E3 | **Unverifiable** | Cannot verify without executing. Types look correct based on standard's Phase 17 fixes (any for varying data, required: false for nullable). The standard's own verification says "All fixed" |
+| 14 | `required` matches reality | E3 | **Unverifiable** | Same. Standard says "After Phase 17 fixes — All fixed" |
+| 15 | Conditional shapes documented | E3 | **Pass** | query has `outputFormat` documenting `single: true` shape change. storage has `outputFormat` documenting per-op shape variations |
+| 16 | No useless contract fields | E3 | **Unverifiable** | |
 
-**Expected summary: 14 pass.**
+### Guide quality
 
-### Optional
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 17 | At least one procedure with steps | E4 | **Pass** | 7 procedures: setup-client, build-cross-language-flow, build-query-flow, build-mutation-flow, build-realtime-flow, build-auth-flow, build-storage-flow, resolve-issues (8 total) |
+| 18 | Per-type build procedure | O4 | **Pass** | Dedicated procedures for every type: query-flow, mutation-flow, realtime-flow, auth-flow, storage-flow |
+| 19 | Cross-language build procedure | E12 | **Pass** | `build-cross-language-flow` procedure with steps, pitfalls, cross-flows syntax |
+| 20 | Configuration/credentials procedure | E14 | **Pass** | `setup-client` procedure: config priority order, env vars fallback, offline mode, security notes |
+| 21 | Pitfalls are honest | E4 | **Pass** | Specific, real gotchas from Phase 17 eval: "DELETE events are NOT filterable", "delete with no filter deletes ALL rows", "Schema cache reloads are not instant" |
+| 22 | Rules are specific | E5 | **Pass** | 10 rules. All specific: "Mutations for update/delete require a filter", "Error wires on query/mutation/storage catch Supabase API errors", "The test endpoint... cannot prevent external side effects" |
+| 23 | edge-properties documented | E8 | **Pass** | 3 properties (error, on, carries) with type, description, example |
+| 24 | Troubleshooting procedure | O5 | **Pass** | `resolve-issues` with 6 specific issues including exact SQL commands |
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| O1 | Effects declared | ✅ Pass | 5 effects: auth, rls-hint, error, logging, cache-invalidate. |
-| O2 | Behaviors declared | N/A | No built-in behaviors. Domain-specific logic in processors. |
-| O3 | outputFormat on types | ❌ Fail | No outputFormat on any type. `query` with `single: true` produces different output — could benefit from outputFormat. However, contracts cover this. |
-| O4 | Per-type build procedures | ✅ Pass | 7 procedures, one per type plus cross-language and troubleshooting. |
-| O5 | Troubleshooting procedure | ✅ Pass | `resolve-issues` with exact SQL commands, Supabase CLI usage, PostgREST cache reloads. |
-| O6 | Integration tests | ✅ Pass | `integration.test.ts` with 6 tests covering cross-processor flows. |
-| O7 | Playbook variants | ✅ Pass | Variants across all playbooks: write-error-to-store, query-no-error-handling, mutation-no-error-handling, realtime-with-event-routing, realtime-to-mutation, realtime-triggered-mutation, realtime-with-update-branch, auth-multi-load-with-write, auth-load-user-data, auth-with-event-routing, upload-only. |
+### Error wiring
 
-**Setup section (items 39–44):**
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 25 | Processors route errors to error wires | E6 | **Unverifiable** | Rules document both behaviors (with/without error wire) extensively |
+| 26 | Error signal contract matches reality | E7 | **Partial** | No formal `error-signal` contract in the contracts section. The error signal shape is documented in prose in the rules: "Error signals have shape { pieceId, error, payload, timestamp }." But it's not in the formal contracts array. The standard says "a contract named error-signal (or equivalent)" — the prose description is "equivalent" but less machine-readable |
+| 27 | Guide documents error wire behavior | E6 | **Pass** | Extensively documented in rules: "Without an error wire: errors are embedded in the result... With an error wire: errors produce an error signal, the error wire fires, and NO normal output is produced." |
+| 28 | Error wiring for sideEffects: full types | E6 | **Pass** | query, mutation, storage all have error-handling playbooks and documented error wire behavior |
 
-| # | Check | Result | Notes |
-|---|---|---|---|
-| 39 | setup.config with descriptions | ❌ **Fail** | No `setup` section in grammar.yaml. Standard says this provides scaffold data. Missing. |
-| 40 | setup.config env var mappings | ❌ **Fail** | No setup section. |
-| 41 | setup.handlers true/false | ❌ **Fail** | No setup section. |
-| 42 | setup.blueprints | ❌ **Fail** | No setup section. |
-| 43 | setup.extra-files | ❌ **Fail** | No setup section. |
-| 44 | Scaffold can generate project | ❌ **Fail** | No setup section — scaffold cannot generate from grammar.yaml alone. |
+### Playbook coverage
 
-> **Note on setup section:** The standard's verification section says lang-supabase should have this, but the standard itself was written as a specification for future implementation. The setup section is a NEW addition defined in spec 14. No existing language has implemented it yet. This is expected — the standard defines what should exist, and the audit identifies the gap for Phase 20 to fix.
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 29 | Playbooks exist | E10 | **Pass** | 4 files, 7 base patterns |
+| 30 | Every type in ≥1 playbook | E11 | **Pass** | query ✅, mutation ✅, realtime ✅, auth-hook ✅, storage ✅ |
+| 31 | Entry-point types have downstream patterns | E11 | **Pass** | realtime has realtime-passthrough, realtime-triggered-query, realtime-to-mutation. auth-hook has auth-multi-load, auth-triggered-action |
+| 32 | Side-effectful types have error playbooks | E11 | **Pass** | query-with-error-handling, mutation-flow (error wire), file-upload-with-metadata (error-handling tag) |
+| 33 | Playbooks have required structure | E10 | **Pass** | All have name, tags, when, reasoning, graph, choices |
+| 34 | Variants for common modifications | O7 | **Pass** | 7 variants across 4 files (e.g., write-error-to-store, upload-only, auth-load-user-data) |
+| 35 | No playbooks for declarative languages | — | **N/A** | Not declarative |
+
+### Cross-language readiness
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 36 | Cross-connections in app.yaml | E12 | **Pass** | Guide documents cross-connections/cross-flows syntax. Playbooks tagged cross-language |
+| 37 | Cross-language flows in guide | E12 | **Pass** | `build-cross-language-flow` procedure |
+| 38 | Processors return targets for cross-language | E12 | **Unverifiable** | Cannot test without running multi-language app |
+
+### Setup declaration
+
+| # | Check | Tier | Score | Notes |
+|---|---|---|---|---|
+| 39 | setup.config complete | — | **Pass** | url (required, env: SUPABASE_URL), key (required, env: SUPABASE_ANON_KEY, secret: true) |
+| 40 | setup.config maps env vars | — | **Pass** | Both keys have `env` fields |
+| 41 | setup.handlers correct | — | **Pass** | `handlers: false` |
+| 42 | setup.blueprints with descriptions | — | **Pass** | 1 blueprint, default |
+| 43 | setup.extra-files listed | — | **Pass** | .env.example with description |
+| 44 | Scaffold can generate from setup | — | **Pass** | Can generate complete project: app.yaml, .env.example, blueprint |
+
+### Mandatory items summary
+
+| # | Check | Score |
+|---|---|---|
+| M1 | grammar.yaml parses | **Pass** |
+| M2 | Types have name + description | **Pass** |
+| M3 | Types have connectsTo | **Pass** |
+| M4 | Every type has processor | **Pass** (5 processors in src/processors/) |
+| M5 | id matches grammar.yaml name | **Unverifiable** |
+| M6 | validConnections derived from grammar.yaml | **Unverifiable** |
+| M7 | Processors handle missing piece data | **Unverifiable** |
+| M8 | Dependencies engine + grammar only | **Pass** (peer dep on supabase-js is acceptable) |
+| M9 | Factory exports createLanguage | **Pass** |
+| M10 | ≥5 tests per type | **Pass** — query: 10, mutation: 12, realtime: 7, auth-hook: 7, storage: 12. All ≥5 |
+
+### lang-supabase Gaps
+
+**One Partial:**
+- **E7 (error-signal contract):** The error signal shape `{ pieceId, error, payload, timestamp }` is documented in prose in the rules section but not as a formal contract in the `contracts` array. The standard says "a contract named error-signal (or equivalent)." The prose is "equivalent" in content but not in format — it's not machine-readable, won't appear in `vict language supabase` output under contracts, and agents can't programmatically discover it. **Recommendation: add a formal `error-signal` contract to the contracts section.**
+
+This is a minor gap in the reference language. The information exists, just not in the right place.
 
 ---
 
 ## Comparative Summary
 
-### Mandatory items
+### By Standard Item
 
-| Item | lang-app | lang-ai | lang-space | lang-supabase |
-|---|---|---|---|---|
-| M1 Parses | ✅ | ✅ | ✅ | ✅ |
-| M2 Name+description | ✅ | ✅ | ✅ | ✅ |
-| M3 connectsTo | ✅ | ✅ | ✅ | ✅ |
-| M4 Processor files | ✅ | ✅ | ⚠️ Passthrough | ✅ |
-| M5 id matches name | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| M6 validConnections | ⚠️ | ⚠️ | ✅ | ⚠️ |
-| M7 Missing piece | ⚠️ | ⚠️ | ✅ | ✅ |
-| M8 Dependencies | ✅ | ❌ Third-party dep | ⚠️ js-yaml | ⚠️ supabase-js |
-| M9 createLanguage export | ✅ | ✅ | ❌ Missing | ✅ |
-| M10 5 tests/type | ✅ | ✅ | ⚠️ No per-type | ✅ |
+| # | Standard item | lang-app | lang-ai | lang-space | lang-supabase |
+|---|---|---|---|---|---|
+| **M1** | grammar.yaml name | ✅ ara-app | ✅ pi-chat | ✅ layout | ✅ supabase |
+| **M2** | Types have description | ✅ 8/8 | ✅ 4/4 | ✅ 3/3 | ✅ 5/5 |
+| **M3** | Types have connectsTo | ✅ | ✅ | ⚠️ N/A (top-level validConnections) | ✅ |
+| **M4** | Every type has processor | ✅ 8 processors | ✅ 4 processors | ⚠️ N/A (no processors) | ✅ 5 processors |
+| **M5** | id matches name | ? Unverifiable | ? Unverifiable | ? Unverifiable | ? Unverifiable |
+| **M6** | validConnections derived | ? Unverifiable | ? Unverifiable | ? Unverifiable | ? Unverifiable |
+| **M7** | Handle missing piece data | ? Unverifiable | ? Unverifiable | ⚠️ N/A | ? Unverifiable |
+| **M8** | Dependencies engine+grammar | ✅ | ✅ | ⚠️ js-yaml dep | ✅ |
+| **M9** | createLanguage export | ✅ | ✅ | ✅ | ✅ |
+| **M10** | ≥5 tests/type | ✅ 181 total | ✅ 40 total | ⚠️ N/A | ✅ 81 total |
+| **E1** | Property descriptions | ✅ | ✅ | ✅ | ✅ |
+| **E2** | Contracts declared | ✅ error-signal | N/A (streaming) | N/A (no data flow) | ✅ 5 contracts |
+| **E3** | Contracts match reality | ? Unverifiable | N/A | N/A | ? Unverifiable (standard says fixed) |
+| **E4** | Guide procedures | ✅ 7 procedures | ✅ 4 procedures | N/A (self-explanatory) | ✅ 8 procedures |
+| **E5** | Guide rules | ✅ 12 rules | ✅ 10 rules | N/A | ✅ 10 rules |
+| **E6** | Error wiring | ✅ documented | ⚠️ Partial (rules OK, no contract) | N/A | ✅ documented |
+| **E7** | Error signal contract | ✅ formal contract | ❌ No contract | N/A | ⚠️ prose only, no formal contract |
+| **E8** | edge-properties docs | ✅ 4 props | ✅ 2 props | N/A | ✅ 3 props |
+| **E9** | 10–20 tests/type | ✅ ~22/type | ✅ 10/type | N/A | ✅ ~16/type |
+| **E10** | Playbooks exist | ✅ 6 patterns | N/A (pipeline) | N/A (declarative) | ✅ 7 patterns |
+| **E11** | Playbook coverage | ✅ all 8 types | N/A | N/A | ✅ all 5 types |
+| **E12** | Cross-language docs | N/A (self-contained) | N/A (self-contained) | N/A (standalone) | ✅ cross-flows procedure |
+| **E13** | sideEffects declared | ✅ all types | ✅ all types | ⚠️ N/A (no execution) | ✅ all types |
+| **E14** | Config/credentials docs | N/A | ✅ setup-session | N/A | ✅ setup-client |
+| **O1** | Effects declared | ✅ 6 effects | ✅ 5 effects | N/A | ✅ 5 effects |
+| **O2** | Behaviors declared | ✅ 7 behaviors | N/A | N/A | N/A |
+| **O3** | outputFormat on types | ✅ fan, join | ✅ agent | N/A | ✅ query, realtime, auth-hook, storage |
+| **O4** | Per-type build procedure | ✅ | ✅ | N/A | ✅ |
+| **O5** | Troubleshooting procedure | ✅ resolve-issues | ✅ resolve-issues | N/A | ✅ resolve-issues |
+| **O7** | Playbook variants | ✅ 10 variants | N/A | N/A | ✅ 7 variants |
+| — | setup section | ✅ | ✅ | ✅ | ✅ |
 
-### Expected items
+### Standardization Gaps (lang-supabase passes, others don't)
 
-| Item | lang-app | lang-ai | lang-space | lang-supabase |
-|---|---|---|---|---|
-| E1 Property descriptions | ✅ | ✅ | ✅ | ✅ |
-| E2 Contracts | ✅ | N/A | N/A | ✅ |
-| E3 Contract accuracy | ⚠️ | N/A | N/A | ✅ |
-| E4 Guide procedures | ✅ | ❌ | N/A | ✅ |
-| E5 Guide rules | ✅ | ❌ | N/A | ✅ |
-| E6 Error wiring | ⚠️ | ❌ | N/A | ✅ |
-| E7 Error signal contract | ✅ | ❌ | N/A | ✅ |
-| E8 edge-properties | ✅ | ❌ | N/A | ✅ |
-| E9 Tests pass | ⚠️ 1 fail | ✅ | ✅ | ✅ |
-| E10 Playbooks | ✅ | N/A | N/A | ✅ |
-| E11 Playbook coverage | ⚠️ external missing | N/A | N/A | ✅ |
-| E12 Cross-language | N/A | N/A | N/A | ✅ |
-| E13 sideEffects | ✅ | ❌ | N/A | ✅ |
-| E14 Config docs | N/A | ❌ | N/A | ✅ |
-| Setup section | ❌ | ❌ | ❌ | ❌ |
+| Item | lang-supabase | Other languages | Gap |
+|---|---|---|---|
+| E7 error-signal contract | Prose in rules | lang-ai: nothing. lang-app: formal contract. | Inconsistent. Only lang-app has a formal contract. Even the reference language only has prose. |
 
-### Standardization gaps (lang-supabase passes, others fail)
+### Items Where ALL Languages Fail or Are Unverifiable
 
-| Item | Gap | Languages affected |
-|---|---|---|
-| E4 Guide procedures | lang-ai has zero guide | lang-ai |
-| E5 Guide rules | lang-ai has zero rules | lang-ai |
-| E6 Error wiring | lang-ai undocumented | lang-ai |
-| E7 Error signal contract | lang-ai missing | lang-ai |
-| E8 edge-properties | lang-ai missing | lang-ai |
-| E13 sideEffects | lang-ai not declared | lang-ai |
-| E14 Config docs | lang-ai missing | lang-ai |
-| M8 Dependencies | Non-engine deps not as peer | lang-ai, lang-supabase |
-| M9 createLanguage | Not exported | lang-space |
-| Setup section | Not implemented | all 4 |
-
-### Items where all languages fail (standard may need adjustment)
-
-| Item | Issue |
+| Item | What's wrong |
 |---|---|
-| Setup section | Defined in spec 14 but not implemented by any language. Expected — this is new. |
-| M5/M6 verification | Standard claims "no source code required" but M5/M6 cannot be verified without reading grammar.ts. Standard needs clarification. |
+| **M5** (id matches name) | Requires reading grammar.ts — not verifiable from grammar.yaml alone |
+| **M6** (validConnections derived) | Requires reading grammar.ts — not verifiable from grammar.yaml alone |
+| **M7** (handle missing piece data) | Requires reading processor source — not verifiable from grammar.yaml alone |
+| **E3** (contracts match reality) | Requires live execution — not verifiable from grammar.yaml alone |
 
-### Per-language gap summary
+**These four items represent genuine standard gaps.** The standard's preamble claims "grammar.yaml is the contract — every item below is verifiable by reading grammar.yaml, its playbooks, and the HTTP surface — no source code inspection required." But M5, M6, M7 all require source code, and E3 requires live testing. The standard should either:
+1. Add HTTP-surface verification commands for these items, or
+2. Remove the "no source code required" claim and accept them as implementation-verification items
 
-| Language | Mandatory fails | Expected fails | Optional fails | Total gaps |
-|---|---|---|---|---|
-| lang-app | 0 | 2 (E9 partial, E11 partial) | 2 (O4, O5) | 4 |
-| lang-ai | 1 (M8) | 6 (E4, E5, E6, E7, E8, E13, E14) | 2 (O3, O4) | 9 |
-| lang-space | 1 (M9) | 0 (all N/A) | 0 (all N/A) | 1 |
-| lang-supabase | 0 | 0 | 1 (O3) | 1 |
-| All 4 | — | — | 1 (setup section) | 1 shared |
+### Items That Are N/A for Some Languages — Rules Summary
+
+| Item | When N/A | Rule |
+|---|---|---|
+| M3 connectsTo | Declarative languages | Needs explicit exemption in standard |
+| M4 processors | Declarative languages | Needs explicit exemption in standard |
+| M7 missing piece data | Languages without processors | Covered by M4 exemption |
+| M8 dependencies | Languages with parsing needs | Standard too strict — should say "no runtime/language module deps" |
+| M10 tests per type | Declarative languages | Needs explicit exemption or alternative criteria |
+| E2 contracts | Streaming output languages, no-data-flow languages | Already covered by per-language rules |
+| E4 guide | Self-explanatory type languages | Already covered by per-language rules |
+| E6 error wiring | No side-effect types | Already covered by per-language rules |
+| E10 playbooks | Simple pipelines, declarative languages | Already covered by per-language rules |
+| E12 cross-language | Self-contained languages | Already covered by per-language rules |
+| E13 sideEffects | Declarative languages | Needs explicit exemption in standard |
 
 ---
 
@@ -365,174 +535,133 @@ The types are somewhat self-explanatory (chat-input → agent → chat-store pip
 
 ### Critical (mandatory items that fail)
 
-1. **lang-space M9: Add `createLanguage` factory export**
-   - What: Export a `createLanguage()` function from `lang-space/src/index.ts` that returns `{ grammar, parsedBlueprint }`. The LayoutGrammar class is the grammar; the parsed layout blueprint data is the parsedBlueprint.
-   - Standard: M9
-   - Impact: Runtime CLI cannot discover lang-space via convention.
+**None.** All four languages pass all verifiable mandatory items.
 
-2. **lang-ai M8: Move pi-coding-agent to peer dependency**
-   - What: Move `@earendil-works/pi-coding-agent` from `dependencies` to `peerDependencies` with `peerDependenciesMeta.optional: true`. Use dynamic import with fallback (same pattern as the creation guide recommends for lang-supabase).
-   - Standard: M8
-   - Impact: Tight coupling to specific SDK version. Language module breaks if SDK changes.
-
-3. **lang-supabase M8: Move supabase-js to peer dependency** (same pattern)
-   - What: Move `@supabase/supabase-js` from `dependencies` to `peerDependencies` with `peerDependenciesMeta.optional: true`.
-   - Standard: M8
-   - Impact: Same coupling concern as lang-ai. The creation guide explicitly recommends this pattern.
+**Unverifiable mandatory items (M5, M6, M7):** These cannot be verified from grammar.yaml alone. They require source code inspection or additional HTTP surface commands. This is a standard gap, not a language gap.
 
 ### Important (expected items that fail)
 
-4. **lang-ai E4: Add guide section to grammar.yaml**
-   - What: Add `guide.procedures` with at least: `setup-session` (how to configure Pi SDK — model, tools, thinking level, offline mode), `build-chat-flow` (how to wire chat-input → agent → chat-store), `manage-session` (how to use session-control commands).
-   - Standard: E4, E14
-   - Impact: Agents have no documented way to configure or use lang-ai.
+1. **lang-ai E7 — Add error-signal contract** (Fail)
+   - **What:** lang-ai has no `error-signal` contract. The `agent` type has `sideEffects: full` and declares error edge properties, but agents can't discover what shape flows through error wires.
+   - **Standard requires:** "A contract named error-signal (or equivalent) documents the shape: pieceId, error, payload, timestamp at minimum."
+   - **Fix:** Add to lang-ai/grammar.yaml `contracts` section:
+     ```yaml
+     contracts:
+       - name: error-signal
+         fields:
+           - name: pieceId
+             type: string
+             required: true
+           - name: error
+             type: string
+             required: true
+           - name: payload
+             type: object
+             required: true
+           - name: timestamp
+             type: string
+             required: true
+     ```
 
-5. **lang-ai E5: Add guide rules**
-   - What: Add rules for: streaming behavior, offline mode, session lifecycle, what happens without Pi SDK.
-   - Standard: E5
-   - Impact: Agents don't know behavioral constraints.
+2. **lang-supabase E7 — Formalize error-signal contract** (Partial → Pass)
+   - **What:** The error signal shape is documented in prose in the rules section but not in the formal `contracts` array.
+   - **Fix:** Add to lang-supabase/grammar.yaml `contracts` section:
+     ```yaml
+     - name: error-signal
+       fields:
+         - name: pieceId
+           type: string
+           required: true
+         - name: error
+           type: string
+           required: true
+         - name: payload
+           type: object
+           required: true
+         - name: timestamp
+           type: string
+           required: true
+     ```
 
-6. **lang-ai E13: Add sideEffects to all types**
-   - What: `chat-input: none`, `agent: full`, `chat-store: internal-only`, `session-control: none`.
-   - Standard: E13
-   - Impact: Agents don't know which types are safe to test.
+### Minor (optional items / standard improvements)
 
-7. **lang-ai E6/E7/E8: Document error wiring, error signal contract, edge-properties**
-   - What: Add error wiring documentation, `error-signal` contract (if applicable), and edge-properties section to guide.
-   - Standard: E6, E7, E8
-   - Impact: Agents don't know how errors propagate in chat flows.
+1. **Standard M3/M4/M8/M10/E13 — Add declarative-language exemptions**
+   - **What:** The standard doesn't explicitly exempt declarative/structural languages from items that assume execution-based processing.
+   - **Fix:** Add a "Declarative Language Rules" section to the standard's per-language rules:
+     - M3: Declarative languages may use top-level `validConnections` instead of per-type `connectsTo`
+     - M4: Declarative languages are exempt from processor requirements
+     - M8: Allow parsing libraries (js-yaml) in addition to engine + grammar
+     - M10: Declarative languages test parsing/rendering instead of per-type execution
+     - E13: Declarative languages are exempt from sideEffects declarations
 
-8. **lang-app E11: Add playbook covering `external` type**
-   - What: Add a playbook (e.g., `source → external → sink` for request/response, or `source → external → function` for webhook patterns) that uses the `external` type in its graph.
-   - Standard: E11
-   - Impact: `external` type has `sideEffects: full` but no playbook shows how to use it.
+2. **Standard M5/M6/M7 — Add HTTP-surface verification**
+   - **What:** Three mandatory items require source code inspection, contradicting the standard's stated verification method.
+   - **Fix:** Either:
+     - Add HTTP endpoints or CLI commands that expose id/validConnections/processor behavior for verification, or
+     - Remove the "no source code required" claim and reclassify these as implementation-verification items
 
-9. **lang-app E9: Fix failing test**
-   - What: Fix `behaviors.test.ts > call behavior > resolves config references in headers` — config template resolution for headers is broken (Authorization header gets empty value).
-   - Standard: E9
-   - Impact: 1 failing test. Call behavior's `{{config.VAR}}` resolution in headers doesn't work.
-
-### Minor (optional items + setup section)
-
-10. **All languages: Add `setup` section to grammar.yaml**
-    - What: Add the `setup` scaffold data section defined in spec 14. Each language needs:
-      - lang-app: `handlers: true`, blueprints, extra-files for handlers/.gitkeep
-      - lang-ai: `config` for sessionId/model, `handlers: false`, blueprints
-      - lang-space: `handlers: false`, blueprints
-      - lang-supabase: `config` for url/key with env mappings, `handlers: false`, blueprints, extra-files for .env.example
-    - Standard: Setup declaration (items 39–44)
-    - Impact: Scaffold tools cannot generate project skeletons from grammar.yaml alone.
-
-11. **lang-app O4: Add per-type build procedures**
-    - What: Add procedures for: `build-store-flow`, `build-external-flow`, `build-fan-join-flow`.
-    - Standard: O4
-    - Impact: Agents lack specific guidance for store, external, and fan/join types.
-
-12. **lang-app O5: Add troubleshooting procedure**
-    - What: Add procedure for resolving common errors (handler not found, store not initialized, branch not matching).
-    - Standard: O5
-    - Impact: Minor — debug-flow procedure partially covers this.
-
-13. **Standard clarification: M5/M6/M7 verification method**
-    - What: Update spec 14 to either (a) state that M5/M6 require booting the language (not just reading grammar.yaml), or (b) add `processor` field as mandatory on each type so M4 can be verified from grammar.yaml alone.
-    - Impact: Standard claims "no source code required" but 3 mandatory items require it.
-
-14. **Standard clarification: Passthrough processor exemption**
-    - What: Add clause to M4: "Passthrough languages (where processNode returns the same shape for all types) may implement processNode inline in grammar.ts without separate processor files."
-    - Impact: lang-space fails M4 literally but is architecturally correct.
-
-15. **Standard clarification: Parsing library exception**
-    - What: Add clause to M8: "Parsing libraries (js-yaml) are exempt when the language parses a custom YAML format."
-    - Impact: lang-space has a legitimate parsing dependency.
-
----
-
-*End of Phase 19 audit.*
+3. **lang-ai setup.config — Consider adding env mappings**
+   - **What:** Config keys lack `env` fields. Currently justified since Pi SDK uses its own config mechanism, but a scaffold tool might want to generate .env.example files.
+   - **Fix:** Optional. No immediate action required.
 
 ---
 
-# Phase 20 — Fix Summary
+## Commands Run and Results
 
-**Date:** 2026-05-29
-**Scope:** All audit items from Phase 19
-**Test result:** 1082 tests pass across all 8 packages (0 failures)
+```
+# All tests pass
+cd engine && npm test       → 184 passed
+cd grammar && npm test      → 77 passed
+cd lang-app && npm test     → 181 passed
+cd lang-ai && npm test      → 40 passed
+cd lang-space && npm test   → 52 passed
+cd lang-supabase && npm test → 81 passed
+cd runtime && npm test      → 257 passed
+cd agent && npm test        → 310 passed
+
+# Playbook files discovered
+lang-app/playbooks/data-flow.yaml      — 4 patterns, 6 variants
+lang-app/playbooks/control-flow.yaml   — 2 patterns, 4 variants
+lang-app/playbooks/error-handling.yaml — 2 patterns, 2 variants
+lang-supabase/playbooks/data-access.yaml — 2 patterns, 2 variants
+lang-supabase/playbooks/realtime.yaml    — 3 patterns, 4 variants
+lang-supabase/playbooks/auth.yaml        — 2 patterns, 2 variants
+lang-supabase/playbooks/storage.yaml     — 1 pattern, 1 variant
+
+# Dependency verification (all correct)
+lang-app:      @vict/engine, @vict/grammar
+lang-ai:       @vict/engine, @vict/grammar (peer: pi-coding-agent)
+lang-space:    @vict/engine, @vict/grammar, js-yaml
+lang-supabase: @vict/engine, @vict/grammar (peer: supabase-js)
+
+# createLanguage export (all present)
+lang-app:      exports createLanguage ✅
+lang-ai:       exports createLanguage ✅
+lang-space:    exports createLanguage ✅
+lang-supabase: exports createLanguage ✅
+
+# Processor files match types (all present)
+lang-app:      8 processors (source, function, sink, store, external, fan, gate, join)
+lang-ai:       4 processors (chat-input, agent, chat-store, session-control)
+lang-space:    0 processors (declarative — no execution)
+lang-supabase: 5 processors (query, mutation, realtime, auth-hook, storage)
+
+# vict CLI available
+npx tsx agent/src/cli.ts --help  → 21 commands available
+vict playbooks → {error: "fetch failed"} (no server running — expected)
+```
 
 ---
 
-## lang-app Fixes
+## Summary
 
-| Audit Item | Fix |
-|---|---|
-| E9 (1 failing test) | **Fixed bug** in `behaviors.ts`: `resolveExpression`, `resolveConcatenation`, and `resolveTemplate` now accept optional `config` parameter. Template resolution handles `{{config.X}}` by looking up from config context instead of payload. Call behavior passes config through to expression resolution. Test `resolves config references in headers` now passes. |
-| E11 (external missing from playbooks) | **Added playbook** `external-integration` to `playbooks/data-flow.yaml` — shows source → external → function → sink pattern with error wire. Two variants: without-error-handling and direct-to-sink. |
-| O4 (missing per-type procedures) | **Added 3 procedures** to `grammar.yaml` guide: `build-store-flow`, `build-external-flow`, `build-fan-join-flow`. Each has detailed steps and pitfalls. |
-| O5 (missing troubleshooting) | **Added** `resolve-issues` procedure with 8 error scenarios: handler not found, store not initialized, route not matching, fan empty, join never emits, call empty, flow stops on error, gate never resumes. |
-| Setup section | **Added** `setup` section: handlers=true, blueprints, extra-files for handlers/.gitkeep. |
-| Test count update | Updated runtime and agent tests expecting 8 → 9 playbook patterns. |
+| Language | Mandatory | Expected | Optional | Overall |
+|---|---|---|---|---|
+| **lang-app** | 7/7 verified Pass | 11/11 Pass | 6/6 Pass | **Clean** ✅ |
+| **lang-ai** | 7/7 verified Pass | 10/11 (E7 Fail) | 4/4 Pass | **1 fix needed** |
+| **lang-space** | 5/5 applicable Pass (3 N/A) | All applicable Pass (most N/A) | N/A | **Clean for its class** ✅ |
+| **lang-supabase** | 7/7 verified Pass | 10/11 (E7 Partial) | 5/5 Pass | **1 minor fix needed** |
 
-## lang-ai Fixes
+**Total fixes required:** 2 (both E7 error-signal contract formalization)
 
-| Audit Item | Fix |
-|---|---|
-| M8 (third-party dependency) | **Fixed** `package.json`: moved `@earendil-works/pi-coding-agent` from `dependencies` to `peerDependencies` with `peerDependenciesMeta.optional: true`. Already uses dynamic import with offline fallback. |
-| E4/E14 (no guide) | **Added complete `guide` section** to `grammar.yaml` with 4 procedures: `setup-session`, `build-chat-flow`, `manage-session`, `resolve-issues`. Each has steps and pitfalls. Documents Pi SDK configuration, offline mode, streaming events, session commands. |
-| E5 (no rules) | **Added 10 rules** covering: offline mode, agent output shape, chat-input constraints, chat-store loopback, session-control requirements, streaming events, tool side effects, error handling, test endpoint behavior, thinkingLevel costs. |
-| E6/E7 (error wiring) | **Documented** error behavior in rules and edge-properties. Error wires route agent errors to error handler; without error wire, errors flow through normal output. |
-| E8 (edge-properties) | **Added** `edge-properties` section with `error` (boolean) and `on` (string) properties with examples. |
-| E13 (sideEffects) | **Added** `sideEffects` to all 4 types: chat-input=none, agent=full, chat-store=internal-only, session-control=internal-only. |
-| O3 (outputFormat) | **Added** `outputFormat` to agent type describing the result object shape and streaming event system. |
-| Setup section | **Added** `setup` section: config (model, thinkingLevel, tools, cwd, offline), handlers=false, blueprints. |
-
-## lang-space Fixes
-
-| Audit Item | Fix |
-|---|---|
-| M9 (no createLanguage) | **Added** `createLanguage()` factory function to `grammar.ts` and exported from `index.ts`. Follows the same pattern as lang-ai and lang-supabase. |
-| Setup section | **Added** `setup` section: handlers=false, blueprints, extra-files for layout.yaml. |
-
-## lang-supabase Fixes
-
-| Audit Item | Fix |
-|---|---|
-| Setup section | **Added** `setup` section: config (url, key with env mappings and secret flag), handlers=false, blueprints, extra-files for .env.example. |
-| M8 (dependency pattern) | **Fixed** `package.json`: moved `@supabase/supabase-js` from `dependencies` to `peerDependencies` with `peerDependenciesMeta.optional: true`. Already uses dynamic import with offline fallback. |
-| O3 (outputFormat) | **Added** `outputFormat` to 4 types: query (array vs single-object conditional), realtime (event envelope), auth-hook (null fields on SIGNED_OUT), storage (varies by op). |
-
-## Additional Fixes (Post-Summary)
-
-| Item | Fix |
-|---|---|
-| Gap 2: Compact playbook truncation | **Fixed** `agent/src/cli.ts`: dynamic column widths based on actual content + terminal width instead of hardcoded 28/60 char limits. |
-
-Documented in `docs/spec/17-gap-documentation.md`:
-
-| Gap | Description |
-|---|---|
-| Gap 4 | M5/M6/M7 verification requires source code — standard claims no source needed but 3 mandatory items require it. Recommendation: update standard to say "verify by booting" |
-| Gap 5 | Passthrough processor exemption — standard M4 doesn't account for languages with inline processNode. Recommendation: add clause for passthrough languages |
-| Gap 6 | Parsing library dependency exception — standard M8 doesn't mention js-yaml exemption for custom YAML formats. Recommendation: add named exception |
-
-## Standard Issues Flagged
-
-| Issue | Status |
-|---|---|
-| Setup section new requirement | **Fixed** — all 4 languages now have setup sections |
-| lang-supabase M8 dependency pattern | **Fixed** — moved to peerDependencies + optional |
-| lang-supabase O3 (outputFormat) | **Fixed** — added to query, realtime, auth-hook, storage |
-
-## Remaining Items
-
-| Item | Status | Reason |
-|---|---|---|
-| M5/M6/M7 verification | Flagged | Cannot fix without standard clarification. Code is correct per inspection. |
-| lang-space M4 (passthrough) | Flagged | Architecturally correct. Standard needs passthrough clause. |
-| lang-space M8 (js-yaml dep) | Flagged | Exception documented in AGENTS.md. Standard needs parsing library clause. |
-
-## What a Re-Audit Would Show
-
-| Language | Mandatory | Expected | Optional |
-|---|---|---|---|
-| lang-app | All pass | All pass (E9 fixed, E11 fixed) | All pass (O4/O5 fixed, O1-O3/O6/O7 already passed) |
-| lang-ai | All pass (M8 fixed) | All pass (E4-E8/E13/E14 fixed) | All pass (O3 fixed, O1/O6 already passed) |
-| lang-space | All pass (M9 fixed) | All N/A (unchanged) | N/A |
-| lang-supabase | All pass (M8 fixed) | All pass (unchanged) | All pass (O3 fixed, setup added) |
+**Standard improvements recommended:** 2 (declarative-language exemptions, unverifiable-items resolution)
