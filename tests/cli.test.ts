@@ -172,6 +172,7 @@ describe('CLI command routing', () => {
     'test', 'execute', 'check', 'resume-gate',
     'event-log', 'clear-log',
     'diagnose', 'heal',
+    'init',
     'languages', 'language', 'language-validate',
   ];
 
@@ -186,8 +187,8 @@ describe('CLI command routing', () => {
       'languages', 'language', 'languageValidate',
     ];
     // commands has entries for: 14 base operator methods + 2 convenience (pieces, stores)
-    // + 2 healer (diagnose, heal) + 3 language = 21
-    expect(commands.length).toBe(operatorMethods.length + 4);
+    // + 2 healer (diagnose, heal) + 3 language + 1 init (scaffold) = 22
+    expect(commands.length).toBe(operatorMethods.length + 5);
   });
 
   it('command list matches the spec', () => {
@@ -197,6 +198,7 @@ describe('CLI command routing', () => {
       'test', 'execute', 'check', 'resume-gate',
       'event-log', 'clear-log',
       'diagnose', 'heal',
+      'init',
       'languages', 'language', 'language-validate',
     ]);
   });
@@ -229,6 +231,7 @@ describe('CLI --help output', () => {
   const helpText = `Usage: vict <command> [options]
 
 Commands:
+  init <name> --languages <list>  Scaffold a new app project
   brief                          Learn the app
   state                          Full app state
   pieces                         List pieces only
@@ -251,6 +254,10 @@ Commands:
   language <id>                  Full detail of one language
   language-validate [--yaml <yaml>]  Validate a proposed grammar.yaml
 
+Init options:
+  --languages <list>             Comma-separated language names (app, ai, space, supabase)
+  --root <path>                  Path to Vict monorepo root (default: parent of cwd)
+
 Global options:
   --port <number>                Server port (default: 4321)
   --host <string>                Server host (default: localhost)
@@ -261,7 +268,7 @@ Global options:
     const cmds = ['brief', 'state', 'pieces', 'stores', 'graph', 'trace', 'add-piece', 'add-wire',
       'remove-piece', 'remove-wire', 'test', 'execute', 'check',
       'resume-gate', 'event-log', 'clear-log', 'diagnose', 'heal',
-      'languages', 'language', 'language-validate'];
+      'init', 'languages', 'language', 'language-validate'];
     for (const cmd of cmds) {
       expect(helpText).toContain(cmd);
     }

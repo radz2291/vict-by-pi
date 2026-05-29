@@ -14,7 +14,9 @@
 
 import { Operator } from './operator.js';
 import { Healer } from './healer.js';
+import { scaffold, discoverLanguages } from './scaffold.js';
 import type { GraphPlan, Diagnosis } from './types.js';
+import { resolve } from 'node:path';
 
 // ── Global state (populated during arg parsing) ───────────
 
@@ -79,6 +81,7 @@ async function runCommand(cmd: string, args: string[]): Promise<void> {
     case 'build-plan':  return cmdBuildPlan(args);
     case 'diagnose':    return cmdDiagnose(args);
     case 'heal':        return cmdHeal(args);
+    case 'init':        return cmdInit(args);
     case 'languages':   return cmdLanguages(args);
     case 'language':    return cmdLanguage(args);
     case 'language-validate': return cmdLanguageValidate(args);
@@ -360,7 +363,7 @@ async function cmdAddWire(args: string[]): Promise<void> {
   const [from, to] = parsed._positional;
 
   if (!from || !to) {
-    console.error(JSON.stringify({ error: 'Usage: vict add-wire <from> <to> [--carries <name>] [--flow <name>] [--error] [--condition <value>]' }));
+    console.error(JSON.stringify({ error: 'Usage: vict add-wire <from> <to> [--carries <name>] [--flow <name>] [--error] [--condition <value>] [--on <value>]' }));
     process.exit(1);
   }
 
@@ -370,7 +373,7 @@ async function cmdAddWire(args: string[]): Promise<void> {
     carries: (parsed.carries as string) || 'data',
     flow: parsed.flow as string | undefined,
     error: parsed.error === true || parsed.error === 'true',
-    condition: parsed.condition as string | undefined,
+    condition: (parsed.on as string) ?? (parsed.condition as string) | undefined,
   }));
 }
 
@@ -589,6 +592,58 @@ async function cmdHeal(args: string[]): Promise<void> {
   print(await healer.heal(diagnosis));
 }
 
+// ── Init command (scaffold) ───────────────────────────────
+
+async function cmdInit(args: string[]): Promise<void> {
+  const parsed = parseArgs(args);
+  const [name] = parsed._positional;
+
+  if (!name) {
+    console.error(JSON.stringify({ error: 'Usage: vict init <name> --languages <list>' }));
+    process.exit(1);
+  }
+
+  const languagesStr = parsed.languages as string;
+  if (!languagesStr) {
+    console.error(JSON.stringify({ error: 'Usage: vict init <name> --languages <list> (e.g., --languages app or --languages app,supabase)' }));
+    process.exit(1);
+  }
+
+  const languageNames = languagesStr.split(',').map(s => s.trim()).filter(Boolean);
+
+  // Discover vict root by looking for lang-* directories
+  // Default: current working directory (user should be in the Vict repo)
+  let victRoot = process.cwd();
+  if (parsed.root) {
+    victRoot = resolve(parsed.root as string);
+  }
+
+  const result = scaffold(name, languageNames, victRoot);
+
+  if (format === 'compact') {
+    if (result.success) {
+      console.log(`Created ${result.directory}`);
+      for (const f of result.files) {
+        console.log(`  ${f}`);
+      }
+      if (result.nextSteps.length > 0) {
+        console.log('');
+        console.log('Next steps:');
+        for (const step of result.nextSteps) {
+          console.log(`  ${step}`);
+        }
+      }
+    } else {
+      for (const err of result.errors) {
+        console.error(`Error: ${err}`);
+      }
+      process.exit(1);
+    }
+  } else {
+    print(result);
+  }
+}
+
 // ── Language commands ──────────────────────────────────────
 
 async function cmdLanguages(_args: string[]): Promise<void> {
@@ -641,6 +696,7 @@ function printHelp(): void {
   console.log(`Usage: vict <command> [options]
 
 Commands:
+  init <name> --languages <list>  Scaffold a new app project
   brief                          Learn the app (types, behaviors, connections, guide)
   state                          Full app state (pieces, stores, events)
   pieces                         List pieces only
@@ -667,6 +723,10 @@ Commands:
   language <id>                  Full detail of one language
   language-validate [--yaml <yaml-content>]  Validate a proposed grammar.yaml (inline YAML content, not a file path. Use: --yaml "$(cat file.yaml)")
 
+Init options:
+  --languages <list>             Comma-separated language names (app, ai, space, supabase)
+  --root <path>                  Path to Vict monorepo root (default: parent of cwd)
+
 Global options:
   --port <number>                Server port (default: 4321)
   --host <string>                Server host (default: localhost)
@@ -688,7 +748,8 @@ Add-wire options:
   --carries <name>               Wire carries name (default: data)
   --flow <name>                  Flow scope
   --error                        Mark as error wire
-  --condition <value>            Gate condition
+  --condition <value>            Conditional routing value (maps to edge 'on' property)
+  --on <value>                   Alias for --condition
 
 Remove-piece options:
   --cascade                      Auto-remove all connected wires before removing the piece
@@ -709,6 +770,9 @@ Payload:
   stdin                          Read JSON payload from stdin if not a TTY
 
 Examples:
+  vict init my-app --languages app
+  vict init my-chat --languages app,ai
+  vict init my-fullstack --languages app,supabase
   vict brief
   vict brief --format compact
   vict playbooks
