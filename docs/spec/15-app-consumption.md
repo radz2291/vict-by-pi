@@ -31,6 +31,15 @@ npx tsx ../runtime/src/cli.ts . --port=4321
 
 **Shorthand convention:** This guide shows commands as `vict <command>` for readability. Every bare `vict` command means `npx tsx agent/src/cli.ts`.
 
+After scaffolding, the generated `package.json` includes a `vict` script, so from your app directory you can also use:
+
+```bash
+# From your app directory (e.g., my-app/):
+npm run vict -- languages
+npm run vict -- brief --format compact
+npm run vict -- add-piece my-src source --does "Input"
+```
+
 ---
 
 ## Section 1: Understanding the Landscape
