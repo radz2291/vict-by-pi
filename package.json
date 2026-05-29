@@ -11,9 +11,16 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.106.2",
     "@vict/engine": "file:../engine",
     "@vict/grammar": "file:../grammar"
+  },
+  "peerDependencies": {
+    "@supabase/supabase-js": "^2.106.2"
+  },
+  "peerDependenciesMeta": {
+    "@supabase/supabase-js": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

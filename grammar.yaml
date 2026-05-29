@@ -6,6 +6,7 @@ grammar:
       description: Read data from a Supabase table. Applies select, filter, order, and pagination to shape results.
       sideEffects: full
       connectsTo: [query, mutation, storage]
+      outputFormat: "Returns { data: array, count: number, error: string|null }. When single: true, data is a single object (not an array). Empty results return data: [] (not an error)."
       properties:
         - name: table
           description: 'Table or view name. Supports {{payload.field}} templates.'
@@ -48,6 +49,7 @@ grammar:
       description: 'Entry point for Supabase real-time change events. Fires when a watched table row is inserted, updated, or deleted. Subscription lifecycle is managed by the application layer. Input payload must include: eventType (INSERT/UPDATE/DELETE), table, new (row data after change), old (row data before change), schema.'
       sideEffects: none
       connectsTo: [query, mutation, storage]
+      outputFormat: "Emits { event: string, table: string, new: object|null, old: object|null, schema: string, skipped: boolean }. When event filter doesn't match, skipped=true and no downstream delivery occurs."
       properties:
         - name: table
           description: 'Table to watch for changes'
@@ -62,6 +64,7 @@ grammar:
       description: 'Entry point for Supabase Auth lifecycle events. Fires on sign-in, sign-out, token refresh, and user changes. Subscription lifecycle is managed by the application layer. Input payload must include: event (SIGNED_IN/SIGNED_OUT/etc), user (object or null), session (object or null).'
       sideEffects: none
       connectsTo: [query, mutation, storage]
+      outputFormat: "Emits { event: string, user: object|null, session: object|null, skipped: boolean }. On SIGNED_OUT, user and session are null. When event filter doesn't match, skipped=true."
       properties:
         - name: event
           description: 'Which auth events to emit'
@@ -72,6 +75,7 @@ grammar:
       description: File operations on Supabase Storage. Upload, download, list, remove, move, copy, and signed URL generation.
       sideEffects: full
       connectsTo: [query, mutation, storage]
+      outputFormat: "Output varies by op: upload → { data: { path: string }, path: string }, download → { data: Blob }, list → { data: array }, signed-url → { data: { signedUrl: string } }, remove → { data: array }, move/copy → { data: object }. All ops include error: string|null."
       properties:
         - name: bucket
           description: 'Storage bucket name. Supports {{payload.field}} templates.'
@@ -325,3 +329,22 @@ grammar:
           from: load-messages
           to: show-messages
           carries: query-result
+
+  setup:
+    config:
+      - key: url
+        description: "Supabase project URL"
+        required: true
+        env: SUPABASE_URL
+      - key: key
+        description: "Supabase anon key (safe for client-side). Use service role key for server-side operations."
+        required: true
+        env: SUPABASE_ANON_KEY
+        secret: true
+    handlers: false
+    blueprints:
+      - description: "Supabase data flows"
+        default: true
+    extra-files:
+      - path: ".env.example"
+        description: "SUPABASE_URL and SUPABASE_ANON_KEY"
