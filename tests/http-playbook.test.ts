@@ -71,7 +71,7 @@ describe('HTTP — playbook endpoints', () => {
 
     expect(result.patterns).toBeDefined();
     expect(Array.isArray(result.patterns)).toBe(true);
-    expect(result.patterns.length).toBe(8);
+    expect(result.patterns.length).toBe(9);
     // No composition field — playbooks are self-describing via tags
     expect(result.composition).toBeUndefined();
 
