@@ -22,25 +22,28 @@ npx tsx agent/src/cli.ts brief --format compact
 
 **Running from an app directory:** The CLI connects to a running server on `--port` (default 4321). You can run it from any directory, but it must be able to resolve `agent/src/cli.ts`. The simplest approach is to always run from the Vict root.
 
-**Starting the server:** The runtime server is separate from the CLI. Run from your app directory:
+**Starting the server:** The runtime server is separate from the CLI. The recommended way is `npm start` from your app directory:
 
 ```bash
-# From your app directory (e.g., my-app/):
-npx tsx ../runtime/src/cli.ts . --port=4321
+# Recommended — from your app directory (e.g., my-app/):
+cd my-app
+npm start
 ```
 
-The generated `package.json` also includes a `start` script:
+The generated `package.json` `start` script resolves paths correctly regardless of your working directory.
+
+**Alternative: manual path.** If you prefer running `npx tsx` directly, use the runtime CLI with an absolute path to the app directory:
 
 ```bash
-npm start  # equivalent to the above
+# From the Vict root — use absolute paths to avoid resolution issues:
+npx tsx runtime/src/cli.ts /absolute/path/to/your-app --port=4321
 ```
 
-**Path resolution note:** The `../runtime/src/cli.ts` path resolves relative to your app directory inside the monorepo. If you get `ERR_MODULE_NOT_FOUND`, verify you're running from the app directory (not the Vict root). If needed, use an absolute path:
+**Troubleshooting `ERR_MODULE_NOT_FOUND`:** This error means the relative path to `runtime/src/cli.ts` couldn't be resolved. Common causes:
+- Running from the Vict root instead of `cd`-ing into the app directory first
+- Using `../runtime/src/cli.ts` from outside the monorepo
 
-```bash
-# Absolute path fallback (from any directory):
-npx tsx /path/to/Vict/runtime/src/cli.ts /path/to/your-app --port=4321
-```
+**Fix:** Use `npm start` from the app directory. This always works because the generated `package.json` has the correct relative path.
 
 **Shorthand convention:** This guide shows commands as `vict <command>` for readability. Every bare `vict` command means `npx tsx agent/src/cli.ts`.
 
@@ -144,6 +147,8 @@ Use the type descriptions from `vict language <id>` to map each step:
 | "Watch for changes" | realtime (event: INSERT) | lang-supabase |
 | "Upload a file" | storage (op: upload) | lang-supabase |
 | "Display results" | sink | lang-app |
+
+> **Wiring constraint:** `source` cannot connect directly to `sink`. Check `connectsTo` for each type — source only connects to `[function, fan, gate]`. To display source output, add an intermediate `function` piece (e.g., with a `map` or `pick` behavior) between source and sink.
 | "Hold state" | store | lang-app |
 | "Branch on a value" | function (behavior: route) | lang-app |
 | "Process in parallel" | fan → ... → join | lang-app |
@@ -445,8 +450,9 @@ The `--behavior` flag accepts JSON. The format depends on the behavior:
 
 ```bash
 # map: each key-value pair is an output field → expression
+# Note: {{field}} templates work in --behavior JSON. For + concatenation, use YAML blueprints.
 vict add-piece transform function --does "Map fields" \
-  --behavior '{"type":"map","greeting":"Hello " + name,"upper":"text"}'
+  --behavior '{"type":"map","greeting":"Hello {{name}}","upper":"text"}'
 
 # call: HTTP request fields are top-level
 vict add-piece api-call function --does "Call API" \
@@ -473,7 +479,19 @@ vict add-piece greet function --does "Build greeting" \
   --behavior '{"type":"template","template":"Hello {{name}}, you have {{count}} messages"}'
 ```
 
-**Do NOT nest fields under a `fields` or `mapping` key.** The behavior's field names from grammar.yaml (like `mapping`, `url`, `store`, `fields`) go directly as top-level keys in the JSON object.
+**Do NOT wrap behavior fields in an extra `fields` object.** Put the behavior's own field names at the top level alongside `type`. For example, `pick` has a field literally called `fields` — this goes directly in the JSON:
+
+```bash
+# ✅ CORRECT — "fields" is a behavior parameter name, not a wrapper
+vict add-piece select function --does "Pick fields" \
+  --behavior '{"type":"pick","fields":["name","email"]}'
+
+# ❌ WRONG — do not add an extra "fields" wrapper
+vict add-piece select function --does "Pick fields" \
+  --behavior '{"type":"pick","fields":{"fields":["name","email"]}}'
+```
+
+The CLI normalizes the JSON automatically: it extracts `type` and places everything else into the behavior's `fields` config. For `pick`, the field name happens to be `fields`, so `{"type":"pick","fields":["name"]}` becomes `{type:"pick", fields:{fields:["name"]}}` internally — this is the correct format the processor expects.
 
 **Expression resolution in behaviors:**
 - `{{field}}` — resolves to `payload.field` (supports dot notation: `{{user.name}}`)
@@ -484,7 +502,17 @@ vict add-piece greet function --does "Build greeting" \
 
 **Important:** `{{field}}` expressions resolve against the **incoming payload**, not against store data. For store references, use the `params` piece property with `{{storeId.field}}` syntax.
 
+**CLI vs YAML for expressions:** The `--behavior` flag requires **valid JSON**. Expression features like `+` concatenation and bare word resolution only work inside YAML blueprint files — JSON cannot represent them as values. When using the CLI:
+- ✅ Use simple strings and `{{field}}` templates (valid JSON): `'{"type":"map","name":"{{user.name}}"}'`
+- ✅ Use literal values (valid JSON): `'{"type":"map","greeting":"Hello"}'`
+- ❌ Cannot use `+` concatenation: `'{"type":"map","greeting":"Hello " + name}'` — not valid JSON
+- ❌ Cannot use bare words: `'{"type":"map","name":text}'` — not valid JSON
+
+For behaviors that need expression syntax (`+`, bare words), define the piece in your blueprint YAML file instead of using the CLI.
+
 ### 4.3 The incremental build loop
+
+> **⚠️ Live edits are memory-only.** Pieces and wires created via `vict add-piece` and `vict add-wire` exist only in the running server's memory. They are lost when the server restarts. To persist changes across restarts, copy your pieces and wires into the blueprint YAML files (see Section 6.3 for guidance on when to live-edit vs edit blueprints).
 
 Build one piece at a time. Test after each addition:
 
@@ -578,6 +606,11 @@ Not every piece needs an error wire. Without one, the flow stops on error. With 
 
 **Offline mode limitation:** When Supabase credentials are not configured (offline mode), queries and mutations always return mock data (`data: [], count: 0` for queries, `status: 201` for mutations). Errors cannot be triggered in offline mode. To test error wires, you need real Supabase credentials configured in `.env`.
 
+**Missing handler behavior:** When a function references a handler that doesn't exist (no matching file in `handlers/`), the function **passes the payload through unchanged** — it does NOT trigger the error wire. This is intentional graceful handling. To trigger actual errors for testing error wires, use behaviors that can fail naturally:
+- `call` behavior with an unreachable URL → triggers error wire
+- `write` behavior referencing a non-existent store → triggers error wire
+- Custom handler that throws an exception → triggers error wire
+
 ---
 
 ## Section 5: Testing and Debugging
@@ -625,7 +658,23 @@ The execution result shows:
 - `errors` — any error messages
 - `duration` — total execution time in milliseconds
 
-### 5.3 Reading the event log
+### 5.3 Checking store data
+
+`vict stores` shows the current contents of all data stores:
+
+```bash
+vict stores
+```
+
+This displays a map of store IDs to their current data. Store data persists across live edits and graph resets — only a server restart clears stores.
+
+`vict state` shows the full app state including pieces, stores, events, and more:
+
+```bash
+vict state
+```
+
+### 5.4 Reading the event log
 
 The event log records all engine events since boot (or since last clear):
 
@@ -645,7 +694,7 @@ vict event-log
 
 The event log shows data flowing through each piece — what arrived, what was produced, what was delivered. This is the primary debugging tool.
 
-### 5.4 Debugging with trace
+### 5.5 Debugging with trace
 
 `vict trace` shows the graph neighborhood of a piece — all incoming and outgoing wires:
 
@@ -661,7 +710,7 @@ The trace shows:
 
 Use trace to verify your wiring is correct before executing.
 
-### 5.5 Diagnosing with heal
+### 5.6 Diagnosing with heal
 
 `vict diagnose` analyzes a broken piece and suggests fixes:
 
@@ -675,7 +724,7 @@ vict heal --diagnosis '{"pieceId":"broken-piece","symptoms":[...],"rootCause":".
 
 The healer checks for common issues: missing handlers, contract mismatches, dead letters, stuck gates, join timeouts.
 
-### 5.6 The test → fix → retest loop
+### 5.7 The test → fix → retest loop
 
 1. **Clear** the event log: `vict clear-log`
 2. **Execute** the flow: `vict execute <source> --payload '{...}'`
@@ -1123,7 +1172,13 @@ cross-flows:
         carries: data
 ```
 
-**AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the agent processor returns a result with a non-null `error` field:
+**AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the server prints a warning at boot:
+
+```
+PiService running in offline mode — agent pieces will return without AI calls.
+```
+
+The agent processor returns a result with a non-null `error` field:
 
 ```json
 {
@@ -1178,6 +1233,10 @@ This is **not a flow failure** — the execution succeeds (`success: true`). The
 | Diagnose issue | `vict diagnose <id>` |
 | Apply fix | `vict heal --diagnosis <json>` |
 | Reset graph | `vict reset` |
+| Show store data | `vict stores` |
+| Show full state | `vict state` |
+| Show pieces | `vict pieces` |
+| Show graph as YAML | `vict graph` |
 | Validate grammar | `vict language-validate --yaml <yaml-content>` |
 | Validate blueprint | `vict check --yaml <yaml-content>` |
 
@@ -1196,6 +1255,8 @@ This is **not a flow failure** — the execution succeeds (`success: true`). The
 
 ## Document History
 
+- **v1.4** (2026-05-29) — Phase 23 fix round 2: clarified CLI vs YAML for behavior expressions (expressions like `+` and bare words only work in YAML, not `--behavior` JSON flag) (Section 4.2), added `source → sink` wiring constraint note (Section 2.2), improved AI offline boot message documentation (Section 7.3), fixed lang-ai boot warning to show cleaner message.
+- **v1.3** (2026-05-29) — Phase 23 fix round: fixed CLI behavior normalization for `pick` and other array-typed behavior fields (CLI now always normalizes to `{type, fields}` format), added `env` mappings to lang-ai grammar.yaml setup.config (`.env.example` now uses `VICT_AI_MODEL` etc.), added `npm start` as recommended server start method with ERR_MODULE_NOT_FOUND troubleshooting (Section 0), clarified behavior syntax for `pick.fields` and array-typed fields (Section 4.2), added live-edit memory-only warning (Section 4.3), documented missing handler passthrough behavior (Section 4.5), added `vict stores` and `vict state` to debugging section and cheat sheet (Section 5, Quick Reference).
 - **v1.2** (2026-05-29) — Phase 23 fixes: fixed `build-plan` behavior handling (flat format now preserved), added cross-connection reference tables (Section 2.5), added blueprint flow format documentation with correct structured syntax (Section 3.3), added within-language vs cross-language flow clarification, fixed AI chat example to show `agent → chat-store` as within-language wire and `agent → sink` as cross-language wire with cross-connection (Section 7.3), added server path troubleshooting (Section 0), fixed `vict reset` state preservation description (Section 6.2), fixed `--condition` to `--on` in examples, added blueprint persistence examples for messaging and AI flows.
 - **v1.1** (2026-05-29) — Phase 23 fixes: added CLI invocation section (Section 0), fixed behavior syntax (flat format, no `fields` wrapper), added `--condition`/`--on` wire flag documentation, documented AI `chat-input` entry point constraint, added AI offline mode behavior, added offline error handling limitation, added per-language entry point table, added Section 7.3 AI chat example.
 - **v1.0** (2026-05-29) — Initial version. Mirrors spec 11 in depth and structure. Covers all 7 sections with real commands and real language capabilities.
