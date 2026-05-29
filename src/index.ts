@@ -3,7 +3,7 @@
 // ============================================================
 
 // Grammar
-export { LayoutGrammar } from './grammar.js';
+export { LayoutGrammar, createLanguage } from './grammar.js';
 
 // Parser
 export { parseLayoutBlueprint } from './parser.js';

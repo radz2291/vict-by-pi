@@ -16,6 +16,7 @@ import type {
   BootableGrammar,
   GrammarBootData,
 } from '@vict/engine';
+import type { LanguageFactoryConfig, LanguageFactoryResult } from '@vict/grammar';
 import type { Screen, LayoutValidationError } from './types.js';
 import { validateEdge, validateGraph } from './validators.js';
 
@@ -74,4 +75,16 @@ export class LayoutGrammar implements BootableGrammar {
   async processError(node: EngineNode, error: any): Promise<ErrorResult> {
     return { action: 'stop' };
   }
+}
+
+// ── Language Factory ──────────────────────────────────────────
+// Standard factory for the runtime CLI to construct this grammar.
+// Convention: @vict/lang-space exports createLanguage().
+
+export async function createLanguage(config: LanguageFactoryConfig): Promise<LanguageFactoryResult> {
+  const { parsedBlueprint } = config;
+
+  const grammar = new LayoutGrammar();
+
+  return { grammar, parsedBlueprint };
 }
