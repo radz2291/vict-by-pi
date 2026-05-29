@@ -25,7 +25,7 @@ describe('Playbook YAML validation', () => {
 
   it('loads all 8 playbook patterns', () => {
     const names = store.names();
-    expect(names.length).toBe(8);
+    expect(names.length).toBe(9);
   });
 
   it('finds all expected patterns', () => {
@@ -114,7 +114,7 @@ describe('Playbook YAML validation', () => {
 
   it('catalog returns lightweight entries', () => {
     const catalog = store.catalog();
-    expect(catalog.length).toBe(8);
+    expect(catalog.length).toBe(9);
 
     for (const entry of catalog) {
       expect(entry.name).toBeDefined();

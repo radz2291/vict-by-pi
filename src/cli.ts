@@ -490,13 +490,17 @@ async function cmdPlaybooks(_args: string[]): Promise<void> {
       return;
     }
     const maxName = Math.max(...patterns.map((e: any) => e.name.length), 4);
-    console.log(`${'NAME'.padEnd(maxName)}  TAGS                        WHEN`);
-    console.log(`${'─'.repeat(maxName)}  ──────────────────────────── ────`);
+    const maxTags = Math.max(...patterns.map((e: any) => (e.tags ?? []).join(', ').length), 4);
+    // Use terminal width (default 80) minus name and tag columns minus spacing
+    const termWidth = process.stdout.columns && process.stdout.columns > 60 ? process.stdout.columns : 100;
+    const whenWidth = Math.max(40, termWidth - maxName - maxTags - 6); // 6 for spacing
+    console.log(`${'NAME'.padEnd(maxName)}  ${'TAGS'.padEnd(maxTags)}  WHEN`);
+    console.log(`${'─'.repeat(maxName)}  ${'─'.repeat(maxTags)}  ${'─'.repeat(whenWidth)}`);
     for (const entry of patterns as any[]) {
       const name = entry.name.padEnd(maxName);
-      const tags = (entry.tags ?? []).join(', ').padEnd(28);
+      const tags = (entry.tags ?? []).join(', ').padEnd(maxTags);
       const when = (entry.when ?? '').split('\n').find((l: string) => l.trim()) ?? '';
-      const whenShort = when.length > 60 ? when.slice(0, 57) + '...' : when;
+      const whenShort = when.length > whenWidth ? when.slice(0, whenWidth - 3) + '...' : when;
       console.log(`${name}  ${tags} ${whenShort}`);
     }
     console.log(`\n${patterns.length} playbooks. Use "vict playbook <name>" for details.`);

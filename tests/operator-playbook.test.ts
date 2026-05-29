@@ -110,7 +110,7 @@ describe('Operator — playbook methods', () => {
       // Catalog returns patterns only — playbooks are self-describing via tags
       expect(result.patterns).toBeDefined();
       expect(Array.isArray(result.patterns)).toBe(true);
-      expect(result.patterns.length).toBe(8);
+      expect(result.patterns.length).toBe(9);
       expect(result.composition).toBeUndefined();
 
       // Each pattern entry has name, tags, when
