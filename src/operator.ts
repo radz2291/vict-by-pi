@@ -537,9 +537,21 @@ export class Operator {
         if (output) nodeProps.output = output;
         if (handler) nodeProps.handler = handler;
         if (behavior) {
-          nodeProps.behavior = behavior.type;
-          for (const [key, value] of Object.entries(behavior.fields ?? {})) {
-            nodeProps[key] = value;
+          // Handle both nested {type, fields:{...}} and flat {type, url, method, ...} formats
+          // The flat format is what build-plan sends (matching the consumption guide's --behavior syntax)
+          if (behavior.fields) {
+            nodeProps.behavior = behavior.type;
+            for (const [key, value] of Object.entries(behavior.fields)) {
+              nodeProps[key] = value;
+            }
+          } else {
+            const { type, ...rest } = behavior as any;
+            nodeProps.behavior = type;
+            for (const [key, value] of Object.entries(rest)) {
+              if (key !== 'type') {
+                nodeProps[key] = value;
+              }
+            }
           }
         }
 
