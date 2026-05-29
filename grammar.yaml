@@ -94,6 +94,22 @@ grammar:
       phase: post
       description: Error handling
 
+  contracts:
+    - name: error-signal
+      fields:
+        - name: pieceId
+          type: string
+          required: true
+        - name: error
+          type: string
+          required: true
+        - name: payload
+          type: object
+          required: true
+        - name: timestamp
+          type: string
+          required: true
+
   guide:
     procedures:
       setup-session:
