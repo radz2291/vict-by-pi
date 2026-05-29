@@ -42,20 +42,21 @@ export type BehaviorHandler = (
  */
 export function resolveExpression(
   expression: any,
-  payload: any
+  payload: any,
+  config?: Record<string, string>
 ): any {
   // Non-string values pass through as-is (numbers, booleans, objects)
   if (typeof expression !== 'string') return expression;
 
   // Handle concatenation with +
   if (expression.includes('+')) {
-    return resolveConcatenation(expression, payload);
+    return resolveConcatenation(expression, payload, config);
   }
 
   // Handle template syntax {{field}} or {{nested.field}}
   const templateMatch = expression.match(/\{\{([\w.]+)\}\}/);
   if (templateMatch) {
-    return resolveTemplate(expression, payload);
+    return resolveTemplate(expression, payload, config);
   }
 
   // Single-quoted literal: 'text'
@@ -76,7 +77,7 @@ export function resolveExpression(
 /**
  * Resolve a concatenation expression: 'prefix ' + field + ' suffix'
  */
-function resolveConcatenation(expression: string, payload: any): string {
+function resolveConcatenation(expression: string, payload: any, config?: Record<string, string>): string {
   // Split on + while preserving the parts
   const parts = splitOnPlus(expression);
   return parts
@@ -90,7 +91,7 @@ function resolveConcatenation(expression: string, payload: any): string {
 
       // Template
       if (trimmed.includes('{{')) {
-        return resolveTemplate(trimmed, payload);
+        return resolveTemplate(trimmed, payload, config);
       }
 
       // Bare word → field reference
@@ -136,8 +137,14 @@ function splitOnPlus(expression: string): string[] {
 /**
  * Resolve {{field}} template references in a string.
  */
-function resolveTemplate(template: string, payload: any): string {
+function resolveTemplate(template: string, payload: any, config?: Record<string, string>): string {
   return template.replace(/\{\{([\w.]+)\}\}/g, (_, key) => {
+    // Config references: {{config.X}} → look up from config
+    if (key.startsWith('config.') && config) {
+      const configKey = key.slice('config.'.length);
+      const val = config[configKey];
+      return val !== undefined ? String(val) : '';
+    }
     const val = getNestedValue(payload, key);
     return val !== undefined ? String(val) : '';
   });
@@ -219,9 +226,9 @@ async function executeCall(
   const resolvedHeaders: Record<string, string> = {};
   if (headers && typeof headers === 'object') {
     for (const [key, value] of Object.entries(headers)) {
-      const resolved = resolveExpression(value, payload);
+      const resolved = resolveExpression(value, payload, ctx.config);
       const headerStr = typeof resolved === 'string'
-        ? resolveConfigReferences(resolved, ctx.config)
+        ? resolved
         : String(resolved);
       resolvedHeaders[key] = headerStr;
     }

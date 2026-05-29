@@ -1,4 +1,4 @@
-# Data flow patterns — search, store, transform
+# Data flow patterns — search, store, transform, external integration
 #
 # Each pattern is a complete reasoning package:
 #   when:      when to consider this pattern
@@ -6,6 +6,97 @@
 #   graph:     the base structure with ${variables} to fill
 #   choices:   what the agent needs to decide
 #   variants:  named modifications that adapt the pattern
+
+- name: external-integration
+  tags: [source, external, function, sink, error-handling]
+  when: |
+    The task needs to send data to a non-HTTP external system —
+    a message queue, database driver, file system, custom protocol,
+    or any integration that requires a custom handler rather than
+    a simple HTTP call (which would use function with call behavior).
+
+  reasoning: |
+    1. Trigger → source as entry point
+    2. Call external system → external piece with a dedicated handler
+    3. Process response → function to transform the external result
+    4. Output → sink to display or deliver the result
+    5. External calls fail → add error wire for error handling
+
+    The external type is for integrations that need custom handler code:
+    - Message queues (RabbitMQ, Kafka, SQS)
+    - Database drivers (Redis, MongoDB, raw SQL)
+    - File system operations (write, move, watch)
+    - Custom protocols (WebSocket, gRPC, MQTT)
+    - Any SDK-based integration where call behavior's HTTP semantics don't fit
+
+    For simple HTTP API calls, use function with call behavior instead —
+    it handles URL, method, headers, and body without a custom handler.
+
+    Decision points:
+    - What external system? → set handler to the integration handler name
+    - Does the external system need configuration? → use config property with {{data}} references
+    - Should the response be transformed? → add a function after the external piece
+    - What protocol/endpoint? → informational via protocol and endpoint properties
+    - Should errors be handled? → add error wire to a function or sink
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the external call}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${external-call}
+        type: external
+        does: "${what external system and operation}"
+        handler: "${handler name}"
+      - id: ${process-result}
+        type: function
+        does: "${how the response is processed}"
+      - id: ${output}
+        type: sink
+        does: "${final output}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${external-call}
+      - from: ${external-call}
+        to: ${process-result}
+      - from: ${process-result}
+        to: ${output}
+      - from: ${external-call}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the external call?"
+    - "${external-call}: what handler implements the external integration? what config is needed?"
+    - "${process-result}: does the external response need transformation?"
+    - "${output}: what format should the final output take?"
+    - "${on-error}: how should external system errors be handled?"
+
+  variants:
+    - name: external-without-error-handling
+      when: "errors from the external system should propagate normally (stop the flow)"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${external-call}", to: "${on-error}" }
+
+    - name: external-direct-to-sink
+      when: "the external response needs no transformation — send directly to sink"
+      changes:
+        - remove: { piece: "${process-result}" }
+        - remove:
+            wire: { from: "${external-call}", to: "${process-result}" }
+        - remove:
+            wire: { from: "${process-result}", to: "${output}" }
+        - add:
+            wires:
+              - from: ${external-call}
+                to: ${output}
 
 - name: search-with-external-api
   tags: [source, function, call, sink, error-handling]

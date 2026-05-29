@@ -255,6 +255,57 @@ grammar:
           - "The condition field is required — without it, all branches fire"
           - "The gate must be in a suspended state — resuming a non-suspended gate returns an error"
           - "The resume payload merges with the original — if both have the same field, resume wins"
+      build-store-flow:
+        steps:
+          - "Create a store piece with an id and optional structure description"
+          - "Create a function piece with write behavior (append, replace-all, upsert, or delete)"
+          - "Set the write behavior's store field to the store piece's id"
+          - "Wire the triggering piece (source or function) to the writer function"
+          - "Do NOT add a wire from the writer function to the store — write behavior handles storage automatically"
+          - "To read from the store later, create a function with a handler and wire store → reader function"
+        pitfalls:
+          - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding both a wire AND write behavior duplicates data"
+          - "append adds items to an array. replace-all overwrites the entire store. upsert updates by id or adds if missing. delete removes by id"
+          - "Stores are reactive — a sink with source property referencing the store will auto-update when data changes"
+      build-external-flow:
+        steps:
+          - "Create an external piece with handler, protocol, endpoint, and config properties"
+          - "Write the handler in <app-dir>/handlers/[handler-name].ts — it receives (input, ctx) and returns the external system's response"
+          - "Use config property with {{data}} references for dynamic configuration values"
+          - "Wire source → external → function (to process the response)"
+          - "External only connects to function — it cannot connect directly to sink"
+          - "Add an error wire from external to a function for error handling"
+        pitfalls:
+          - "For simple HTTP calls, use function with call behavior instead of the external type — call handles URL, method, headers, and body without a custom handler"
+          - "External is for non-HTTP integrations: message queues, database drivers, file system, custom protocols"
+          - "The handler file must match the handler property exactly — same as function handlers"
+      build-fan-join-flow:
+        steps:
+          - "Create a source or function that produces an array payload"
+          - "Add a fan piece — set 'over' to the field containing the array, 'as' to the name for each element"
+          - "Add a function piece for processing each individual item — wire fan → processor"
+          - "Add a join piece to collect all results — wire processor → join"
+          - "Add a sink or function for the combined output — wire join → output"
+          - "Join emits { results: [...], count: N, errors: [], successCount: N, errorCount: N }"
+        pitfalls:
+          - "Fan strips parent context — only the array element is preserved. Embed needed context inside array items before the fan, or re-attach from a store after join"
+          - "Fan wraps each element as { [as]: element, __fanIndex: number, __fanTotal: number } — the processor receives this shape, not the bare element"
+          - "Join waits for all fan outputs (tracked via __fanTotal). If individual items fail, join still collects them — errorCount tracks failures"
+          - "If expectedCount is set on join, it overrides __fanTotal. Use this when the number of inputs is known but not from fan metadata"
+      resolve-issues:
+        steps:
+          - "Handler not found: verify handler filename matches piece's handler property exactly (case-sensitive). Check that handlers/ directory exists. Restart the server — handlers are discovered at boot"
+          - "Store not initialized: ensure the store piece is defined in the blueprint AND a write behavior or handler has written to it. Stores start empty"
+          - "Route branch not matching: check that the route behavior's field name matches a top-level key in the payload. Branch values must match exactly (case-sensitive). Use '_' as default fallback"
+          - "Fan produces empty output: verify the 'over' field matches a top-level array in the payload. The field must be an array — single objects are not split"
+          - "Join never emits: join waits for all fan outputs. If any item is dropped or an error occurs without the join knowing, it will hang. Set expectedCount if the count is deterministic"
+          - "Call behavior returns empty response: check the URL, method, and body expression. Use POST /test/{piece-id} with a test payload to see what the call sends"
+          - "Flow stops on error with no error wire: this is expected behavior. Add an error wire from the failing piece to a function or sink to capture errors"
+          - "Gate never resumes: ensure the gate has outgoing edges with conditions. Use POST /resume/<gateId> with the matching condition"
+        pitfalls:
+          - "POST /test/{piece-id} runs the processor in isolation — no wire routing, no side effects from downstream pieces. For full flow testing, use POST /execute"
+          - "GET /event-log shows all engine events since boot (or since last DELETE /event-log). Use it to trace data through the graph"
+          - "Handler changes require a server restart. Behavior changes are immediate (they're in the blueprint)"
     rules:
       - "One verb per behavior. Multiple steps = write a handler."
       - "Error paths are optional. No error wire = flow stops on error."
@@ -297,3 +348,12 @@ grammar:
         The operator's WireDef uses `condition` for branch filtering.
         This maps to the edge property `on` in the engine.
         Both refer to the same thing: the condition value that activates a wire.
+
+  setup:
+    handlers: true
+    blueprints:
+      - description: "Application flow definitions"
+        default: true
+    extra-files:
+      - path: "handlers/.gitkeep"
+        description: "Handler directory (add .ts files matching piece handler properties)"
