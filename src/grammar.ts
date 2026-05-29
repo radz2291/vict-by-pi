@@ -130,7 +130,7 @@ export class PiServiceGrammar implements BootableGrammar {
       });
     } catch (err) {
       // Offline mode: Pi SDK not available. The agent processor will pass through.
-      console.warn(`PiService boot failed (offline mode): ${err instanceof Error ? err.message : err}`);
+      console.warn('PiService running in offline mode — agent pieces will return without AI calls.');
     }
   }
 
