@@ -259,7 +259,8 @@
 ### What Changed in Code
 
 - `agent/src/cli.ts`: Added `--on` as alias for `--condition` in `cmdAddWire`. Updated usage string and help text.
+- `agent/src/scaffold.ts`: Added `vict` npm script to generated `package.json` so `npm run vict -- <command>` works from app directory.
 
 ### Remaining Items
 
-None. All 5 "What Didn't Work" items and all 6 "Gaps Discovered" items are resolved.
+None. All 5 "What Didn't Work" items, all 6 "Gaps Discovered" items, and all 6 Recommendations are resolved.
