@@ -2,6 +2,10 @@
 
 // ── Module ──
 export { AppGrammar, createLanguage } from './module.js';
+
+// ── Boot convenience ──
+export { createAppGrammarEntry } from './boot-entry.js';
+export type { AppGrammarEntryConfig, AppGrammarEntry } from './boot-entry.js';
 export type { GrammarData } from './module.js';
 export { StateManager, MemoryDataStore } from './state.js';
 export { HandlerRegistry } from './handler-registry.js';
