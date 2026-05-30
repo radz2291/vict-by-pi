@@ -307,12 +307,15 @@ async function cmdAddPiece(args: string[]): Promise<void> {
   if (parsed.behavior) {
     try {
       const behavior = JSON.parse(parsed.behavior as string);
-      // Normalize: if type exists but fields don't, move top-level keys into fields.
-      // Accepts both {type, fields: {field, branches}} and {type, field, branches}.
-      if (behavior.type && !behavior.fields) {
+      // Normalize: always extract type and put everything else under fields.
+      // This handles both flat {type, url, method} and nested {type, fields: {url, method}}.
+      // For behaviors where a field is literally named "fields" (like pick), the
+      // flat format {type:"pick", fields:["a","b"]} becomes {type:"pick", fields:{fields:["a","b"]}}.
+      if (behavior.type && typeof behavior.type === 'string') {
         const { type, ...rest } = behavior;
         piece.behavior = { type, fields: rest };
       } else {
+        // Already in {type, fields} format or unrecognized — pass through
         piece.behavior = behavior;
       }
     } catch {
