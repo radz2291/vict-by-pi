@@ -1353,83 +1353,101 @@ New languages follow the same standard (spec 14). They provide the same surface:
 
 ## Section 8: Frontend Integration
 
-Vict apps run on the backend. To build a human-facing UI, you use `@vict/kit-svelte` — an adapter that translates framework output (layout trees, store data, grammar events) into SvelteKit + dockview panels.
+Vict apps run on the backend via the runtime CLI server. To build a human-facing UI, you use `@vict/kit-svelte` — an adapter that connects the browser to the running Vict server and translates framework output (layout trees, store data) into SvelteKit + dockview panels.
 
 ### 8.1 What kit-svelte does
 
 `@vict/kit-svelte` is an **adapter** (rules 22–24 from principles). It:
 
-- **Boots** the multi-language app from YAML strings (no file paths needed)
+- **Connects** to a running Vict HTTP server (not in-process boot — the engine runs in Node.js)
 - **Resolves** layout screens into dockview grid JSON (flex sizing, collapse, overlays)
-- **Subscribes** to store changes via `data-written` grammar events
+- **Subscribes** to store changes via polling (SSE/WebSocket can be added later)
 - **Routes** panels by area properties (tab-bar → TabbedPanel, sticky → BarPanel, default → ItemPanel)
 - **Renders** items (headings, separators, sinks, overlay triggers) into Svelte components
 
 The framework works correctly without kit-svelte installed. The adapter is optional.
 
-### 8.2 Package setup
+### 8.2 The two-server architecture
+
+A Vict + kit-svelte app runs **two processes**:
+
+1. **Vict CLI server** — boots grammars, runs the engine, serves HTTP
+   ```bash
+   npx tsx runtime/src/cli.ts ./my-app --port=4321
+   ```
+
+2. **SvelteKit dev server** — renders the UI in the browser, connects to Vict via HTTP
+   ```bash
+   cd my-app && npm run dev
+   ```
+
+Why two servers? The Vict engine creates grammar instances (functions, closures) and uses `process.env` and the filesystem. These don't exist in the browser and can't survive SvelteKit's server→client JSON serialization. So the engine runs in Node.js and serves its state over HTTP.
+
+### 8.3 Package setup
 
 ```bash
 npm install @vict/kit-svelte dockview-core
 ```
 
-kit-svelte depends on `@vict/lang-space`, `@vict/lang-app`, and `@vict/runtime`. It does NOT depend on the engine or grammar packages directly.
+kit-svelte depends on `@vict/lang-space` (for Renderer and LayoutEngine). It does NOT boot the engine — it connects to one that's already running.
 
-### 8.3 The complete app wiring (~20 lines)
+### 8.4 The complete app wiring
+
+**Server-side (`+page.server.ts`)** — reads layout YAML and parses screens:
 
 ```typescript
-// +page.server.ts — read YAML files, pass to client
 import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseLayoutBlueprint } from '@vict/lang-space';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = resolve(__dirname, '../..');
 
 export async function load() {
-  return {
-    appYaml: readFileSync('app.yaml', 'utf-8'),
-    grammars: {
-      app: {
-        grammarYaml: readFileSync('grammar.yaml', 'utf-8'),
-        blueprintYaml: readFileSync('blueprint.yaml', 'utf-8'),
-        handlers: import.meta.glob('./handlers/*.ts', { eager: true }),
-      },
-    },
-    layoutYaml: readFileSync('layout.yaml', 'utf-8'),
-  };
+  const layoutYaml = readFileSync(resolve(APP_ROOT, 'layout.yaml'), 'utf-8');
+  const parsedLayout = parseLayoutBlueprint(layoutYaml);
+  return { screens: parsedLayout.screens };
 }
 ```
 
+**Client-side (`+page.svelte`)** — connects to Vict server, creates adapter:
+
 ```svelte
-<!-- +page.svelte — boot, create adapter, subscribe -->
-<script lang="ts">
-  import { bootVict, createAdapter, registerPanels } from '@vict/kit-svelte';
-  import { createGridview } from 'dockview-core';
+<script>
+  import { connectVict, createAdapter, registerPanels } from '@vict/kit-svelte';
 
   let { data } = $props();
+  let stores = $state({});
+  let container;
 
-  const { app, screens, renderer, engine, subscribe } = await bootVict(data);
+  const { renderer, engine, execute, subscribe } = await connectVict({
+    serverUrl: 'http://localhost:4321',
+    screens: data.screens,
+  });
 
-  const containerEl: HTMLElement = $state();
-  let gridApi: any = $state();
-  let stores: Record<string, any[]> = {};
+  subscribe((updated) => { stores = updated; });
 
   $effect(() => {
-    if (!containerEl) return;
-    gridApi = createGridview(containerEl, { components: registerPanels() });
+    if (!container) return;
+    const { createGridview } = await import('dockview-core');
+    const gridApi = createGridview(container, { components: registerPanels() });
     const adapter = createAdapter({
-      gridApi, engine, renderer, screens,
-      initialScreen: screens[0].id,
+      gridApi, engine, renderer, screens: data.screens,
+      initialScreen: data.screens[0].id,
       getStoreData: () => stores,
-      inject: (id, payload) => app.execute(id, payload),
+      inject: (id, payload) => execute(id, payload),
     });
     adapter.start();
-    subscribe((updated) => { stores = updated; });
   });
 </script>
 
-<div bind:this={containerEl} style="width:100%;height:100vh"></div>
+<div bind:this={container} style="width:100%;height:100vh"></div>
 ```
 
-That's the entire app wiring. ~20 lines of logic.
+That's the entire app wiring. The template works as-is after `vict init --adapter kit-svelte`.
 
-### 8.4 The layout.yaml format
+### 8.5 The layout.yaml format
 
 Layout YAML defines screens with containers, areas, and overlays. Each area maps to a dockview panel:
 
@@ -1475,9 +1493,9 @@ screens:
 | Fixed `height`, no width/flex | Bar | BarPanel |
 | Otherwise | Item | ItemPanel |
 
-### 8.5 Store subscription
+### 8.6 Store subscription
 
-Stores update reactively. When a store piece is written to (via `write` behavior or direct state manager access), the grammar emits a `data-written` event. `bootVict()` wires this event to the `subscribe()` callback:
+Stores update reactively. `connectVict()` provides a `subscribe()` method that polls the Vict server's `/state` endpoint at regular intervals. When a store piece is written to (via `write` behavior or direct state manager access), the next poll picks up the change:
 
 ```typescript
 subscribe((stores) => {
@@ -1488,7 +1506,9 @@ subscribe((stores) => {
 
 Sinks with a `source` property automatically read from the matching store.
 
-### 8.6 Custom rendering
+Polling is the simplest approach. SSE or WebSocket can be added later as an optimization — the `VictConnector` class is designed to be extended.
+
+### 8.7 Custom rendering
 
 The shared item renderer handles standard items (headings, separators, sinks). For custom UI (charts, streaming responses, rich editors), pass a `renderItem` override to panels:
 
@@ -1508,15 +1528,16 @@ const overrides: RenderItemOverride[] = [
 ];
 ```
 
-### 8.7 What kit-svelte does NOT do
+### 8.8 What kit-svelte does NOT do
 
+- It does NOT boot the engine (the Vict CLI server does that)
 - It does NOT implement engine contracts (Validator, Processor, Editor)
 - It does NOT process nodes or validate types
-- It does NOT depend on the engine or grammar packages
+- It does NOT create grammar instances or parse YAML in the browser
 - It does NOT create types the framework must understand
-- The framework is the source of truth — kit-svelte's state always re-syncs from it
+- The framework is the source of truth — kit-svelte's state always re-syncs from the server
 
-### 8.8 Scaffold with --adapter
+### 8.9 Scaffold with --adapter
 
 The `vict init` command can generate the full frontend scaffold automatically:
 
@@ -1543,7 +1564,8 @@ Without `--adapter`, the scaffold generates only backend files — exactly as be
 
 ## Document History
 
-- **v2.1** (2026-05-30) — Phase 25: added --adapter scaffold flow documentation (Section 8.8).
+- **v2.2** (2026-05-30) — Phase 25 fix: replaced bootVict (in-process boot) with connectVict (two-server architecture). Updated Section 8 to reflect Vict CLI server + SvelteKit dev server pattern. Added Section 8.2 (two-server architecture).
+- **v2.1** (2026-05-30) — Phase 25: added --adapter scaffold flow documentation (Section 8.9).
 - **v2.0** (2026-05-30) — Phase 25: added Section 8 (Frontend Integration) with kit-svelte adapter documentation.
 - **v1.5** (2026-05-30) — Scaling update: replaced hardcoded language table (Section 1.1) with discovery process using `vict languages --available`, replaced hardcoded cross-connection tables (Section 2.5) with a discovery method using `vict language <id>` crossConnections, reframed examples (Section 7) as process illustrations instead of frozen references, added Section 7.4 "How to apply this process to new languages", generalized key takeaways for any language count.
 - **v1.4** (2026-05-29) — Phase 23 fix round 2: clarified CLI vs YAML for behavior expressions (expressions like `+` and bare words only work in YAML, not `--behavior` JSON flag) (Section 4.2), added `source → sink` wiring constraint note (Section 2.2), improved AI offline boot message documentation (Section 7.3), fixed lang-ai boot warning to show cleaner message.
