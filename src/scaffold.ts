@@ -499,6 +499,63 @@ export function scaffold(
           nextSteps: [],
         };
       }
+
+      // Generate +page.server.ts dynamically based on selected languages
+      // This file reads YAML configs and builds grammar entries for bootVict()
+      const hasKitSvelte = adapterNames.includes('kit-svelte');
+      if (hasKitSvelte) {
+        const pageServerDir = join(targetDir, 'src', 'routes');
+        if (!existsSync(pageServerDir)) {
+          mkdirSync(pageServerDir, { recursive: true });
+        }
+
+        // Build grammar entry lines
+        const grammarEntries: string[] = [];
+        const grammarImports: string[] = [];
+
+        for (const lang of languages) {
+          const grammarDir = lang.dirName; // e.g., 'lang-app'
+          const langId = lang.grammarId; // e.g., 'app'
+          // Handlers only for the app language
+          if (langId === 'app') {
+            grammarEntries.push(`      app: {
+        grammarYaml: readFileSync(resolve(APP_ROOT, '../${grammarDir}/grammar.yaml'), 'utf-8'),
+        blueprintYaml: readFileSync(resolve(APP_ROOT, 'blueprint.yaml'), 'utf-8'),
+        handlers: import.meta.glob('./handlers/*.ts', { eager: true }),
+      },`);
+          } else if (langId === 'space') {
+            // Space is handled separately by bootVict (layout grammar)
+            continue;
+          } else {
+            grammarEntries.push(`      ${langId}: {
+        grammarYaml: readFileSync(resolve(APP_ROOT, '../${grammarDir}/grammar.yaml'), 'utf-8'),
+        blueprintYaml: readFileSync(resolve(APP_ROOT, 'blueprint-${langId}.yaml'), 'utf-8'),
+      },`);
+          }
+        }
+
+        const pageServerContent = `import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = resolve(__dirname, '../../');
+
+export async function load() {
+  const appYaml = readFileSync(resolve(APP_ROOT, 'app.yaml'), 'utf-8');
+  const layoutYaml = readFileSync(resolve(APP_ROOT, 'layout.yaml'), 'utf-8');
+
+  const grammars = {
+${grammarEntries.join('\n')}
+  };
+
+  return { appYaml, grammars, layoutYaml };
+}
+`;
+
+        writeFileSync(join(pageServerDir, '+page.server.ts'), pageServerContent, 'utf-8');
+        files.push('src/routes/+page.server.ts');
+      }
     }
 
     // 7. Build next steps
