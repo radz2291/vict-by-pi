@@ -31,8 +31,19 @@ export interface ClientResult {
  */
 export async function createClient(config: ClientConfig): Promise<ClientResult> {
   // Priority: config (app.yaml) > environment variables > offline
-  const url = config.url || process.env.SUPABASE_URL;
-  const key = config.key || process.env.SUPABASE_ANON_KEY;
+  // Defense-in-depth: detect unresolved ${...} templates from app.yaml
+  // and treat them as missing, falling back to env vars.
+  let url = config.url;
+  if (url && /^\$\{.*\}$/.test(url)) {
+    url = undefined;
+  }
+  if (!url) url = process.env.SUPABASE_URL;
+
+  let key = config.key;
+  if (key && /^\$\{.*\}$/.test(key)) {
+    key = undefined;
+  }
+  if (!key) key = process.env.SUPABASE_ANON_KEY;
 
   if (!url || !key) {
     return { client: null, offline: true };

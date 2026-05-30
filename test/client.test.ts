@@ -45,4 +45,62 @@ describe('client creation', () => {
     if (origUrl) process.env.SUPABASE_URL = origUrl;
     if (origKey) process.env.SUPABASE_ANON_KEY = origKey;
   });
+
+  it('detects unresolved ${...} template in url and falls back to env', async () => {
+    const origUrl = process.env.SUPABASE_URL;
+    const origKey = process.env.SUPABASE_ANON_KEY;
+    process.env.SUPABASE_URL = 'https://fallback.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'fallback-key';
+
+    const result = await createClient({
+      url: '${SUPABASE_URL}',  // unresolved template — should fall back
+      key: 'real-key',
+    });
+    expect(result.offline).toBe(false);
+    expect(result.client).not.toBe(null);
+
+    // Restore
+    if (origUrl) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey) process.env.SUPABASE_ANON_KEY = origKey;
+    else delete process.env.SUPABASE_ANON_KEY;
+  });
+
+  it('detects unresolved ${...} template in key and falls back to env', async () => {
+    const origUrl = process.env.SUPABASE_URL;
+    const origKey = process.env.SUPABASE_ANON_KEY;
+    process.env.SUPABASE_URL = 'https://fallback.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'fallback-key';
+
+    const result = await createClient({
+      url: 'https://test.supabase.co',
+      key: '${SUPABASE_ANON_KEY}',  // unresolved template — should fall back
+    });
+    expect(result.offline).toBe(false);
+    expect(result.client).not.toBe(null);
+
+    // Restore
+    if (origUrl) process.env.SUPABASE_URL = origUrl;
+    else delete process.env.SUPABASE_URL;
+    if (origKey) process.env.SUPABASE_ANON_KEY = origKey;
+    else delete process.env.SUPABASE_ANON_KEY;
+  });
+
+  it('goes offline when both url and key are unresolved templates with no env', async () => {
+    const origUrl = process.env.SUPABASE_URL;
+    const origKey = process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+
+    const result = await createClient({
+      url: '${SUPABASE_URL}',
+      key: '${SUPABASE_ANON_KEY}',
+    });
+    expect(result.client).toBe(null);
+    expect(result.offline).toBe(true);
+
+    // Restore
+    if (origUrl) process.env.SUPABASE_URL = origUrl;
+    if (origKey) process.env.SUPABASE_ANON_KEY = origKey;
+  });
 });
