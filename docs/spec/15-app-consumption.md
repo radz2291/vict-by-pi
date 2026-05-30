@@ -284,6 +284,8 @@ These are the most frequent patterns with current languages. Use the discovery m
 
 **For new language combinations**, use the discovery method — not a hardcoded table.
 
+**Error wires across languages:** When adding error wires from one language to another (e.g., `supabase.query → app.function` with `error: true`), you need a cross-connection for that type pair. Error wires follow the same connection rules as normal wires — the source type must have a declared cross-connection to the target type. For example, `supabase.mutation → app.function` must appear in `cross-connections` regardless of whether it's used for success data or error handling. Check `vict language <id>` for the available cross-connections, or add the connection to `app.yaml` if it's not already declared.
+
 ---
 
 ## Section 3: Initializing the Project
@@ -722,6 +724,22 @@ The test result shows:
 - `error` — any error message
 
 **Warning:** Pieces with `sideEffects: full` still execute real operations during testing. A `mutation` test will write to the database. A `storage` test will upload files. Check `sideEffects` before testing carelessly.
+
+**Mutations and non-column payload fields:** When a mutation receives a payload with fields that are not table columns (e.g., `taskId` when the column is `id`), Supabase returns an error. Use the `fields` property on the mutation to explicitly list which fields to include in the write. Only listed fields are sent to Supabase:
+
+```yaml
+- id: update-status
+  type: mutation
+  does: Update task status
+  table: tasks
+  op: update
+  fields:                    # Only send these fields to Supabase
+    - status
+  filter:
+    id: "{{payload.id}}"
+```
+
+If you also need to rename fields (e.g., `taskId` → `id`), add a function handler before the mutation that transforms the payload shape.
 
 ### 5.2 Running the full flow
 
@@ -1393,59 +1411,46 @@ kit-svelte depends on `@vict/lang-space` (for Renderer and LayoutEngine). It doe
 
 ### 8.4 The complete app wiring
 
-**Server-side (`+page.server.ts`)** — reads layout YAML and parses screens:
-
-```typescript
-import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { parseLayoutBlueprint } from '@vict/lang-space';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const APP_ROOT = resolve(__dirname, '../..');
-
-export async function load() {
-  const layoutYaml = readFileSync(resolve(APP_ROOT, 'layout.yaml'), 'utf-8');
-  const parsedLayout = parseLayoutBlueprint(layoutYaml);
-  return { screens: parsedLayout.screens };
-}
-```
-
-**Client-side (`+page.svelte`)** — connects to Vict server, creates adapter:
+**Client-side (`+page.svelte`)** — connects to Vict server, fetches layout automatically:
 
 ```svelte
 <script>
-  import { connectVict, createAdapter, registerPanels } from '@vict/kit-svelte';
+  import { onMount } from 'svelte';
 
-  let { data } = $props();
-  let stores = $state({});
   let container;
+  let error = $state('');
+  let connected = $state(false);
 
-  const { renderer, engine, execute, subscribe } = await connectVict({
-    serverUrl: 'http://localhost:4321',
-    screens: data.screens,
-  });
+  onMount(async () => {
+    try {
+      const { connectVict, createAdapter } = await import('@vict/kit-svelte');
+      const { createGridview } = await import('dockview-core');
 
-  subscribe((updated) => { stores = updated; });
+      const app = await connectVict({ serverUrl: 'http://localhost:4321' });
+      const { renderer, engine, screens, execute, subscribe } = app;
 
-  $effect(() => {
-    if (!container) return;
-    const { createGridview } = await import('dockview-core');
-    const gridApi = createGridview(container, { components: registerPanels() });
-    const adapter = createAdapter({
-      gridApi, engine, renderer, screens: data.screens,
-      initialScreen: data.screens[0].id,
-      getStoreData: () => stores,
-      inject: (id, payload) => execute(id, payload),
-    });
-    adapter.start();
+      let stores = {};
+      subscribe((updated) => { stores = updated; });
+
+      const gridApi = createGridview(container, { components: { item: 'item', tabbed: 'tabbed', bar: 'bar' } });
+      const adapter = createAdapter({
+        gridApi, engine, renderer, screens,
+        initialScreen: screens[0]?.id ?? 'main',
+        getStoreData: () => stores,
+        inject: (id, payload) => execute(id, payload),
+      });
+      adapter.start();
+      connected = true;
+    } catch (e) {
+      error = e.message;
+    }
   });
 </script>
 
 <div bind:this={container} style="width:100%;height:100vh"></div>
 ```
 
-That's the entire app wiring. The template works as-is after `vict init --adapter kit-svelte`.
+The `connectVict()` function fetches `/layout` from the Vict server to get parsed screens, then `/state` for initial data. No `+page.server.ts` or `+page.ts` needed — all imports are dynamic inside `onMount`.
 
 ### 8.5 The layout.yaml format
 
@@ -1493,6 +1498,22 @@ screens:
 | Fixed `height`, no width/flex | Bar | BarPanel |
 | Otherwise | Item | ItemPanel |
 
+**Panel rendering brings items to life.** The kit-svelte panels (ItemPanel, TabbedPanel, BarPanel) render each item type with appropriate UI: headings as uppercase labels, separators as dividers, sinks with live data from stores, input bars with text fields, overlay triggers as buttons. Overlays slide in with backdrop and close button. For custom UI (charts, streaming responses, rich editors), pass a `renderItem` override to panels:
+
+To build a production UI, you would:
+1. Create custom Svelte components for different item kinds (sink, heading, overlay-trigger)
+2. Register them in your `+page.svelte` when creating the dockview grid
+3. Pass a `renderItem` override to the adapter or panel that maps item kinds to your components
+
+**Area properties drive panel behavior:**
+
+| Area has... | Panel type | Component |
+|---|---|---|
+| `tab-bar` items | Tabbed | TabbedPanel |
+| `sticky: 'top'` or `'bottom'` | Bar | BarPanel |
+| Fixed `height`, no width/flex | Bar | BarPanel |
+| Otherwise | Item | ItemPanel |
+
 ### 8.6 Store subscription
 
 Stores update reactively. `connectVict()` provides a `subscribe()` method that polls the Vict server's `/state` endpoint at regular intervals. When a store piece is written to (via `write` behavior or direct state manager access), the next poll picks up the change:
@@ -1528,6 +1549,8 @@ const overrides: RenderItemOverride[] = [
 ];
 ```
 
+**Panel components render real UI.** The built-in panels (ItemPanel, TabbedPanel, BarPanel) render headings, separators, live data from stores, input bars, and overlay triggers. For apps that need rich UI beyond the built-in rendering (charts, streaming responses, code editors), pass a `renderItem` override to customize how items display:
+
 ### 8.8 What kit-svelte does NOT do
 
 - It does NOT boot the engine (the Vict CLI server does that)
@@ -1550,7 +1573,7 @@ This does everything the normal scaffold does, plus:
 
 1. **Validates the adapter condition** — `kit-svelte` requires `space` in `--languages`. If you run `--languages app --adapter kit-svelte`, it errors with a message explaining the requirement.
 
-2. **Copies template files** — SvelteKit boilerplate (svelte.config.js, vite.config.ts, app.html, app.css, +page.server.ts, +page.svelte).
+2. **Copies template files** — SvelteKit boilerplate (svelte.config.js, vite.config.ts, app.html, app.css, +page.svelte). No +page.server.ts or +page.ts needed — connectVict fetches layout data from the Vict server via /layout.
 
 3. **Adds dependencies** — dockview-core, @sveltejs/kit, and @vict/kit-svelte are added to package.json.
 
@@ -1564,7 +1587,7 @@ Without `--adapter`, the scaffold generates only backend files — exactly as be
 
 ## Document History
 
-- **v2.2** (2026-05-30) — Phase 25 fix: replaced bootVict (in-process boot) with connectVict (two-server architecture). Updated Section 8 to reflect Vict CLI server + SvelteKit dev server pattern. Added Section 8.2 (two-server architecture).
+- **v2.3** (2026-05-30) — Phase 26D: Added /layout endpoint, removed SSR workaround (no +page.server.ts or +page.ts). connectVict now fetches screens from /layout instead of requiring client-side YAML parsing. Panel rendering upgraded from text descriptors to real UI (data binding, input bars, overlays).
 - **v2.1** (2026-05-30) — Phase 25: added --adapter scaffold flow documentation (Section 8.9).
 - **v2.0** (2026-05-30) — Phase 25: added Section 8 (Frontend Integration) with kit-svelte adapter documentation.
 - **v1.5** (2026-05-30) — Scaling update: replaced hardcoded language table (Section 1.1) with discovery process using `vict languages --available`, replaced hardcoded cross-connection tables (Section 2.5) with a discovery method using `vict language <id>` crossConnections, reframed examples (Section 7) as process illustrations instead of frozen references, added Section 7.4 "How to apply this process to new languages", generalized key takeaways for any language count.

@@ -188,6 +188,7 @@ Runtime exposes apps over HTTP. An agent can discover the app, test it, inspect 
 |---|---|---|
 | `GET` | `/grammar` | Grammar types and connection rules |
 | `GET` | `/state` | Full state: pieces, flows, data stores, event log |
+| `GET` | `/layout` | Parsed layout screens (empty if no layout grammar) |
 | `GET` | `/graph` | Current live graph as YAML |
 | `POST` | `/execute` | Inject data at a node, get structured result with events |
 | `POST` | `/check` | Validate a blueprint YAML without loading it |
@@ -260,7 +261,7 @@ Key files: `runtime/src/boot.ts` (single), `runtime/src/multi-boot.ts` (multi).
 
 ### Circuit Breakers
 
-- Test counts by package: engine (184), grammar (77), lang-app (191), lang-ai (40), lang-space (61), runtime (257), agent (338), kit-svelte (31) = **1,179 total**
+- Test counts by package: engine (184), grammar (77), lang-app (194), lang-ai (40), lang-space (61), lang-supabase (86), runtime (267), agent (350), kit-svelte (47) = **1,306 total**
 - A grammar.yaml change requires updating the grammar's `GrammarData` type and its validators
 
 ### DO / DO NOT
@@ -315,7 +316,7 @@ cd lang-ai && npm test      # 40 tests
 cd lang-space && npm test   # 61 tests
 cd runtime && npm test      # 257 tests
 cd agent && npm test        # 338 tests
-cd kit-svelte && npm test   # 31 tests
+cd kit-svelte && npm test   # 47 tests
 ```
 
 ### Useful Grep Patterns
