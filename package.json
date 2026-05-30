@@ -1,0 +1,33 @@
+{
+  "name": "@vict/kit-svelte",
+  "version": "0.1.0",
+  "description": "Svelte UI adapter — translates Vict layout + store output for human-facing apps",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules node_modules/.bin/vitest run",
+    "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest"
+  },
+  "dependencies": {
+    "@vict/lang-app": "file:../lang-app",
+    "@vict/lang-space": "file:../lang-space",
+    "@vict/runtime": "file:../runtime"
+  },
+  "peerDependencies": {
+    "dockview-core": "^4.x",
+    "svelte": "^5.x"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "peerDependencies": {
+    "dockview-core": "^4.x",
+    "svelte": "^5.x"
+  }
+}
