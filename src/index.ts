@@ -20,6 +20,10 @@ export type { PanelType, PanelProps } from './panel-renderer.js';
 export { renderItem, renderItems } from './item-renderer.js';
 export type { RenderDescriptor } from './item-renderer.js';
 
-// Boot — convenience function for SvelteKit + Vict
-export { bootVict } from './boot.js';
-export type { BootConfig, BootedApp, GrammarEntryInput } from './boot.js';
+// Connector — HTTP client for Vict server
+export { VictConnector } from './connector.js';
+export type { ConnectorConfig, ExecuteResult, StateResult } from './connector.js';
+
+// Boot — connect to running Vict server
+export { connectVict } from './boot.js';
+export type { ConnectConfig, ConnectedApp } from './boot.js';

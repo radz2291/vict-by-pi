@@ -46,11 +46,21 @@ scaffold:
       template: templates/+page.svelte
 
 guide:
-  - title: Boot the app
+  - title: Start the Vict server
     description: |
-      Import bootVict from @vict/kit-svelte.
-      Call with { appYaml, grammars, layoutYaml }.
-      Receive { app, screens, renderer, engine, subscribe }.
+      Run the Vict CLI server from your app directory.
+      This boots the engine, loads grammars, and serves HTTP.
+      npx tsx runtime/src/cli.ts ./my-app --port=4321
+  - title: Start SvelteKit
+    description: |
+      In another terminal, run the SvelteKit dev server.
+      cd my-app && npm run dev
+      The frontend connects to the Vict server via connectVict().
+  - title: Connect to the server
+    description: |
+      Import connectVict from @vict/kit-svelte.
+      Call with { serverUrl, screens }.
+      Receive { renderer, engine, execute, read, subscribe, state }.
   - title: Create the layout
     description: |
       Create a dockview GridviewApi.

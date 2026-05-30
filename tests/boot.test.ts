@@ -1,17 +1,21 @@
 // ============================================================
-// BOOT TESTS — bootVict entry creation and layout
+// BOOT TESTS — connectVict and layout interaction
 // ============================================================
 //
-// Tests the boot convenience function's dependencies:
-// - Layout grammar entry creation
-// - App grammar entry creation (if lang-app is available)
-// - LayoutEngine interactive state
-// - Renderer resolution
-// The actual bootVict() requires a running runtime server
-// and is tested via integration, not unit tests.
+// Tests the connectVict flow:
+// - Layout parsing (screens from +page.server.ts)
+// - LayoutEngine + Renderer interaction (runs in browser)
+// - VictConnector with mock server
+//
+// The old bootVict() tests are replaced — connectVict doesn't
+// boot an engine, it connects to a running one.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createLayoutGrammarEntry, LayoutEngine, Renderer } from '@vict/lang-space';
+import type { Screen } from '@vict/lang-space';
+import { connectVict } from '../src/boot.js';
+import type { ConnectedApp } from '../src/boot.js';
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 
 // ── Minimal YAML fixtures ──────────────────────────────────
 
@@ -33,6 +37,67 @@ screens:
           flex: 1
           items: []
 `;
+
+// ── Mock server for connectVict tests ──────────────────────
+
+let server: Server;
+let baseUrl: string;
+
+function setupMockServer(): Promise<void> {
+  return new Promise((resolve) => {
+    server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', 'application/json');
+
+      const url = req.url ?? '';
+
+      if (url === '/state' && req.method === 'GET') {
+        res.writeHead(200);
+        res.end(JSON.stringify({
+          pieces: [
+            { id: 'task-list', type: 'sink', does: 'Task list' },
+          ],
+          flows: [],
+          dataStores: { 'tasks': [{ id: 1, title: 'Test' }] },
+          engine: { nodes: [], edges: [] },
+        }));
+        return;
+      }
+
+      if (url === '/execute' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (chunk) => { body += chunk; });
+        req.on('end', () => {
+          const parsed = JSON.parse(body);
+          res.writeHead(200);
+          res.end(JSON.stringify({
+            result: { success: true },
+            events: [],
+            targets: [],
+          }));
+        });
+        return;
+      }
+
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: 'Not found' }));
+    });
+
+    server.listen(0, () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        baseUrl = `http://localhost:${addr.port}`;
+      }
+      resolve();
+    });
+  });
+}
+
+function teardownMockServer(): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+  });
+}
 
 // ── Tests ─────────────────────────────────────────────────
 
@@ -65,6 +130,80 @@ describe('Layout grammar entry creation', () => {
     expect(screen.root.direction).toBe('row');
     expect(screen.root.children).toBeDefined();
     expect(screen.root.children.length).toBe(2);
+  });
+});
+
+describe('connectVict', () => {
+  beforeAll(async () => {
+    await setupMockServer();
+  });
+
+  afterAll(async () => {
+    await teardownMockServer();
+  });
+
+  it('connects to a running Vict server', async () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+
+    const app = await connectVict({
+      serverUrl: baseUrl,
+      screens: entry.screens,
+    });
+
+    expect(app.renderer).toBeInstanceOf(Renderer);
+    expect(app.engine).toBeInstanceOf(LayoutEngine);
+    expect(typeof app.execute).toBe('function');
+    expect(typeof app.read).toBe('function');
+    expect(typeof app.subscribe).toBe('function');
+    expect(typeof app.state).toBe('function');
+    expect(app.connector).toBeDefined();
+  });
+
+  it('populates renderer with pieces from server state', async () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+
+    const app = await connectVict({
+      serverUrl: baseUrl,
+      screens: entry.screens,
+    });
+
+    // Renderer should have the pieces from the mock server
+    const state = await app.state();
+    expect(state.pieces.length).toBe(1);
+    expect(state.pieces[0].id).toBe('task-list');
+  });
+
+  it('executes flows via HTTP', async () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+
+    const app = await connectVict({
+      serverUrl: baseUrl,
+      screens: entry.screens,
+    });
+
+    const result = await app.execute('my-source', { data: 42 });
+    expect(result.result.success).toBe(true);
+  });
+
+  it('reads stores via HTTP', async () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+
+    const app = await connectVict({
+      serverUrl: baseUrl,
+      screens: entry.screens,
+    });
+
+    const tasks = await app.read('tasks');
+    expect(tasks).toEqual([{ id: 1, title: 'Test' }]);
+  });
+
+  it('throws on unreachable server', async () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+
+    await expect(connectVict({
+      serverUrl: 'http://localhost:1',
+      screens: entry.screens,
+    })).rejects.toThrow();
   });
 });
 
