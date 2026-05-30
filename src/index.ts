@@ -8,6 +8,9 @@ export { LayoutGrammar, createLanguage } from './grammar.js';
 // Parser
 export { parseLayoutBlueprint } from './parser.js';
 
+// Boot convenience
+export { createLayoutGrammarEntry } from './boot-entry.js';
+
 // Validators
 export { validateLayoutBlueprint, validateEdge, validateGraph } from './validators.js';
 
