@@ -82,6 +82,7 @@ export async function processFunction(
       const behaviorCtx: BehaviorContext = {
         stateManager: ctx.stateManager,
         config: piece.properties?.config ?? {},
+        emitEvent: (event) => ctx.emitEvent(event),
       };
       result = await executeBehavior(behaviorConfig, payload, behaviorCtx);
     }

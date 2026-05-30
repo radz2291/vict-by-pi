@@ -21,6 +21,8 @@ export interface BehaviorConfig {
 export interface BehaviorContext {
   stateManager: StateManager;
   config: Record<string, string>;
+  /** Emit a grammar event (e.g., data-written after store mutation) */
+  emitEvent?: (event: { type: string; pieceId: string; payload?: any }) => void;
 }
 
 export type BehaviorHandler = (
@@ -301,6 +303,11 @@ async function executeWrite(
 
     default:
       throw new Error(`Unknown write intent: "${intent}". Must be: append, replace-all, upsert, or delete`);
+  }
+
+  // Emit data-written event after store mutation
+  if (ctx.emitEvent) {
+    ctx.emitEvent({ type: 'data-written', pieceId: store, payload: ctx.stateManager.read(store) });
   }
 
   return payload; // write passes through the data
