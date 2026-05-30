@@ -90,7 +90,7 @@ This shows you everything: what types exist, what they connect to, what properti
 4. Check `sideEffects` — which types are safe to test, which touch external systems?
 5. Check `setup.config` — what credentials or configuration does it need?
 
-**Current production languages** (as of this writing — use `vict languages --available` for the current list):
+**Current production languages** — use `vict languages --available` for the authoritative list. At the time of writing:
 
 | Language | Package | What it provides | Best for |
 |---|---|---|---|
@@ -175,6 +175,9 @@ Use the type descriptions from `vict language <id>` to map each step:
 | "Display results" | sink | lang-app |
 
 > **Wiring constraint:** `source` cannot connect directly to `sink`. Check `connectsTo` for each type — source only connects to `[function, fan, gate]`. To display source output, add an intermediate `function` piece (e.g., with a `map` or `pick` behavior) between source and sink.
+
+| Step | Likely type | Language |
+|---|---|---|
 | "Hold state" | store | lang-app |
 | "Branch on a value" | function (behavior: route) | lang-app |
 | "Process in parallel" | fan → ... → join | lang-app |
@@ -568,9 +571,32 @@ The CLI normalizes the JSON automatically: it extracts `type` and places everyth
 
 For behaviors that need expression syntax (`+`, bare words), define the piece in your blueprint YAML file instead of using the CLI.
 
+#### Required properties for language-specific types
+
+Some types require specific properties to function. A `query` piece without `table` returns nothing. A `mutation` without `op` defaults to `select`. Check the type's property list in `vict language <id>` — properties marked `required: true` must be provided.
+
+Set properties via CLI:
+```bash
+vict add-piece load-messages query --does "Fetch messages" \
+  --property table=messages \
+  --property select="id, text"
+```
+
+Or in blueprint YAML:
+```yaml
+pieces:
+  - id: load-messages
+    type: query
+    does: Fetch messages
+    table: messages
+    select: "id, text"
+```
+
+**Rule of thumb:** If the type touches an external system (database, API, storage), it almost certainly requires configuration properties. Read the type's property descriptions before adding the piece.
+
 ### 4.3 The incremental build loop
 
-> **⚠️ Live edits are memory-only.** Pieces and wires created via `vict add-piece` and `vict add-wire` exist only in the running server's memory. They are lost when the server restarts. To persist changes across restarts, copy your pieces and wires into the blueprint YAML files (see Section 6.3 for guidance on when to live-edit vs edit blueprints).
+> **⚠️ Live edits are memory-only — changes are lost on server restart.** Pieces and wires created via `vict add-piece` and `vict add-wire` exist only in the running server's memory. To persist changes, copy them into blueprint YAML files. See Section 6.3 for when to live-edit vs edit blueprints.
 
 Build one piece at a time. Test after each addition:
 
@@ -1232,11 +1258,7 @@ cross-flows:
         carries: data
 ```
 
-**AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the server prints a warning at boot:
-
-```
-PiService running in offline mode — agent pieces will return without AI calls.
-```
+**AI offline mode:** When the Pi SDK is not installed or `offline: true` is set in config, the server may print a warning at boot. The exact message varies — it may say "PiService running in offline mode" or show an error like "The 'path' argument must be of type string." Both indicate the same thing: AI is not available. This is cosmetic and does not affect app functionality.
 
 The agent processor returns a result with a non-null `error` field:
 

@@ -5,7 +5,7 @@
 
 The canonical reference for auditing existing languages and scaffolding new ones. Derived from the language creation guide (11), evaluation methodology (12), playbook creation guide (13), Phase 17 evaluation results, and comparative analysis of all four production languages (lang-app, lang-ai, lang-space, lang-supabase).
 
-**grammar.yaml is the contract.** Every item below is verifiable by reading grammar.yaml, its playbooks, and the HTTP surface — no source code inspection required.
+**grammar.yaml is the contract.** Most items below are verifiable by reading grammar.yaml, its playbooks, and the HTTP surface. Items marked with ⚠️ require source code inspection or live testing — these are implementation-verification items, not surface-verifiable items.
 
 ---
 
@@ -39,21 +39,21 @@ Each type in grammar.yaml maps to a file in `src/processors/` and a case in gram
 
 **Justification:** A type without a processor silently passes through — the piece does nothing. This is the most common wiring mistake.
 
-### M5. id in grammar.ts matches name in grammar.yaml
+### M5. id in grammar.ts matches name in grammar.yaml ⚠️
 
-The grammar class's `id` field must exactly match the `name` field in grammar.yaml.
+The grammar class's `id` field must exactly match the `name` field in grammar.yaml. ⚠️ Requires reading `grammar.ts` — not verifiable from grammar.yaml alone.
 
 **Justification:** Mismatch causes type ownership errors in multi-language apps. Silent, hard to debug.
 
-### M6. validConnections derived from grammar.yaml
+### M6. validConnections derived from grammar.yaml ⚠️
 
-The grammar class's `validConnections` must be derived from the parsed grammar data, not hardcoded.
+The grammar class's `validConnections` must be derived from the parsed grammar data, not hardcoded. ⚠️ Requires reading `grammar.ts` — not verifiable from grammar.yaml alone.
 
 **Justification:** Hardcoded connections drift from grammar.yaml over time. The grammar is the contract.
 
-### M7. Processors handle missing piece data
+### M7. Processors handle missing piece data ⚠️
 
-Every processor handles `ctx.pieces.get(node.id)` returning undefined by returning `{ result: payload, targets: [] }`.
+Every processor handles `ctx.pieces.get(node.id)` returning undefined by returning `{ result: payload, targets: [] }`. ⚠️ Requires reading processor source — not verifiable from grammar.yaml alone.
 
 **Justification:** Live editing creates engine nodes before piece data syncs. Without this handler, the processor crashes.
 
@@ -93,12 +93,14 @@ Named input/output contracts exist for any type whose processor returns a predic
 
 **Justification:** Contracts are how agents know what data flows through wires. Without them, agents build downstream pieces that expect wrong shapes. Eval found this is the third most common failure mode.
 
-### E3. Contracts match processor reality
+### E3. Contracts match processor reality ⚠️
 
 Every field in a contract matches what the processor actually returns:
 - `type` matches actual output (use `any` when output varies by configuration)
 - `required` matches reality (use `required: false` when the field can be null/absent)
 - Conditional shape changes (e.g., `single: true` changing data from array to object) are documented in the guide
+
+⚠️ Requires live execution testing — not verifiable from grammar.yaml alone. Verify by running `vict test <id> --payload` and comparing output against declared contract fields.
 
 **Justification:** Inaccurate contracts are worse than no contracts — they mislead. Phase 17 eval found 5 contract mismatches in lang-supabase that all caused agent confusion.
 
@@ -122,9 +124,11 @@ Processors check for error wires (`edge.properties?.error === true`) and route e
 
 ### E7. Error signal contract
 
-If the language uses error wires, a contract named `error-signal` (or equivalent) documents the shape: `pieceId`, `error`, `payload`, `timestamp` at minimum.
+If the language uses error wires, a contract named `error-signal` (or equivalent) documents the shape: `pieceId`, `error`, `payload`, `timestamp` at minimum. This can be a formal contract in the `contracts` section or documented in guide rules — as long as agents can discover the shape.
 
 **Justification:** Error handlers need to know what they're receiving. Without the contract, agents build handlers that destructure wrong fields.
+
+**Note on practice:** lang-supabase documents the error signal shape in guide rules and edge-properties rather than as a formal contract. lang-app has a formal `error-signal` contract. Both approaches work — the requirement is discoverability, not format.
 
 ### E8. edge-properties documented
 
@@ -532,48 +536,48 @@ Use this to audit any existing language. Every item references the standard tier
 | E13 sideEffects | Declared | Declared on all 5 types | ✅ |
 | E14 Credentials docs | Required (external service) | setup-client procedure with priority order | ✅ |
 
-### lang-app (production language — predates standard)
+### lang-app (production language — updated to standard in Phase 20)
 
-| Category | Expected | Actual | Gap? |
+| Category | Expected | Actual | Status |
 |---|---|---|---|
 | M1–M10 | All pass | All pass | ✅ |
 | E1 Properties | All described | All described | ✅ |
 | E2 Contracts | Minimal (error-signal) | 1 contract | ✅ (handler output varies — minimal is correct) |
 | E3 Contract accuracy | Match reality | Accurate | ✅ |
-| E4 Guide procedures | At least 1 | 3 procedures (add-handler, debug-flow, resume-gate) | ✅ |
-| E5 Guide rules | Specific | 11 specific rules | ✅ |
+| E4 Guide procedures | At least 1 | Multiple procedures | ✅ |
+| E5 Guide rules | Specific | 11+ specific rules | ✅ |
 | E6 Error wiring | For function, external | Implemented | ✅ |
 | E8 edge-properties | Documented | 4 properties (error, on, carries, mapping) | ✅ |
-| E10 Playbooks | Required | Playbooks exist | ✅ |
-| E13 sideEffects | On relevant types | Missing — not declared on any type | ⚠️ Gap |
+| E10 Playbooks | Required | 6 patterns across 3 files | ✅ |
+| E13 sideEffects | On relevant types | Declared | ✅ |
 | E14 Credentials | N/A (no external service) | N/A | ✅ |
-| Setup section | Should have | Missing | ⚠️ Expected but not blocking |
+| Setup section | Should have | Present (handlers, blueprints, extra-files) | ✅ |
 
-### lang-ai (focused language)
+### lang-ai (focused language — updated to standard in Phase 20)
 
-| Category | Expected | Actual | Gap? |
+| Category | Expected | Actual | Status |
 |---|---|---|---|
 | M1–M10 | All pass | All pass | ✅ |
 | E1 Properties | All described | All described | ✅ |
 | E2 Contracts | Not required (streaming output varies) | 0 contracts | ✅ (correct per per-language rules) |
-| E4 Guide | Not required (types self-explanatory?) | No guide section | ⚠️ Debatable — auth config isn't obvious |
+| E4 Guide | Has procedures | 4 procedures + 10 rules | ✅ |
 | E6 Error wiring | Minimal (no side effects) | Basic | ✅ |
 | E10 Playbooks | Not required (simple pipeline) | None | ✅ (correct per per-language rules) |
-| E13 sideEffects | Should declare | Missing | ⚠️ Gap |
-| Setup section | Should have config | Missing | ⚠️ Expected but not blocking |
+| E13 sideEffects | Should declare | Declared | ✅ |
+| E14 Credentials | Should document config | setup-session procedure | ✅ |
+| Setup section | Should have config | Present (model, thinkingLevel, tools, cwd, offline config) | ✅ |
 
-### lang-space (declarative language)
+### lang-space (declarative language — updated to standard in Phase 20)
 
-| Category | Expected | Actual | Gap? |
+| Category | Expected | Actual | Status |
 |---|---|---|---|
 | M1–M10 | All pass | All pass | ✅ |
 | E1 Properties | All described | All described | ✅ |
-| E2 Contracts | Not required (no data flow) | None | ✅ |
+| E2 Contracts | Not required (no data flow) | None | ✅ (correct per per-language rules) |
 | E4 Guide | Not required (structural) | No guide | ✅ (correct per per-language rules) |
-| E6 Error wiring | Not required (no side effects) | None | ✅ |
+| E6 Error wiring | Not required (no side effects) | None | ✅ (correct per per-language rules) |
 | E10 Playbooks | Not required (declarative) | None | ✅ (correct per per-language rules) |
-| E13 sideEffects | Should declare | Missing | ⚠️ Gap |
-| Setup section | Minimal (handlers: false) | Missing | ⚠️ Minor |
+| Setup section | Minimal (handlers: false) | Present (handlers: false, blueprints, layout.yaml extra-file) | ✅ |
 
 ---
 
