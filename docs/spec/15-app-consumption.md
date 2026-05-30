@@ -64,14 +64,40 @@ Before building anything, discover what's available. Vict provides three layers 
 
 ### 1.1 Discover available languages
 
-The `vict init` command and the agent CLI both know about the four production languages in the monorepo:
+Vict languages live in the monorepo as `lang-<name>/` packages. To discover what's available:
+
+```bash
+# List all languages available in the monorepo (before scaffolding)
+vict languages --available
+
+# List all languages loaded in a running app
+vict languages
+```
+
+For each language that looks relevant, inspect it:
+
+```bash
+# Full detail — types, connections, contracts, guide, cross-connections
+vict language <id>
+```
+
+This shows you everything: what types exist, what they connect to, what properties they accept, what contracts they produce, and what guide procedures are available.
+
+**How to evaluate a language:**
+1. Read the type list — do the type names match your domain concepts?
+2. Read `connectsTo` for each type — can you build the chain you need?
+3. Read the guide procedures — do they cover your use case?
+4. Check `sideEffects` — which types are safe to test, which touch external systems?
+5. Check `setup.config` — what credentials or configuration does it need?
+
+**Current production languages** (as of this writing — use `vict languages --available` for the current list):
 
 | Language | Package | What it provides | Best for |
 |---|---|---|---|
-| **lang-app** | `@vict/lang-app` | 8 types: source, function, sink, store, external, fan, gate, join. 7 behaviors: map, call, write, route, pick, default, template. Effects, handlers, contracts. | General-purpose data flow. Every app needs this. |
-| **lang-ai** | `@vict/lang-ai` | 4 types: chat-input, agent, chat-store, session-control. Pi SDK integration, streaming events. | AI chat flows. Agent-based interaction. |
-| **lang-space** | `@vict/lang-space` | 3 types: container, area, overlay. Layout trees, screen structure. | Spatial layout. UI structure. |
-| **lang-supabase** | `@vict/lang-supabase` | 5 types: query, mutation, realtime, auth-hook, storage. Supabase database, auth, storage integration. | Database operations. Real-time data. File storage. |
+| **lang-app** | `@vict/lang-app` | 8 types: source, function, sink, store, external, fan, gate, join. 7 behaviors. Effects, handlers, contracts. | General-purpose data flow. Every app needs this. |
+| **lang-ai** | `@vict/lang-ai` | 4 types: chat-input, agent, chat-store, session-control. Pi SDK integration. | AI chat flows. |
+| **lang-space** | `@vict/lang-space` | 3 types: container, area, overlay. Layout trees. | Spatial layout. |
+| **lang-supabase** | `@vict/lang-supabase` | 5 types: query, mutation, realtime, auth-hook, storage. | Database operations. |
 
 ### 1.2 Inspect a running app's languages
 
@@ -195,11 +221,47 @@ For multi-language apps, plan which types connect across languages:
 
 Cross-connections are loaded at boot time. You must restart the server after changing them.
 
-#### Common cross-connection patterns
+#### How to discover cross-connections
 
-When combining lang-app with other languages, these type pairs are the most frequently needed. Include all pairs that your flows use:
+You don't need to memorize which type pairs are valid. The language surface tells you.
 
-**lang-app + lang-supabase:**
+**Step 1: Check if the connection is already documented.**
+
+```bash
+vict language <source-language-id>
+```
+
+Look at the `crossConnections` section. It lists all declared cross-language connections with the target language and type:
+
+```
+crossConnections:
+  - type: query
+    connectsTo:
+      - app.sink
+      - app.function
+```
+
+If you see your target pair here, it's supported. Add it to `cross-connections` in `app.yaml`.
+
+**Step 2: Check the source type's `connectsTo`.**
+
+```bash
+vict language <id>
+```
+
+Each type lists what it connects to. If the source type's `connectsTo` includes the target type name (without language prefix), the within-language connection exists. For cross-language, both the source type's `connectsTo` AND the `cross-connections` declaration must match.
+
+**Step 3: If neither shows the connection, it's not supported.**
+
+You need to add a `cross-connection` declaration in `app.yaml`. The connection must be valid — the source type must be able to produce data, and the target type must be able to receive it. Check both languages' type descriptions to verify.
+
+**Within-language vs cross-language:** Connections between types in the same language (e.g., `chat-input` → `agent` within lang-ai) are automatically valid — no cross-connection declaration needed. Only connections that cross language boundaries need to be declared.
+
+#### Common cross-connection examples
+
+These are the most frequent patterns with current languages. Use the discovery method above for new combinations — don't rely on this table alone.
+
+**lang-app + lang-supabase** (most common multi-language combination):
 
 | From | To | Use case |
 |---|---|---|
@@ -209,8 +271,6 @@ When combining lang-app with other languages, these type pairs are the most freq
 | `supabase.query` | `app.function` | Transform query results before display |
 | `supabase.mutation` | `app.sink` | Show mutation confirmation |
 | `supabase.mutation` | `app.function` | Process mutation result |
-| `supabase.query` | `supabase.query` | Chain queries (e.g., after mutation, reload) |
-| `supabase.mutation` | `supabase.query` | After write, re-read data |
 
 **lang-app + lang-ai:**
 
@@ -219,9 +279,7 @@ When combining lang-app with other languages, these type pairs are the most freq
 | `ai.agent` | `app.sink` | Display AI response in UI |
 | `ai.agent` | `app.function` | Transform AI response before display |
 
-Note: `chat-input` → `agent` and `agent` → `chat-store` are within-language connections (lang-ai only) — no cross-connection needed for those.
-
-**lang-app + lang-supabase + lang-ai:** Combine all entries from both tables above.
+**For new language combinations**, use the discovery method — not a hardcoded table.
 
 ---
 
@@ -809,7 +867,9 @@ For multi-language flows:
 
 ## Section 7: Real Examples
 
-### 7.1 Single-language app: Data pipeline with lang-app
+These examples illustrate the consumption process — the *steps* are universal, but the specific languages and types are just illustrations. When building with new languages, follow the same process: discover → plan → initialize → build → test → iterate.
+
+### 7.1 Single-language app: Data pipeline (illustrated with lang-app)
 
 **Goal:** Build a pipeline that takes user input, transforms it, and displays results.
 
@@ -886,7 +946,7 @@ EOF
 # Restart server to load handler, then test
 ```
 
-### 7.2 Multi-language app: Messaging with lang-app + lang-supabase
+### 7.2 Multi-language app: Messaging (illustrated with lang-app + lang-supabase)
 
 **Goal:** Build a real-time messaging app that stores messages in Supabase and displays them.
 
@@ -1096,7 +1156,7 @@ vict add-wire on-sign-in load-initial --on SIGNED_IN
 vict add-wire load-initial show-messages --carries query-result
 ```
 
-### 7.3 AI chat flow with lang-ai
+### 7.3 AI chat flow (illustrated with lang-ai)
 
 **Goal:** Build an AI chat flow that takes user input and returns AI responses.
 
@@ -1193,19 +1253,33 @@ The agent processor returns a result with a non-null `error` field:
 
 This is **not a flow failure** — the execution succeeds (`success: true`). The error field indicates the AI didn't produce a response, but the flow completed normally. The error message explains why no AI response was generated. To get real AI responses, install the Pi SDK and configure API keys.
 
-### 7.4 Key takeaways from the examples
+### 7.4 How to apply this process to new languages
+
+The examples above use current production languages, but the process is the same for any language:
+
+1. **Discover** — `vict languages --available` → `vict language <id>` → understand types, connections, guide
+2. **Plan** — decompose your need into flows, map to types, check cross-connections
+3. **Initialize** — `vict init <name> --languages <list>` → fill `.env`, configure `app.yaml`
+4. **Build** — use playbooks (`vict playbooks`) or build from scratch (`vict add-piece`)
+5. **Test** — `vict test` per piece, `vict execute` per flow, `vict event-log` for debugging
+6. **Iterate** — live edits, blueprint persistence, add new flows and languages
+
+New languages follow the same standard (spec 14). They provide the same surface: types, connections, contracts, guide, setup. The commands don't change. Only the type names and domain concepts change.
+
+### 7.5 Key takeaways
 
 1. **Always start with `vict brief` or `vict language <id>`** — understand what's available before building
 2. **Use playbooks when they fit** — they encode common patterns and prevent mistakes
 3. **Build incrementally** — add one piece, wire it, test it, then move on
 4. **Test with `vict test` before `vict execute`** — catch errors early
 5. **Use the event log for debugging** — `vict clear-log` → `vict execute` → `vict event-log`
-6. **Cross-language wires need `cross-connections` in app.yaml** — plan these upfront
+6. **Cross-language wires need `cross-connections` in app.yaml** — discover valid pairs via `vict language <id>` crossConnections
 7. **Handler changes require a server restart** — behavior changes are immediate
 8. **Error wires prevent silent failures** — add them for types with `sideEffects: full`
-9. **AI flows start with `chat-input`, not `source`** — wire `chat-input` → `agent` → `sink`
+9. **Check per-language entry points** — each language has its own entry types (e.g., `source` for lang-app, `chat-input` for lang-ai)
 10. **Use `--condition` (or `--on`) for conditional wires** — routes events by type (INSERT, SIGNED_IN, etc.)
 11. **Behavior fields go flat in `--behavior` JSON** — no `fields` or `mapping` wrapper needed
+12. **The process is the same regardless of how many languages exist** — discover, plan, initialize, build, test, iterate
 
 ---
 
@@ -1255,6 +1329,7 @@ This is **not a flow failure** — the execution succeeds (`success: true`). The
 
 ## Document History
 
+- **v1.5** (2026-05-30) — Scaling update: replaced hardcoded language table (Section 1.1) with discovery process using `vict languages --available`, replaced hardcoded cross-connection tables (Section 2.5) with a discovery method using `vict language <id>` crossConnections, reframed examples (Section 7) as process illustrations instead of frozen references, added Section 7.4 "How to apply this process to new languages", generalized key takeaways for any language count.
 - **v1.4** (2026-05-29) — Phase 23 fix round 2: clarified CLI vs YAML for behavior expressions (expressions like `+` and bare words only work in YAML, not `--behavior` JSON flag) (Section 4.2), added `source → sink` wiring constraint note (Section 2.2), improved AI offline boot message documentation (Section 7.3), fixed lang-ai boot warning to show cleaner message.
 - **v1.3** (2026-05-29) — Phase 23 fix round: fixed CLI behavior normalization for `pick` and other array-typed behavior fields (CLI now always normalizes to `{type, fields}` format), added `env` mappings to lang-ai grammar.yaml setup.config (`.env.example` now uses `VICT_AI_MODEL` etc.), added `npm start` as recommended server start method with ERR_MODULE_NOT_FOUND troubleshooting (Section 0), clarified behavior syntax for `pick.fields` and array-typed fields (Section 4.2), added live-edit memory-only warning (Section 4.3), documented missing handler passthrough behavior (Section 4.5), added `vict stores` and `vict state` to debugging section and cheat sheet (Section 5, Quick Reference).
 - **v1.2** (2026-05-29) — Phase 23 fixes: fixed `build-plan` behavior handling (flat format now preserved), added cross-connection reference tables (Section 2.5), added blueprint flow format documentation with correct structured syntax (Section 3.3), added within-language vs cross-language flow clarification, fixed AI chat example to show `agent → chat-store` as within-language wire and `agent → sink` as cross-language wire with cross-connection (Section 7.3), added server path troubleshooting (Section 0), fixed `vict reset` state preservation description (Section 6.2), fixed `--condition` to `--on` in examples, added blueprint persistence examples for messaging and AI flows.
