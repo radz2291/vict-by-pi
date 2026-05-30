@@ -361,9 +361,18 @@ Translates framework output for human-facing SvelteKit apps. Layout rendering vi
 
 ```
 kit-svelte/
+  adapter.yaml            Static metadata for scaffold + agent discovery
+  templates/              Files scaffold copies into new apps
+    svelte.config.js
+    vite.config.ts
+    app.html
+    app.css
+    +page.server.ts
+    +page.svelte
   src/
     adapter.ts              ResolvedTree → dockview grid JSON
     panel-renderer.ts       dockview panel factory + callback registry
+    item-renderer.ts        Shared RenderableItem → Svelte rendering
     panels/
       ItemPanel.svelte      Vertical scrollable items, optional collapse + input
       TabbedPanel.svelte    Tab bar + tab content
@@ -379,6 +388,8 @@ kit-svelte/
 **Does NOT know:** how to process nodes, how to validate types, what any grammar type means internally.
 
 **Does know:** how to resolve a Screen into a ResolvedTree, how to translate ResolvedTree into dockview layout JSON, how to render RenderableItems as Svelte components, how to subscribe to store change events, how to boot a multi-language app.
+
+**Declarares its surface via `adapter.yaml`:** a static metadata file read by scaffold (for project generation with `--adapter`) and agents (for discovery). Contains: identity, dependencies, scaffold condition (when to activate), template files, and usage guide. Not enforced at runtime — adapters don't plug into the engine.
 
 **Panel routing is property-driven, not name-driven:**
 
