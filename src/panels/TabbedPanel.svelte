@@ -1,58 +1,45 @@
 <!--
-  TabbedPanel.svelte — Tab bar + tab content
-  Active tab controlled by LayoutEngine.getTabIndex().
-  Tab switch calls setTabIndex() → onChange() → adapter rebuilds.
-  Content uses the shared item renderer.
+  TabbedPanel.svelte — Tab bar + active tab content
+
+  Props:
+  - items: RenderableItem[] — the area's items (includes tab-bar items)
+  - areaName: string — panel name for callbacks
+  - scroll: boolean — whether content scrolls
+  - getStoreData: () => Record<string, any[]>
+  - inject: (inputId, payload) => void
+  - inputIds: string[]
+  - renderItem?: RenderItemOverride
 -->
-<script lang="ts">
-  import type { RenderableItem } from '@vict/lang-space';
+<script>
+  import { renderItems } from '../item-renderer.ts';
+  import { getPanelCallbacks } from '../adapter.ts';
 
-  interface Tab {
-    label: string;
+  let { items = [], areaName, scroll = true,
+         getStoreData, inject, inputIds = [], renderItem } = $props();
+
+  const callbacks = $derived(getPanelCallbacks(areaName) ?? {});
+
+  // Extract tabs and content items
+  const nonTabItems = $derived(items.filter(i => i.kind !== 'tab-bar'));
+  const tabBar = $derived(items.find(i => i.kind === 'tab-bar'));
+  const renderedContent = $derived(renderItems(nonTabItems, renderItem));
+
+  const tabs = $derived(tabBar?.tabs ?? []);
+  let activeTab = $state(0);
+
+  function switchTab(index) {
+    activeTab = index;
   }
-
-  interface Props {
-    items: RenderableItem[];
-    areaName?: string;
-    scroll?: boolean;
-    getStoreData?: () => Record<string, any[]>;
-    inject?: (sourceId: string, payload: any) => void;
-    inputIds?: string[];
-    renderItem?: (item: RenderableItem, ctx: any) => any;
-  }
-
-  let {
-    items = [],
-    areaName = '',
-    scroll = true,
-    getStoreData = () => ({}),
-    inject = () => {},
-    inputIds = [],
-    renderItem,
-  }: Props = $props();
-
-  // Extract tab-bar items
-  let tabBar = $derived(items.find(i => i.kind === 'tab-bar'));
-  let tabs = $derived(tabBar && 'tabs' in tabBar ? (tabBar as any).tabs as Tab[] : []);
-  let activeTab = $derived(tabBar && 'activeTab' in tabBar ? (tabBar as any).activeTab as number : 0);
-
-  // Non-tab items are content for the active tab
-  let contentItems = $derived(
-    items.filter(i => i.kind !== 'tab-bar')
-  );
 </script>
 
-<div class="vict-panel vict-tabbed-panel">
+<div class="tabbed-panel">
   {#if tabs.length > 0}
     <div class="tab-bar">
       {#each tabs as tab, i}
         <button
           class="tab"
           class:active={i === activeTab}
-          onclick={() => {
-            // Tab switch triggers via the engine
-            // The adapter listens for engine changes and rebuilds
-          }}
+          onclick={() => switchTab(i)}
         >
           {tab.label}
         </button>
@@ -61,46 +48,48 @@
   {/if}
 
   <div class="tab-content" class:scrollable={scroll}>
-    {#each contentItems as item, i}
-      {@render renderItem ? renderItem(item, { getStoreData, inject }) : null}
+    {#each renderedContent as desc, i}
+      <div class="item" data-kind={desc.kind}>
+        {desc.kind}: {JSON.stringify(desc.props)}
+      </div>
     {/each}
   </div>
 </div>
 
 <style>
-  .vict-tabbed-panel {
+  .tabbed-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
-    overflow: hidden;
   }
   .tab-bar {
     display: flex;
-    border-bottom: 1px solid #333;
-    padding: 0 8px;
-    gap: 2px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
   }
   .tab {
-    padding: 8px 16px;
+    padding: var(--spacing-sm) var(--spacing-md);
     background: none;
     border: none;
-    color: #999;
+    color: var(--text-secondary);
     cursor: pointer;
-    border-bottom: 2px solid transparent;
     font-size: 13px;
-  }
-  .tab:hover {
-    color: #ccc;
+    border-bottom: 2px solid transparent;
   }
   .tab.active {
-    color: #fff;
-    border-bottom-color: #4fc3f7;
+    color: var(--text-primary);
+    border-bottom-color: var(--accent);
   }
   .tab-content {
     flex: 1;
-    padding: 8px;
+    padding: var(--spacing-xs);
   }
-  .scrollable {
+  .tab-content.scrollable {
     overflow-y: auto;
+  }
+  .item {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: 13px;
+    color: var(--text-secondary);
   }
 </style>

@@ -1,154 +1,136 @@
 // ============================================================
-// ITEM RENDERER — Shared RenderableItem → Svelte rendering
+// ITEM RENDERER — RenderableItem → UI element mapping
 // ============================================================
 //
-// One place to update when a new `kind` is added to lang-space.
-// Used by ItemPanel, TabbedPanel, and Overlay. Panels accept
-// an optional override prop for app-specific rendering.
+// Shared function for rendering RenderableItem[] arrays.
+// One place to update when a new `kind` is added.
+// Panels accept an optional override prop for custom rendering.
+//
+// This module returns plain descriptor objects — the actual
+// Svelte rendering happens in the panel components.
 
 import type { RenderableItem } from '@vict/lang-space';
 
 // ── Types ──────────────────────────────────────────────────
 
-export interface RenderContext {
-  /** Get current store data */
-  getStoreData: () => Record<string, any[]>;
-  /** Inject data into a source */
-  inject: (sourceId: string, payload: any) => void;
-  /** Toggle an overlay by ID */
-  toggleOverlay?: (overlayId: string) => boolean;
-}
+export type RenderItemOverride = {
+  heading?: (text: string) => RenderDescriptor;
+  separator?: () => RenderDescriptor;
+  sink?: (item: RenderableItem & { kind: 'sink' }) => RenderDescriptor;
+  'variant-switcher'?: (item: RenderableItem & { kind: 'variant-switcher' }) => RenderDescriptor;
+  'overlay-trigger'?: (item: RenderableItem & { kind: 'overlay-trigger' }) => RenderDescriptor;
+  missing?: (message: string) => RenderDescriptor;
+};
 
-export interface RenderItemOverride {
-  /** Kind to override */
+export interface RenderDescriptor {
   kind: string;
-  /** Custom render function — returns Svelte component + props */
-  render: (item: RenderableItem, ctx: RenderContext) => { component: any; props: Record<string, any> } | null;
+  props: Record<string, any>;
 }
 
-export interface RenderResult {
-  /** What to render */
-  kind: RenderableItem['kind'];
-  /** Display text or label */
-  label?: string;
-  /** Store data for sink items */
-  data?: any[];
-  /** CSS class hint */
-  cssClass?: string;
-  /** Whether this is interactive */
-  interactive?: boolean;
-  /** Action to dispatch (for buttons/triggers) */
-  action?: () => void;
-  /** Source piece ID for sinks */
-  sourceId?: string;
-  /** Input IDs for sink items */
-  inputIds?: string[];
-  /** Warning message for missing items */
-  warning?: string;
-  /** Tab data for tab-bar items */
-  tabs?: { label: string }[];
-  activeTab?: number;
-  /** Overlay trigger ID */
-  overlayId?: string;
-}
+// ── renderItem ──────────────────────────────────────────────
+//
+// Maps each RenderableItem kind to a render descriptor.
+// Panels use this to build their UI. Override any kind
+// by passing a RenderItemOverride.
 
-/**
- * Render a RenderableItem into a display descriptor.
- *
- * Panels call this to determine what to show for each item.
- * Override allows app-specific rendering (TradingView charts,
- * ChatGPT streaming responses, etc.)
- */
-export function renderItem(
-  item: RenderableItem,
-  ctx: RenderContext,
-  overrides?: RenderItemOverride[],
-): RenderResult {
-  // Check overrides first
-  if (overrides) {
-    for (const override of overrides) {
-      if (override.kind === item.kind) {
-        const result = override.render(item, ctx);
-        if (result) {
-          return { kind: item.kind, interactive: true };
-        }
-      }
-    }
-  }
-
+export function renderItem(item: RenderableItem, override?: RenderItemOverride): RenderDescriptor {
   switch (item.kind) {
-    case 'heading':
-      return {
-        kind: 'heading',
-        label: item.text,
-        cssClass: 'heading',
-      };
+    case 'heading': {
+      if (override?.heading) return override.heading(item.text);
+      return { kind: 'heading', props: { text: item.text, uppercase: true } };
+    }
 
-    case 'separator':
-      return {
-        kind: 'separator',
-        cssClass: 'separator',
-      };
+    case 'separator': {
+      if (override?.separator) return override.separator();
+      return { kind: 'separator', props: {} };
+    }
 
     case 'sink': {
-      const storeData = item.source
-        ? ctx.getStoreData()[item.source] ?? []
-        : [];
-
+      if (override?.sink) return override.sink(item as RenderableItem & { kind: 'sink' });
       return {
         kind: 'sink',
-        label: item.pieceId,
-        data: storeData,
-        sourceId: item.source,
-        inputIds: item.containsInputs,
-        interactive: !!(item.itemActions || item.itemTap),
+        props: {
+          pieceId: (item as any).pieceId,
+          format: (item as any).format,
+          source: (item as any).source,
+          display: (item as any).display,
+          component: (item as any).component,
+          itemActions: (item as any).itemActions,
+          itemTap: (item as any).itemTap,
+          containsInputs: (item as any).containsInputs,
+        },
       };
     }
 
-    case 'variant-switcher':
+    case 'variant-switcher': {
+      if (override?.['variant-switcher']) return override['variant-switcher'](item as any);
       return {
         kind: 'variant-switcher',
-        label: 'Switch variant',
-        interactive: true,
+        props: {
+          variants: (item as any).variants ?? [],
+          active: (item as any).active ?? '',
+        },
       };
+    }
 
-    case 'overlay-trigger':
+    case 'overlay-trigger': {
+      if (override?.['overlay-trigger']) return override['overlay-trigger'](item as any);
       return {
         kind: 'overlay-trigger',
-        label: item.label || item.overlayId,
-        overlayId: item.overlayId,
-        interactive: true,
-        action: ctx.toggleOverlay
-          ? () => ctx.toggleOverlay(item.overlayId)
-          : undefined,
+        props: {
+          overlayId: (item as any).overlayId,
+          anchor: (item as any).anchor ?? '',
+          label: (item as any).label ?? 'Open',
+        },
       };
+    }
 
-    case 'tab-bar':
+    case 'tab-bar': {
+      // Tab bars are handled by TabbedPanel — not rendered as items
       return {
         kind: 'tab-bar',
-        tabs: item.tabs,
-        activeTab: item.activeTab,
-        interactive: true,
+        props: {
+          tabs: (item as any).tabs ?? [],
+          activeTab: (item as any).activeTab ?? 0,
+          areaName: (item as any).areaName ?? '',
+        },
       };
+    }
 
-    case 'collapsed-strip':
+    case 'collapsed-strip': {
+      // Collapsed strips are rendered as minimal UI by the containing panel
       return {
         kind: 'collapsed-strip',
-        label: item.areaName,
+        props: { areaName: (item as any).areaName ?? '' },
       };
+    }
 
-    case 'missing':
+    case 'missing': {
+      if (override?.missing) return override.missing((item as any).message);
       return {
         kind: 'missing',
-        warning: item.message,
-        cssClass: 'missing',
+        props: { message: (item as any).message ?? 'Piece not found' },
       };
+    }
 
-    default:
+    default: {
+      // Unknown kind — render as missing
       return {
         kind: 'missing',
-        warning: `Unknown item kind`,
-        cssClass: 'missing',
+        props: { message: `Unknown item kind: ${(item as any).kind}` },
       };
+    }
   }
+}
+
+// ── renderItems ─────────────────────────────────────────────
+//
+// Convenience: render a whole array of items at once.
+// Filters out collapsed-strip items (those are handled by
+// the panel's collapse logic, not rendered inline).
+
+export function renderItems(items: RenderableItem[], override?: RenderItemOverride): RenderDescriptor[] {
+  return items
+    .filter(item => item.kind !== 'collapsed-strip')
+    .map(item => renderItem(item, override));
 }

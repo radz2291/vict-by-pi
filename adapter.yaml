@@ -1,0 +1,59 @@
+adapter:
+  name: kit-svelte
+  audience: human-ui
+  description: SvelteKit frontend with dockview panel layout
+
+depends-on:
+  framework:
+    - lang-space
+    - runtime
+  external:
+    - package: dockview-core
+      version: "^4.x"
+    - package: svelte
+      version: "^5.x"
+      peer: true
+
+scaffold:
+  condition: space
+  dependencies:
+    - package: "@sveltejs/kit"
+      dev: true
+    - package: "@sveltejs/adapter-auto"
+      dev: true
+    - package: "@sveltejs/vite-plugin-svelte"
+      dev: true
+    - package: vite
+      dev: true
+    - package: dockview-core
+    - package: "@vict/kit-svelte"
+  files:
+    - path: svelte.config.js
+      template: templates/svelte.config.js
+    - path: vite.config.ts
+      template: templates/vite.config.ts
+    - path: src/app.html
+      template: templates/app.html
+    - path: src/app.css
+      template: templates/app.css
+    - path: src/routes/+page.server.ts
+      template: templates/+page.server.ts
+    - path: src/routes/+page.svelte
+      template: templates/+page.svelte
+
+guide:
+  - title: Boot the app
+    description: |
+      Import bootVict from @vict/kit-svelte.
+      Call with { appYaml, grammars, layoutYaml }.
+      Receive { app, screens, renderer, engine, subscribe }.
+  - title: Create the layout
+    description: |
+      Create a dockview GridviewApi.
+      Call createAdapter with screens, renderer, engine, getStoreData, inject.
+      Call adapter.start().
+  - title: Subscribe to store changes
+    description: |
+      Call subscribe(callback).
+      Update reactive stores on callback.
+      Adapter rebuilds automatically via engine.onChange().

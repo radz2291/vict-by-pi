@@ -1,15 +1,19 @@
 // ============================================================
-// ADAPTER — ResolvedTree → dockview grid JSON
+// ADAPTER — ResolvedTree → dockview grid layout
 // ============================================================
 //
-// Pure logic — zero Svelte dependency. Translates a resolved
-// layout tree into dockview's serialized grid format, handles
-// flex sizing, collapse pinning, screen switching, and overlay
-// state management.
+// Translates a Vict resolved layout tree into a serialized grid
+// structure that dockview's GridviewApi.fromJSON() can consume.
+// Pure logic — zero DOM, zero Svelte dependency.
 //
-// Adapted from ara-studio's LayoutAdapter (489 lines → streamlined).
+// Adapted from ara-studio's LayoutAdapter. Handles:
+//   - Flex sizing (proportional distribution)
+//   - Collapse pinning (collapsed areas → 36px)
+//   - Screen switching (clear + rebuild)
+//   - Overlay state from LayoutEngine
+//   - Nested containers (recursive)
 
-import type { Orientation } from 'dockview-core';
+import type { LayoutEngine, Renderer } from '@vict/lang-space';
 import type {
   Screen,
   ResolvedTree,
@@ -17,9 +21,7 @@ import type {
   ResolvedArea,
   ResolvedContainer,
   ResolvedOverlay,
-  RenderableItem,
 } from '@vict/lang-space';
-import { LayoutEngine, Renderer } from '@vict/lang-space';
 
 // ── Serialized types (matching dockview's internal format) ──
 
@@ -33,6 +35,8 @@ export interface SerializedLeaf {
     maximumWidth?: number;
     minimumHeight?: number;
     maximumHeight?: number;
+    snap?: boolean;
+    priority?: string;
   };
   size: number;
   visible?: boolean;
@@ -46,71 +50,39 @@ export interface SerializedBranch {
 
 export type SerializedNode = SerializedLeaf | SerializedBranch;
 
-// ── Panel type resolution (property-driven, not name-driven) ──
-
-export type PanelType = 'tabbed' | 'bar' | 'item';
-
-/** Resolve panel component type from area properties. */
-export function resolvePanelType(area: ResolvedArea): PanelType {
-  const items = area.items ?? [];
-  if (items.some(i => i.kind === 'tab-bar')) return 'tabbed';
-  if (area.sticky === 'top' || area.sticky === 'bottom') return 'bar';
-  if (area.height != null && area.width == null && area.flex == null) return 'bar';
-  return 'item';
+export interface SerializedGrid {
+  root: SerializedNode;
+  width: number;
+  height: number;
+  orientation: string;
 }
 
-// ── Callback registry ──────────────────────────────────────
-// Functions can't survive JSON serialization, so the adapter
-// registers callbacks in a map that panels look up after init.
-
-type PanelCallback = (...args: any[]) => any;
-
-const callbackRegistry = new Map<string, Record<string, PanelCallback>>();
-
-export function registerPanelCallbacks(
-  panelId: string,
-  callbacks: Record<string, PanelCallback>,
-): void {
-  const existing = callbackRegistry.get(panelId) ?? {};
-  callbackRegistry.set(panelId, { ...existing, ...callbacks });
-}
-
-export function getPanelCallbacks(
-  panelId: string,
-): Record<string, PanelCallback> | undefined {
-  return callbackRegistry.get(panelId);
-}
-
-export function clearPanelCallbacks(): void {
-  callbackRegistry.clear();
-}
-
-// ── Adapter Config ─────────────────────────────────────────
+// ── Adapter Config ──────────────────────────────────────────
 
 export interface AdapterConfig {
-  /** The dockview GridviewApi */
+  /** dockview GridviewApi (typed as any to avoid runtime import) */
   gridApi: any;
   /** Layout engine for interactive state */
   engine: LayoutEngine;
-  /** Renderer for resolving screens */
+  /** Renderer for building resolved trees */
   renderer: Renderer;
-  /** Parsed screen definitions */
+  /** All available screens */
   screens: Screen[];
   /** Which screen to show first */
   initialScreen: string;
-  /** Reactive store data — updated by grammar events */
+  /** Read current store data */
   getStoreData: () => Record<string, any[]>;
   /** Inject payload into the running app */
   inject: (sourceId: string, payload: any) => void;
 }
 
-// ── Adapter Interface ──────────────────────────────────────
+// ── Adapter Interface ───────────────────────────────────────
 
 export interface Adapter {
   start(): void;
   switchScreen(screenId: string): void;
   getCurrentScreen(): string;
-  toggleCollapse(areaName: string): void;
+  toggleCollapse(areaName: string): boolean;
   toggleOverlay(overlayId: string): boolean;
   isOverlayOpen(overlayId: string): boolean;
   getOverlays(): ResolvedOverlay[];
@@ -118,19 +90,42 @@ export interface Adapter {
   dispose(): void;
 }
 
-// ── Adapter Implementation ─────────────────────────────────
+// ── Callback Registry ───────────────────────────────────────
+//
+// Functions can't survive JSON serialization (dockview fromJSON).
+// The adapter registers callbacks here before each rebuild.
+// Panels look them up by area name after initialization.
+
+const callbackRegistry = new Map<string, Record<string, (...args: any[]) => any>>();
+
+export function registerPanelCallbacks(panelId: string, callbacks: Record<string, (...args: any[]) => any>): void {
+  const existing = callbackRegistry.get(panelId) ?? {};
+  callbackRegistry.set(panelId, { ...existing, ...callbacks });
+}
+
+export function getPanelCallbacks(panelId: string): Record<string, (...args: any[]) => any> | undefined {
+  return callbackRegistry.get(panelId);
+}
+
+export function clearPanelCallbacks(): void {
+  callbackRegistry.clear();
+}
+
+// ── createAdapter ───────────────────────────────────────────
 
 export function createAdapter(config: AdapterConfig): Adapter {
-  const { gridApi, engine, renderer, screens, getStoreData, inject } = config;
+  const { gridApi, engine, renderer, screens } = config;
   let currentScreenId = config.initialScreen;
   let gridWidth = 0;
   let gridHeight = 0;
-  let suppressRebuild = false;
   let unsubscribe: (() => void) | null = null;
+  let suppressRebuild = false;
 
   function start(): void {
     switchScreen(currentScreenId);
-    unsubscribe = engine.onChange(() => rebuild());
+    unsubscribe = engine.onChange(() => {
+      rebuild();
+    });
   }
 
   function switchScreen(screenId: string): void {
@@ -144,21 +139,21 @@ export function createAdapter(config: AdapterConfig): Adapter {
   }
 
   function toggleCollapse(areaName: string): void {
-    const panel = gridApi.getPanel(areaName);
-    if (!panel) return;
-
-    suppressRebuild = true;
     const isNowCollapsed = engine.toggleCollapse(areaName, currentScreenId);
-    suppressRebuild = false;
 
-    if (isNowCollapsed) {
-      panel.api.setSize({ width: 36 });
-    } else {
-      const expandedWidth = getDeclaredWidth(areaName);
-      panel.api.setSize({ width: expandedWidth });
+    // Try to resize the panel directly for instant feedback
+    const panel = gridApi.getPanel?.(areaName);
+    if (panel) {
+      if (isNowCollapsed) {
+        panel.api.setSize?.({ width: 36 });
+      } else {
+        const expandedWidth = getDeclaredWidth(areaName);
+        panel.api.setSize?.({ width: expandedWidth });
+      }
+      pinSiblingSidePanels(areaName);
     }
 
-    pinSiblingSidePanels(areaName);
+    return isNowCollapsed;
   }
 
   function getOverlays(): ResolvedOverlay[] {
@@ -179,7 +174,7 @@ export function createAdapter(config: AdapterConfig): Adapter {
   function layout(width: number, height: number): void {
     gridWidth = width;
     gridHeight = height;
-    gridApi.layout(width, height);
+    gridApi.layout?.(width, height);
   }
 
   function dispose(): void {
@@ -187,9 +182,10 @@ export function createAdapter(config: AdapterConfig): Adapter {
       unsubscribe();
       unsubscribe = null;
     }
+    clearPanelCallbacks();
   }
 
-  // ── Internal ────────────────────────────────────────────
+  // ── Internal ──────────────────────────────────────────────
 
   function rebuild(): void {
     if (suppressRebuild) return;
@@ -205,12 +201,11 @@ export function createAdapter(config: AdapterConfig): Adapter {
 
     try {
       gridApi.fromJSON({
-        grid: serialized as any,
+        grid: serialized,
         activePanel: findDefaultActivePanel(tree),
       });
-    } catch (e) {
-      console.warn('Adapter: fromJSON failed, falling back to clear:', e);
-      gridApi.clear();
+    } catch {
+      gridApi.clear?.();
     }
   }
 
@@ -219,8 +214,8 @@ export function createAdapter(config: AdapterConfig): Adapter {
       return { width: gridWidth, height: gridHeight };
     }
     return {
-      width: (gridApi as any).width ?? 1200,
-      height: (gridApi as any).height ?? 800,
+      width: gridApi.width ?? 1200,
+      height: gridApi.height ?? 800,
     };
   }
 
@@ -236,26 +231,18 @@ export function createAdapter(config: AdapterConfig): Adapter {
     return undefined;
   }
 
-  function buildSerializedGrid(
-    tree: ResolvedTree,
-    width: number,
-    height: number,
-  ): any {
+  function buildSerializedGrid(tree: ResolvedTree, width: number, height: number): SerializedGrid {
     const screen = screens.find(s => s.id === currentScreenId);
     const rootDirection = screen?.root.direction ?? 'row';
+    const orientation = rootDirection === 'row' ? 'HORIZONTAL' : 'VERTICAL';
 
-    const rootNode = buildSerializedChildren(
-      tree.children,
-      rootDirection,
-      width,
-      height,
-    );
+    const rootNode = buildSerializedChildren(tree.children, rootDirection, width, height);
 
     return {
       root: rootNode,
       width,
       height,
-      orientation: rootDirection === 'row' ? 'HORIZONTAL' : 'VERTICAL',
+      orientation,
     };
   }
 
@@ -274,6 +261,7 @@ export function createAdapter(config: AdapterConfig): Adapter {
     const branchChildren: SerializedNode[] = [];
     const totalFlex = calcTotalFlex(children);
 
+    // Calculate fixed vs flex sizes
     let fixedTotal = 0;
     let flexCount = 0;
     for (const child of children) {
@@ -308,12 +296,14 @@ export function createAdapter(config: AdapterConfig): Adapter {
         branchChildren.push(buildLeafFromArea(child as ResolvedArea, childMainSize));
       } else {
         const container = child as ResolvedContainer;
+        const childOrthogonal = isRow ? childMainSize : orthogonalSize;
+        const childAvailable = isRow ? available : childMainSize;
         branchChildren.push(
           buildSerializedChildren(
             container.children,
             container.direction,
-            isRow ? available : childMainSize,
-            isRow ? childMainSize : orthogonalSize,
+            childAvailable,
+            childOrthogonal,
           ),
         );
       }
@@ -350,7 +340,7 @@ export function createAdapter(config: AdapterConfig): Adapter {
     const panelType = resolvePanelType(area);
     const isCollapsed = engine.isCollapsed(area.name, currentScreenId);
 
-    // Register callbacks
+    // Register callbacks for the panel
     if (area.collapsible) {
       registerPanelCallbacks(area.name, {
         onToggle: () => toggleCollapse(area.name),
@@ -358,25 +348,25 @@ export function createAdapter(config: AdapterConfig): Adapter {
     }
 
     // Collect source store IDs from sink items
-    const sourceIds = (area.items ?? [])
+    const sourceIds = area.items
       .filter((i: any) => i.kind === 'sink' && i.source)
       .map((i: any) => i.source as string);
 
     // Collect input IDs from items with containsInputs
-    const inputIds = (area.items ?? [])
+    const inputIds = area.items
       .filter((i: any) => i.kind === 'sink' && i.containsInputs)
       .flatMap((i: any) => i.containsInputs as string[]);
 
     registerPanelCallbacks(area.name, {
       getStoreData: () => {
-        const all = getStoreData();
+        const all = config.getStoreData();
         const filtered: Record<string, any[]> = {};
         for (const id of sourceIds) {
           if (all[id]) filtered[id] = all[id];
         }
         return filtered;
       },
-      inject: (inputId: string, payload: any) => inject(inputId, payload),
+      inject: (inputId: string, payload: any) => config.inject(inputId, payload),
     });
 
     return {
@@ -388,7 +378,7 @@ export function createAdapter(config: AdapterConfig): Adapter {
           panelType,
           panelProps: {
             areaName: area.name,
-            items: area.items ?? [],
+            items: area.items,
             collapsed: isCollapsed,
             collapsible: area.collapsible ?? false,
             scroll: area.scroll ?? true,
@@ -404,7 +394,19 @@ export function createAdapter(config: AdapterConfig): Adapter {
     };
   }
 
-  // ── Sizing helpers ──────────────────────────────────────
+  // ── Panel routing: property-driven ────────────────────────
+  // Area has tab-bar items → TabbedPanel
+  // Area has sticky top/bottom or fixed height → BarPanel
+  // Otherwise → ItemPanel
+
+  function resolvePanelType(area: ResolvedArea): string {
+    if (area.items.some(i => i.kind === 'tab-bar')) return 'tabbed';
+    if (area.sticky === 'top' || area.sticky === 'bottom') return 'bar';
+    if (area.height != null && area.width == null && area.flex == null) return 'bar';
+    return 'item';
+  }
+
+  // ── Sizing helpers ────────────────────────────────────────
 
   function calcTotalFlex(children: ResolvedNode[]): number {
     let total = 0;
@@ -454,9 +456,9 @@ export function createAdapter(config: AdapterConfig): Adapter {
     for (const name of sidePanels) {
       if (name === changedArea) continue;
       if (engine.isCollapsed(name, currentScreenId)) continue;
-      const panel = gridApi.getPanel(name);
+      const panel = gridApi.getPanel?.(name);
       if (!panel) continue;
-      panel.api.setSize({ width: getDeclaredWidth(name) });
+      panel.api.setSize?.({ width: getDeclaredWidth(name) });
     }
   }
 

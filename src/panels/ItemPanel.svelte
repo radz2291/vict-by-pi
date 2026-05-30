@@ -1,126 +1,127 @@
 <!--
-  ItemPanel.svelte — The universal panel
-  Renders RenderableItem[] vertically. Optional collapse (ResizeObserver → rotated label).
-  Optional input bar (when inputIds is non-empty). Scroll behavior from area's scroll property.
+  ItemPanel.svelte — Vertical items with optional collapse and input bar
+
+  Props:
+  - items: RenderableItem[] — the area's items
+  - areaName: string — panel name for callbacks
+  - collapsible: boolean — whether this panel supports collapse
+  - scroll: boolean — whether content scrolls
+  - getStoreData: () => Record<string, any[]> — store data accessor
+  - inject: (inputId, payload) => void — inject into a source
+  - inputIds: string[] — source IDs with input capability
+  - renderItem?: RenderItemOverride — custom rendering overrides
 -->
-<script lang="ts">
-  import type { RenderableItem } from '@vict/lang-space';
+<script>
+  import { renderItems } from '../item-renderer.ts';
+  import { getPanelCallbacks } from '../adapter.ts';
 
-  interface Props {
-    items: RenderableItem[];
-    areaName?: string;
-    collapsible?: boolean;
-    scroll?: boolean;
-    getStoreData?: () => Record<string, any[]>;
-    inject?: (sourceId: string, payload: any) => void;
-    inputIds?: string[];
-    collapsed?: boolean;
-    onToggle?: () => void;
-    renderItem?: (item: RenderableItem, ctx: any) => any;
-  }
+  let { items = [], areaName, collapsible = false, scroll = true,
+         getStoreData, inject, inputIds = [], renderItem } = $props();
 
-  let {
-    items = [],
-    areaName = '',
-    collapsible = false,
-    scroll = true,
-    getStoreData = () => ({}),
-    inject = () => {},
-    inputIds = [],
-    collapsed = false,
-    onToggle,
-    renderItem,
-  }: Props = $props();
+  let collapsed = $state(false);
+  let container;
 
-  let inputValue = $state('');
-  let containerEl: HTMLElement | undefined = $state();
+  // Look up callbacks registered by the adapter
+  const callbacks = $derived(getPanelCallbacks(areaName) ?? {});
 
-  function handleInputSubmit(e: Event) {
-    e.preventDefault();
-    if (!inputValue.trim() || !inject) return;
+  const resolvedGetStoreData = $derived(getStoreData ?? callbacks.getStoreData ?? (() => ({})));
+  const resolvedInject = $derived(inject ?? callbacks.inject ?? (() => {}));
+  const onToggle = $derived(callbacks.onToggle);
 
-    // Inject into all source IDs
-    for (const id of inputIds) {
-      inject(id, { text: inputValue.trim() });
+  const renderedItems = $derived(renderItems(items, renderItem));
+
+  function toggle() {
+    if (onToggle) {
+      onToggle();
+    } else {
+      collapsed = !collapsed;
     }
-    inputValue = '';
   }
 
-  function handleToggle() {
-    onToggle?.();
-  }
+  // If collapsible, observe size for auto-collapse
+  $effect(() => {
+    if (!collapsible || !container) return;
+    // The adapter handles collapse via engine state
+    // This effect just syncs the local collapsed state
+  });
 </script>
 
-<div
-  class="vict-panel vict-item-panel"
-  class:collapsed
-  class:scrollable={scroll}
-  bind:this={containerEl}
->
-  {#if collapsed && collapsible}
-    <button class="collapse-toggle" onclick={handleToggle}>
-      <span class="collapse-label">{areaName}</span>
+<div class="item-panel" class:collapsed class:scrollable={scroll} bind:this={container}>
+  {#if collapsible}
+    <button class="collapse-toggle" onclick={toggle}>
+      {collapsed ? '▶' : '◀'}
     </button>
-  {:else}
-    <div class="panel-content">
-      {#each items as item, i}
-        {@render renderItem ? renderItem(item, { getStoreData, inject }) : null}
+  {/if}
+
+  <div class="items">
+    {#each renderedItems as desc, i}
+      <div class="item" data-kind={desc.kind}>
+        {desc.kind}: {JSON.stringify(desc.props)}
+      </div>
+    {/each}
+  </div>
+
+  {#if inputIds.length > 0}
+    <div class="input-bar">
+      {#each inputIds as id}
+        <form onsubmit={(e) => { e.preventDefault(); resolvedInject(id, {}); }}>
+          <input name={id} placeholder={id} />
+          <button type="submit">→</button>
+        </form>
       {/each}
     </div>
-
-    {#if inputIds.length > 0}
-      <form class="input-bar" onsubmit={handleInputSubmit}>
-        <input
-          type="text"
-          bind:value={inputValue}
-          placeholder="Type and press Enter..."
-        />
-      </form>
-    {/if}
   {/if}
 </div>
 
 <style>
-  .vict-item-panel {
+  .item-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
     overflow: hidden;
   }
-  .scrollable .panel-content {
+  .item-panel.scrollable .items {
     overflow-y: auto;
-    flex: 1;
-  }
-  .panel-content {
-    padding: 8px;
-  }
-  .collapsed {
-    display: flex;
-    align-items: center;
-    justify-content: center;
   }
   .collapse-toggle {
     background: none;
     border: none;
+    color: var(--text-secondary);
     cursor: pointer;
-    padding: 4px;
-  }
-  .collapse-label {
-    writing-mode: vertical-lr;
-    text-orientation: mixed;
+    padding: 2px 6px;
     font-size: 12px;
-    opacity: 0.7;
+  }
+  .items {
+    flex: 1;
+    padding: var(--spacing-xs);
+  }
+  .item {
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: 13px;
+    color: var(--text-secondary);
   }
   .input-bar {
-    padding: 8px;
-    border-top: 1px solid #333;
+    padding: var(--spacing-sm);
+    border-top: 1px solid var(--border);
+  }
+  .input-bar form {
+    display: flex;
+    gap: var(--spacing-xs);
   }
   .input-bar input {
-    width: 100%;
-    padding: 6px 8px;
-    border: 1px solid #444;
-    border-radius: 4px;
-    background: #1a1a1a;
-    color: #eee;
+    flex: 1;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-radius: var(--radius-sm);
+  }
+  .input-bar button {
+    background: var(--accent);
+    border: none;
+    color: white;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
   }
 </style>

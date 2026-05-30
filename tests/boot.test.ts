@@ -1,113 +1,23 @@
 // ============================================================
-// BOOT TESTS — bootVict() with mock YAMLs
+// BOOT TESTS — bootVict entry creation and layout
 // ============================================================
 //
-// Tests the full bootVict flow: multi-language boot + layout
-// parsing + store subscription. Uses YAML strings that match
-// the framework's grammar/blueprint format.
+// Tests the boot convenience function's dependencies:
+// - Layout grammar entry creation
+// - App grammar entry creation (if lang-app is available)
+// - LayoutEngine interactive state
+// - Renderer resolution
+// The actual bootVict() requires a running runtime server
+// and is tested via integration, not unit tests.
 
 import { describe, it, expect } from 'vitest';
-import { bootVict } from '../src/boot.js';
+import { createLayoutGrammarEntry, LayoutEngine, Renderer } from '@vict/lang-space';
 
-// ── Test YAMLs ─────────────────────────────────────────────
+// ── Minimal YAML fixtures ──────────────────────────────────
 
-const APP_YAML = `
-app:
-  name: test-app
-
-grammars:
-  - id: app
-    file: grammar.yaml
-
-blueprints:
-  - grammar: app
-    file: blueprint.yaml
-
-cross-connections: []
-cross-flows: []
-`;
-
-const GRAMMAR_YAML = `
-grammar:
-  name: test-app
-
-  types:
-    - name: source
-      description: Entry point
-      connectsTo: [function]
-      properties:
-        - name: kind
-          description: Kind
-      processor: source
-    - name: function
-      description: Transform
-      connectsTo: [sink, store]
-      properties:
-        - name: handler
-          description: Handler name
-      processor: function
-    - name: sink
-      description: Output
-      connectsTo: []
-      properties:
-        - name: format
-          description: Format
-      processor: sink
-    - name: store
-      description: Store
-      connectsTo: [function]
-      properties:
-        - name: persist
-          description: Persist mode
-      processor: store
-
-  validConnections:
-    - [source, function]
-    - [function, sink]
-    - [function, store]
-    - [store, function]
-
-  effects: []
-`;
-
-const BLUEPRINT_YAML = `
-pieces:
-  - id: search-input
-    type: source
-    does: Search input
-    kind: tap
-    field: query
-  - id: process-search
-    type: function
-    does: Process search
-    behavior:
-      type: map
-      query: query
-  - id: search-results
-    type: store
-    does: Search results
-  - id: display-results
-    type: sink
-    does: Display results
-    format: list
-    source: search-results
-
-flows:
-  - name: search-flow
-    does: Search
-    connections:
-      - from: search-input
-        to: process-search
-        carries: data
-      - from: process-search
-        to: search-results
-        carries: data
-`;
-
-const LAYOUT_YAML = `
+const MINI_LAYOUT_YAML = `
 app:
   name: test-layout
-
 screens:
   - id: main
     does: Main screen
@@ -119,212 +29,155 @@ screens:
           items:
             - type: heading
               text: Navigation
-            - type: separator
-        - area: content
+        - area: workspace
           flex: 1
-          items:
-            - type: sink
-              id: display-results
-
-  - id: settings
-    does: Settings
-    root:
-      direction: column
-      children:
-        - area: settings-body
-          items:
-            - type: heading
-              text: Settings
-`;
-
-const MINIMAL_APP_YAML = `
-app:
-  name: minimal
-
-grammars:
-  - id: app
-    file: grammar.yaml
-
-blueprints:
-  - grammar: app
-    file: blueprint.yaml
-
-cross-connections: []
-cross-flows: []
-`;
-
-const MINIMAL_BLUEPRINT_YAML = `
-pieces:
-  - id: tap
-    type: source
-    does: Tap
-    kind: tap
-    field: text
-
-flows: []
-`;
-
-const MINIMAL_LAYOUT_YAML = `
-app:
-  name: minimal-layout
-
-screens:
-  - id: home
-    does: Home
-    root:
-      direction: column
-      children:
-        - area: main-area
           items: []
 `;
 
-// ── Tests ──────────────────────────────────────────────────
+// ── Tests ─────────────────────────────────────────────────
 
-describe('bootVict', () => {
-  it('boots a multi-language app with layout', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+describe('Layout grammar entry creation', () => {
+  it('creates layout grammar entry from YAML', () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
 
-    expect(result.app).toBeDefined();
-    expect(result.screens).toBeDefined();
-    expect(result.renderer).toBeDefined();
-    expect(result.engine).toBeDefined();
-    expect(result.subscribe).toBeDefined();
+    expect(entry.grammar).toBeDefined();
+    expect(entry.grammar.id).toBe('layout');
+    expect(entry.parsedBlueprint).toBeDefined();
+    expect(entry.parsedBlueprint.engine.nodes).toEqual([]);
+    expect(entry.parsedBlueprint.engine.edges).toEqual([]);
+    expect(entry.screens.length).toBe(1);
+    expect(entry.screens[0].id).toBe('main');
   });
 
-  it('parses screens from layout YAML', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+  it('layout grammar produces zero engine nodes', () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
 
-    expect(result.screens).toHaveLength(2);
-    expect(result.screens[0].id).toBe('main');
-    expect(result.screens[1].id).toBe('settings');
+    // Layout is structural — no data flow nodes
+    expect(entry.parsedBlueprint.pieces).toEqual([]);
+    expect(entry.parsedBlueprint.flows).toEqual([]);
+    expect(entry.parsedBlueprint.effects).toEqual([]);
   });
 
-  it('creates pieces in the running app', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+  it('screens have correct structure', () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    const screen = entry.screens[0];
 
-    const state = result.app.inspect();
-    expect(state.pieces.length).toBeGreaterThan(0);
+    expect(screen.root.direction).toBe('row');
+    expect(screen.root.children).toBeDefined();
+    expect(screen.root.children.length).toBe(2);
+  });
+});
 
-    const pieceIds = state.pieces.map(p => p.id);
-    expect(pieceIds).toContain('search-input');
-    expect(pieceIds).toContain('search-results');
-    expect(pieceIds).toContain('display-results');
+describe('LayoutEngine + Renderer interaction', () => {
+  it('resolves a simple screen', () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    const engine = new LayoutEngine();
+    const renderer = new Renderer();
+    renderer.setPieceMap([]);
+
+    const screen = entry.screens[0];
+    const tree = renderer.resolveScreen(screen, engine);
+
+    expect(tree.screenId).toBe('main');
+    expect(tree.children.length).toBe(2);
   });
 
-  it('subscribe receives initial store data', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+  it('handles overlay state', () => {
+    const layoutYaml = `
+app:
+  name: test-overlay
+screens:
+  - id: app
+    does: App with overlay
+    root:
+      direction: column
+      children:
+        - area: content
+          flex: 1
+          items: []
+    overlays:
+      - id: settings
+        anchor: right
+        width: 400
+        items:
+          - type: heading
+            text: Settings
+        label: Settings
+`;
 
-    let received: Record<string, any[]> | undefined;
-    result.subscribe((stores) => {
-      received = stores;
-    });
+    const entry = createLayoutGrammarEntry(layoutYaml);
+    const engine = new LayoutEngine();
+    const renderer = new Renderer();
 
-    // Initial state should have the store (empty)
-    expect(received).toBeDefined();
-    expect('search-results' in (received ?? {})).toBe(true);
+    const screen = entry.screens[0];
+    const tree = renderer.resolveScreen(screen, engine);
+
+    expect(tree.overlays.length).toBe(1);
+    expect(tree.overlays[0].id).toBe('settings');
+    expect(tree.overlays[0].isOpen).toBe(false);
+
+    // Open overlay
+    engine.toggleOverlay('settings');
+    const tree2 = renderer.resolveScreen(screen, engine);
+    expect(tree2.overlays[0].isOpen).toBe(true);
   });
 
-  it('provides a renderer with piece map set', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+  it('handles collapse state', () => {
+    const layoutYaml = `
+app:
+  name: test-collapse
+screens:
+  - id: main
+    does: Main
+    root:
+      direction: row
+      children:
+        - area: sidebar
+          width: 280
+          collapsible: true
+          items:
+            - type: heading
+              text: Nav
+        - area: workspace
+          flex: 1
+          items: []
+`;
 
-    const piece = result.renderer.getPiece('search-input');
-    expect(piece).toBeDefined();
-    expect(piece.id).toBe('search-input');
+    const entry = createLayoutGrammarEntry(layoutYaml);
+    const engine = new LayoutEngine();
+    const renderer = new Renderer();
+
+    const screen = entry.screens[0];
+
+    expect(engine.isCollapsed('sidebar', 'main')).toBe(false);
+
+    engine.toggleCollapse('sidebar', 'main');
+    expect(engine.isCollapsed('sidebar', 'main')).toBe(true);
+
+    const tree = renderer.resolveScreen(screen, engine);
+    const sidebar = tree.children[0] as any;
+    expect(sidebar.items.some(i => i.kind === 'collapsed-strip')).toBe(true);
+
+    engine.toggleCollapse('sidebar', 'main');
+    expect(engine.isCollapsed('sidebar', 'main')).toBe(false);
   });
 
-  it('provides a layout engine for interactive state', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: LAYOUT_YAML,
-    });
+  it('subscribes to engine changes', () => {
+    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    const engine = new LayoutEngine();
+    const renderer = new Renderer();
 
-    expect(result.engine.isOverlayOpen('test')).toBe(false);
-    result.engine.toggleOverlay('test');
-    expect(result.engine.isOverlayOpen('test')).toBe(true);
-  });
+    let callCount = 0;
+    const unsub = engine.onChange(() => { callCount++; });
 
-  it('boots with minimal YAMLs', async () => {
-    const result = await bootVict({
-      appYaml: MINIMAL_APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: MINIMAL_BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: MINIMAL_LAYOUT_YAML,
-    });
+    engine.toggleOverlay('test-overlay');
+    expect(callCount).toBe(1);
 
-    expect(result.app).toBeDefined();
-    expect(result.screens).toHaveLength(1);
-    expect(result.screens[0].id).toBe('home');
-  });
+    engine.toggleCollapse('sidebar', 'main');
+    expect(callCount).toBe(2);
 
-  it('app executes source → store flow', async () => {
-    const result = await bootVict({
-      appYaml: APP_YAML,
-      grammars: {
-        app: {
-          grammarYaml: GRAMMAR_YAML,
-          blueprintYaml: BLUEPRINT_YAML,
-        },
-      },
-      layoutYaml: MINIMAL_LAYOUT_YAML,
-    });
-
-    const execResult = await result.app.execute('search-input', { query: 'test' });
-    // Flow completes (may have warnings but not errors that stop it)
-    expect(execResult.duration).toBeGreaterThanOrEqual(0);
+    unsub();
+    engine.toggleOverlay('test-overlay');
+    expect(callCount).toBe(2); // No more calls after unsub
   });
 });

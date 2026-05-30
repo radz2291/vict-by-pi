@@ -1,127 +1,114 @@
 // ============================================================
-// BOOT — bootVict() helper for SvelteKit apps
+// BOOT — Convenience boot for SvelteKit + Vict apps
 // ============================================================
 //
-// One function that does everything a SvelteKit app needs:
-//   1. Creates grammar entries for each language
-//   2. Calls bootMulti() with all grammars + app.yaml
-//   3. Parses layout YAML → screens
-//   4. Creates Renderer + LayoutEngine
-//   5. Wires onGrammarEvent('data-written') → store subscription
-//   6. Returns everything the app needs
+// One function: bootVict(config) → BootedApp
+// Reads app.yaml, grammars config, and layout YAML.
+// Boots multi-language app, creates renderer + layout engine
+// for the adapter to consume. Records grammar IDs — no
+// hardcoded language names.
 //
-// The grammars config is Record<string, ...> — no hardcoded
-// language names. Any combination works.
+// Grammar-agnostic: grammars is Record<string, GrammarEntry>
+// so any combination of languages works.
 
 import { bootMulti } from '@vict/runtime';
 import type { MultiAppInstance } from '@vict/runtime';
-import { Renderer, LayoutEngine } from '@vict/lang-space';
+import type { MultiGrammarEntry } from '@vict/runtime';
 import { createLayoutGrammarEntry } from '@vict/lang-space';
-import { createAppGrammarEntry } from '@vict/lang-app';
+import { LayoutEngine } from '@vict/lang-space';
+import { Renderer } from '@vict/lang-space';
 import type { Screen } from '@vict/lang-space';
-import type { GrammarEntry } from '@vict/runtime';
+import { parseLayoutBlueprint } from '@vict/lang-space';
 
-// ── Config ─────────────────────────────────────────────────
+// ── Types ──────────────────────────────────────────────────
 
-export interface GrammarConfig {
-  /** Raw grammar.yaml string */
-  grammarYaml: string;
-  /** Raw blueprint.yaml string */
-  blueprintYaml: string;
-  /** Optional handler modules (path → module) from import.meta.glob */
-  handlers?: Record<string, any>;
+export interface GrammarEntryInput {
+  /** Grammar instance implementing GrammarDefinition */
+  grammar: import('@vict/engine').GrammarDefinition;
+  /** Parsed blueprint data */
+  parsedBlueprint: import('@vict/engine').ParsedBlueprintData;
 }
 
 export interface BootConfig {
   /** Raw app.yaml string */
   appYaml: string;
-  /** Grammar ID → config */
-  grammars: Record<string, GrammarConfig>;
-  /** Raw layout.yaml string */
+  /** Grammar entries: grammar ID → { grammar, parsedBlueprint } */
+  grammars: Record<string, GrammarEntryInput>;
+  /** Raw layout YAML string */
   layoutYaml: string;
 }
-
-// ── Result ─────────────────────────────────────────────────
 
 export interface BootedApp {
   /** The running multi-grammar app instance */
   app: MultiAppInstance;
-  /** Parsed screen definitions */
+  /** Parsed screens from layout YAML */
   screens: Screen[];
-  /** Renderer for building renderable/resolved trees */
+  /** Renderer instance (setPieceMap called with app's pieces) */
   renderer: Renderer;
-  /** Layout engine for interactive state */
+  /** Layout engine for interactive state (collapse, overlays, tabs, variants) */
   engine: LayoutEngine;
-  /** Subscribe to store data changes */
-  subscribe: (onUpdate: (stores: Record<string, any[]>) => void) => void;
+  /** Subscribe to store changes. Callback receives merged store snapshot. */
+  subscribe: (onUpdate: (stores: Record<string, any[]>) => void) => () => void;
 }
 
-// ── bootVict() ─────────────────────────────────────────────
+// ── bootVict ────────────────────────────────────────────────
 
 export async function bootVict(config: BootConfig): Promise<BootedApp> {
   const { appYaml, grammars, layoutYaml } = config;
 
-  // 1. Parse layout YAML → screens
+  // 1. Parse layout
+  const parsedLayout = parseLayoutBlueprint(layoutYaml);
+  const screens = parsedLayout.screens;
+
+  // 2. Create layout grammar entry (zero engine nodes, always included)
   const layoutEntry = createLayoutGrammarEntry(layoutYaml);
-  const screens = layoutEntry.screens;
 
-  // 2. Create grammar entries for each language
-  const grammarEntries: Record<string, GrammarEntry> = {};
-
-  // Layout grammar entry (zero engine nodes/edges)
-  grammarEntries['layout'] = {
-    grammar: layoutEntry.grammar,
-    parsedBlueprint: layoutEntry.parsedBlueprint,
+  // 3. Merge all grammar entries, adding layout automatically
+  const allGrammars: Record<string, MultiGrammarEntry> = {
+    ...grammars,
+    space: {
+      grammar: layoutEntry.grammar,
+      parsedBlueprint: layoutEntry.parsedBlueprint,
+    },
   };
 
-  // App grammar entries
-  for (const [id, grammarConfig] of Object.entries(grammars)) {
-    const entry = createAppGrammarEntry({
-      grammarYaml: grammarConfig.grammarYaml,
-      blueprintYaml: grammarConfig.blueprintYaml,
-      handlerModules: grammarConfig.handlers,
-    });
-    grammarEntries[id] = {
-      grammar: entry.grammar,
-      parsedBlueprint: entry.parsedBlueprint,
-    };
-  }
-
-  // 3. Boot multi-grammar app
+  // 4. Boot multi-language app
   const app = await bootMulti({
     appYaml,
-    grammars: grammarEntries,
+    grammars: allGrammars,
   });
 
-  // 4. Create Renderer + LayoutEngine
+  // 5. Create renderer and set piece map from running app
   const renderer = new Renderer();
+  const state = app.inspect();
+  renderer.setPieceMap(state.pieces);
+
+  // 6. Create layout engine
   const engine = new LayoutEngine();
 
-  // Set piece map on renderer from app pieces
-  const inspectResult = app.inspect();
-  renderer.setPieceMap(inspectResult.pieces);
+  // 7. Build store subscription
+  const subscribe = (onUpdate: (stores: Record<string, any[]>) => void): (() => void) => {
+    // Merge all grammar store snapshots
+    const snapshotStores = () => {
+      const stores: Record<string, any[]> = {};
+      // inspect() returns dataStores which has data from all grammars
+      const state = app.inspect();
+      Object.assign(stores, state.dataStores);
+      return stores;
+    };
 
-  // 5. Store subscription via grammar events
-  const stores: Record<string, any[]> = { ...inspectResult.dataStores };
-
-  function subscribe(onUpdate: (stores: Record<string, any[]>) => void): void {
-    app.onGrammarEvent((event: any) => {
-      if (event.type === 'data-written' && event.pieceId) {
-        // Read updated data from the app's state manager
-        try {
-          const updated = app.inspect().dataStores;
-          Object.assign(stores, updated);
-        } catch {
-          // If inspect fails, use the event payload
-          stores[event.pieceId] = event.payload ?? [];
-        }
-        onUpdate({ ...stores });
+    // Subscribe to grammar events for reactive updates
+    const unsubGrammar = app.onGrammarEvent((event: any) => {
+      if (event.type === 'data-written') {
+        onUpdate(snapshotStores());
       }
     });
 
     // Also emit initial state
-    onUpdate({ ...stores });
-  }
+    onUpdate(snapshotStores());
+
+    return unsubGrammar;
+  };
 
   return {
     app,

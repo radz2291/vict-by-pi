@@ -1,55 +1,25 @@
 // ============================================================
-// @vict/kit-svelte — Public API
+// @vict/kit-svelte — SvelteKit frontend adapter for Vict
 // ============================================================
 //
-// Svelte UI adapter for Vict apps. Translates framework output
-// (ResolvedTree, stores, grammar events) into human-facing
-// SvelteKit + dockview layouts.
-//
-// This is an ADAPTER — it consumes framework output and
-// translates it for human users. It does NOT implement engine
-// contracts. It does NOT process nodes. It does NOT validate
-// types.
+// This is the first adapter package. It consumes framework output
+// and translates it for human users via SvelteKit + dockview.
+// It does NOT implement engine contracts. It does NOT process
+// nodes. It depends on core; core never depends on it.
+// See principles rules 22–26: "The Edge".
 
-// ── Adapter ────────────────────────────────────────────────
+// Adapter — ResolvedTree → dockview grid layout
+export { createAdapter, registerPanelCallbacks, getPanelCallbacks, clearPanelCallbacks } from './adapter.js';
+export type { Adapter, AdapterConfig, SerializedLeaf, SerializedBranch, SerializedNode, SerializedGrid } from './adapter.js';
 
-export { createAdapter } from './adapter.js';
-export type {
-  Adapter,
-  AdapterConfig,
-  SerializedLeaf,
-  SerializedBranch,
-  SerializedNode,
-  PanelType,
-} from './adapter.js';
-export {
-  resolvePanelType,
-  registerPanelCallbacks,
-  getPanelCallbacks,
-  clearPanelCallbacks,
-} from './adapter.js';
+// Panel Renderer — component mapping + callback registry
+export { registerPanels, resolvePanelType } from './panel-renderer.js';
+export type { PanelType, PanelProps } from './panel-renderer.js';
 
-// ── Panel Renderer ─────────────────────────────────────────
+// Item Renderer — RenderableItem → descriptor mapping
+export { renderItem, renderItems } from './item-renderer.js';
+export type { RenderDescriptor } from './item-renderer.js';
 
-export {
-  registerPanels,
-  createPanelComponents,
-} from './panel-renderer.js';
-
-// ── Item Renderer ──────────────────────────────────────────
-
-export { renderItem } from './item-renderer.js';
-export type {
-  RenderContext,
-  RenderItemOverride,
-  RenderResult,
-} from './item-renderer.js';
-
-// ── Boot ───────────────────────────────────────────────────
-
+// Boot — convenience function for SvelteKit + Vict
 export { bootVict } from './boot.js';
-export type {
-  BootConfig,
-  BootedApp,
-  GrammarConfig,
-} from './boot.js';
+export type { BootConfig, BootedApp, GrammarEntryInput } from './boot.js';

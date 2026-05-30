@@ -1,37 +1,39 @@
 <!--
-  BarPanel.svelte — Horizontal strip
-  Items rendered inline horizontally. No collapse, no scroll, no input.
-  Used for sticky top/bottom bars.
+  BarPanel.svelte — Horizontal strip for sticky bars and fixed-height areas
+
+  Props:
+  - items: RenderableItem[]
+  - areaName: string
 -->
-<script lang="ts">
-  import type { RenderableItem } from '@vict/lang-space';
+<script>
+  import { renderItems } from '../item-renderer.ts';
 
-  interface Props {
-    items: RenderableItem[];
-    areaName?: string;
-    renderItem?: (item: RenderableItem, ctx: any) => any;
-  }
+  let { items = [], areaName } = $props();
 
-  let {
-    items = [],
-    areaName = '',
-    renderItem,
-  }: Props = $props();
+  const renderedItems = $derived(renderItems(items));
 </script>
 
-<div class="vict-panel vict-bar-panel">
-  {#each items as item, i}
-    {@render renderItem ? renderItem(item, { getStoreData: () => ({}), inject: () => {} }) : null}
+<div class="bar-panel">
+  {#each renderedItems as desc, i}
+    <div class="bar-item" data-kind={desc.kind}>
+      {desc.kind}: {JSON.stringify(desc.props)}
+    </div>
   {/each}
 </div>
 
 <style>
-  .vict-bar-panel {
+  .bar-panel {
     display: flex;
+    flex-direction: row;
     align-items: center;
-    gap: 12px;
-    padding: 6px 12px;
-    height: 100%;
-    overflow: hidden;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .bar-item {
+    font-size: 13px;
+    color: var(--text-secondary);
+    white-space: nowrap;
   }
 </style>
