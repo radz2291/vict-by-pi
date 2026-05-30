@@ -44,7 +44,9 @@ export async function processMutation(
 
     switch (op) {
       case 'insert': {
-        const cleanPayload = stripInternalFields(payload);
+        const cleanPayload = config.fields
+          ? applyFieldsFilter(payload, config.fields)
+          : stripInternalFields(payload);
         query = ctx.client.from(table).insert(cleanPayload);
         if (returning === 'representation') query = query.select();
         break;
@@ -52,7 +54,9 @@ export async function processMutation(
       case 'update': {
         const resolvedFilter = resolveTemplates(config.filter ?? {}, payload);
         const filterValues = extractFilterValues(resolvedFilter);
-        const updateFields = stripInternalFieldsAndFilter(payload, resolvedFilter);
+        const updateFields = config.fields
+          ? applyFieldsFilterAndFilter(payload, config.fields, resolvedFilter)
+          : stripInternalFieldsAndFilter(payload, resolvedFilter);
         query = ctx.client.from(table).update(updateFields);
         // Apply filter to identify rows
         query = applyFilterMatch(query, filterValues);
@@ -141,6 +145,33 @@ function stripInternalFieldsAndFilter(
     delete clean[key];
   }
   return clean;
+}
+
+function applyFieldsFilter(
+  payload: any,
+  fields: string[]
+): Record<string, any> {
+  if (!fields || fields.length === 0) return stripInternalFields(payload);
+  const clean: Record<string, any> = {};
+  for (const field of fields) {
+    if (payload[field] !== undefined) {
+      clean[field] = payload[field];
+    }
+  }
+  return clean;
+}
+
+function applyFieldsFilterAndFilter(
+  payload: any,
+  fields: string[],
+  filter: Record<string, any>
+): Record<string, any> {
+  // Like applyFieldsFilter, but also removes filter keys from the result
+  const filtered = applyFieldsFilter(payload, fields);
+  for (const key of Object.keys(filter)) {
+    delete filtered[key];
+  }
+  return filtered;
 }
 
 function extractFilterValues(filter: Record<string, any>): Record<string, any> {

@@ -366,4 +366,100 @@ describe('mutation processor (offline mode)', () => {
     expect(result.targets).toHaveLength(1);
     expect(result.targets[0].edgeId).toBe('e1');
   });
+
+  it('insert with fields property strips non-listed fields', async () => {
+    const insertPayload = { text: 'hello', source: 'web', __fanIndex: 0 };
+    const capturedPayload: any = {};
+
+    const pieces = new Map([
+      ['m1', { id: 'm1', type: 'mutation', does: 'Insert message', properties: { table: 'messages', op: 'insert', fields: ['text'] } }],
+    ]);
+    const edges = [{ id: 'e1', from: 'm1', to: 's1', properties: {} }];
+    const ctx = makeCtx({
+      pieces,
+      edges,
+      offline: false,
+      client: {
+        from: () => ({
+          insert: (data: any) => {
+            Object.assign(capturedPayload, data);
+            return { select: () => ({ then: (resolve: any) => resolve({ data: [data], error: null, status: 201 }) }) };
+          },
+        }),
+        auth: {},
+        storage: {},
+        channel: () => ({}),
+        removeAllChannels: async () => {},
+        getChannels: () => [],
+      },
+    } as any);
+
+    const result = await processMutation(
+      { id: 'm1', type: 'mutation', properties: {}, children: [], parent: null },
+      insertPayload,
+      ctx
+    );
+
+    // Only 'text' should be in the insert payload, 'source' and '__fanIndex' should be stripped
+    expect(capturedPayload.text).toBe('hello');
+    expect(capturedPayload.source).toBeUndefined();
+    expect(capturedPayload.__fanIndex).toBeUndefined();
+    expect(result.result.status).toBe(201);
+  });
+
+  it('update with fields property only sends listed fields', async () => {
+    const updatePayload = { taskId: 8, status: 'done', extra: 'should-be-stripped' };
+    const capturedPayload: any = {};
+
+    const pieces = new Map([
+      ['m1', { id: 'm1', type: 'mutation', does: 'Update status', properties: {
+        table: 'tasks',
+        op: 'update',
+        fields: ['status'],  // Only 'status' is a real column
+        filter: { id: '{{payload.id}}' },
+      } }],
+    ]);
+    // The filter uses a template, but the payload doesn't have 'id' — it has 'taskId'
+    // So the filter resolves to empty and update goes to all rows
+    // (the app should use prepare-update handler to map taskId→id)
+
+    const edges = [{ id: 'e1', from: 'm1', to: 's1', properties: {} }];
+    const ctx = makeCtx({
+      pieces,
+      edges,
+      offline: false,
+      client: {
+        from: () => ({
+          update: (data: any) => {
+            Object.assign(capturedPayload, data);
+            return {
+              match: () => ({
+                select: () => ({ then: (resolve: any) => resolve({ data: [data], error: null, status: 200 }) }),
+              }),
+            };
+          },
+        }),
+        auth: {},
+        storage: {},
+        channel: () => ({}),
+        removeAllChannels: async () => {},
+        getChannels: () => [],
+      },
+    } as any);
+
+    // Simulate payload after prepare-update handler: { id: 8, status: 'done' }
+    const preparedPayload = { id: 8, status: 'done', extra: 'should-be-stripped' };
+
+    const result = await processMutation(
+      { id: 'm1', type: 'mutation', properties: {}, children: [], parent: null },
+      preparedPayload,
+      ctx
+    );
+
+    // With fields: ['status'], only 'status' should be in the update payload
+    // 'id' is in the filter (so it's in WHERE clause, not SET)
+    // 'extra' should be stripped
+    expect(capturedPayload.status).toBe('done');
+    expect(capturedPayload.extra).toBeUndefined();
+  });
 });

@@ -35,6 +35,9 @@ grammar:
         - name: op
           description: Operation type
           values: [insert, update, delete, upsert]
+        - name: fields
+          description: 'Explicit list of payload fields to include in the write operation. When set, only these fields are sent to Supabase &mdash; all other payload fields are stripped. Useful when the incoming payload contains non-column fields (e.g., taskId that maps to id). Without this property, all payload fields (except internal ones) are sent.'
+          type: array
         - name: filter
           description: 'Required for update and delete. Same filter format as query. Identifies which rows to modify.'
           type: map
@@ -253,11 +256,12 @@ grammar:
           - "Add a mutation piece with table, op, and optionally filter"
           - "For update and delete: filter is required to identify rows"
           - "For upsert: set conflict to the unique column name(s)"
+          - "If the incoming payload has fields that are not table columns, use the fields property to specify which fields to include in the write"
           - "Wire output to downstream processing or sink"
         pitfalls:
           - "insert takes the entire payload as row data. Strip internal fields like __fanIndex before they reach the mutation."
           - "mutation-result.data is an array of affected rows when returning: representation (default). Use returning: minimal to skip returning data (data will be null)."
-          - "update uses filter to find rows AND payload fields as new values."
+          - "update uses filter to find rows AND payload fields as new values. By default, ALL payload fields (except internal ones and filter keys) are sent as SET values. If the payload contains fields that are not table columns (e.g., taskId that maps to id), use the fields property to explicitly list which fields to include: fields: [status]. This avoids Supabase errors from unknown columns."
           - "delete with no filter deletes ALL rows. Always set a filter."
           - "upsert without a conflict property will insert or error on conflict — it won't update."
       build-realtime-flow:
@@ -313,11 +317,13 @@ grammar:
     rules:
       - "Query filters use {{payload.field}} for dynamic values. Static filters always return the same data."
       - "Mutations for update/delete require a filter. Without it, update is a no-op and delete removes ALL rows."
+      - "The fields property on mutations limits which payload fields are sent to Supabase. Use it when the payload has non-column fields."
       - "Realtime and auth-hook are entry points — never wire another piece TO them."
       - "Use on edge property with realtime/auth-hook to route events by type. Without on, all events flow to all downstream pieces."
       - "Storage upload → mutation is the standard pattern for file-plus-metadata. Upload the file, then insert metadata into a tracking table."
       - "Error wires on query/mutation/storage catch Supabase API errors (RLS denials, constraint violations, connection failures). When an error wire exists and Supabase returns an error, the error signal routes to the error wire instead of the normal output."
       - "Error signals have shape { pieceId, error, payload, timestamp }. Do NOT wire errors directly to a mutation — the error signal fields won't match table columns and will produce a secondary error. Wire to a sink or function instead."
+      - "Error wires across languages require a cross-connection. For example, wiring supabase.query → app.function with error: true requires a supabase.query → app.function cross-connection in app.yaml, even if the same connection is already used for success data."
       - "Supabase errors behave differently depending on wiring. Without an error wire: errors are embedded in the result (query-result.error or mutation-result.error), the execution succeeds (success: true), and normal output flows. With an error wire: errors produce an error signal, the error wire fires, and NO normal output is produced."
       - "The test endpoint runs processors in isolation (no wire routing) but cannot prevent external side effects. Supabase mutations will still write to the database during test. Check the database after testing mutations."
       - "The Supabase CLI (supabase) is available for project management: schema changes, permissions, storage buckets, schema cache reloads, and SQL execution. Use it to resolve issues that the language module surfaces as errors."
