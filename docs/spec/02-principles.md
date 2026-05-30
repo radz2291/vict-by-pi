@@ -119,6 +119,10 @@ Every decision traces back to this split. If unsure where something belongs, ask
 | Accept incremental edits | `@vict/runtime` (delegates validation to grammar) |
 | Test a piece in isolation | `@vict/runtime` (delegates processing to language) |
 | Brief an agent | `@vict/agent` |
+| Translate framework output for AI consumers | `@vict/agent` |
+| Translate framework output for human UI | `@vict/kit-svelte` |
+| Boot a frontend app with layout + data flows | `@vict/kit-svelte` |
+| Render a resolved layout tree as UI | `@vict/kit-svelte` |
 
 
 ---
@@ -151,6 +155,45 @@ Handler signatures declared in grammar.yaml are enforced by language module proc
 
 **Why it bends:** Without enforcement, declared contracts are just documentation that goes stale. With enforcement, the promise is honest and testable. The cost is one shape check per handler call.
 
+
+---
+
+## The Edge
+
+Adapters translate framework output for a specific audience. The engine, grammar, languages, and runtime form the execution path. Adapters sit outside it — they observe, query, subscribe, and render, but they are not part of the delivery loop.
+
+### What adapters ARE
+
+An adapter is any package where:
+- The framework works correctly without it installed
+- It reads from framework APIs (HTTP, grammar.yaml, public types) but is never read BY the framework
+- It targets a specific audience or technology (AI agents, human users, external APIs, testing harnesses)
+
+Examples: `@vict/agent` (AI agents), `@vict/kit-svelte` (human users via SvelteKit), a future `@vict/adapter-api-gateway` (external services), a future `@vict/kit-react` (human users via React).
+
+### The Rules
+
+**22. Adapters depend on framework packages. Framework packages never depend on adapters.**
+> An adapter can depend on any combination of engine, grammar, lang-*, and runtime. No framework package may import from an adapter. The dependency arrow always points inward.
+
+**23. Adapters don't implement engine contracts.**
+> The Validator/Processor/Editor contracts are for language modules. Adapters consume the output of those contracts — they read grammar.yaml, query live state, subscribe to events, call execute/inject — but they never plug into the engine's processing pipeline.
+
+**24. Adapters don't create types the framework must understand.**
+> An adapter defines its own types for its own use (configs, props, state). These types must never appear in engine, grammar, runtime, or any lang-*. If the framework needs to know about a type, it doesn't belong in an adapter.
+
+**25. Adapters may depend on other adapters, but only downward.**
+> A desktop adapter can wrap a UI adapter. A testing adapter can use any adapter's public API. But if adapter A depends on adapter B, B must not depend on A. Same rule as everywhere else — no circular dependencies.
+
+**26. Adapters may cache, transform, and buffer — but the framework is the source of truth.**
+> An adapter can maintain local state (a UI component tree, a cached briefing, a buffered event stream). But when the adapter's state disagrees with the framework, the framework wins. Adapters re-synchronize on demand.
+
+### What this means in practice
+
+- An adapter can be added or removed without changing any framework code.
+- Two adapters can coexist without knowing about each other (agent and kit-svelte run side by side).
+- A new adapter needs only: pick which framework packages to depend on, pick an audience, read the public APIs.
+- Adapters are optional. The framework runs without them.
 
 ---
 

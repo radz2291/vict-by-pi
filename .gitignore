@@ -13,3 +13,8 @@ layout/
 pi-service/
 runtime/
 lang-supabase/
+kit-svelte/
+lang-ai/
+lang-app/
+lang-space/
+agent/

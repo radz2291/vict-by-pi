@@ -1,10 +1,16 @@
 # Phase 23 — Consumption Validation Results
 
 **Date:** 2026-05-29
-**Guide version:** v1.4 (spec 15)
-**Agent:** Fresh evaluation agent — no prior Vict knowledge
-**App:** test-eval-app (lang-app + lang-supabase + lang-ai)
-**Server:** Port 4321, offline mode (no Supabase credentials, no Pi SDK)
+**Evaluator:** Fresh agent (no prior Vict knowledge)
+**Guide version:** spec/15-app-consumption.md (current)
+**Languages tested:** lang-app, lang-supabase, lang-ai
+**Assessment:** Partially working
+
+---
+
+## Overall Assessment
+
+**Partially working** — a fresh agent can build single-language and some multi-language flows using the consumption guide, but cross-language wiring via `vict add-wire` is broken. The guide's Section 7.2 and 7.3 examples contain cross-language wiring instructions that don't work. Only `vict build-plan` (with at least one new piece) can create cross-language wires, and this is an undocumented workaround, not a documented workflow.
 
 ---
 
@@ -14,269 +20,244 @@
 
 | Step | Command | Result |
 |---|---|---|
-| Create app skeleton | `vict init test-eval-app --languages app,supabase,ai` | ✅ Generated 8 files successfully |
-| app.yaml generated | — | ✅ Correct grammars, blueprints, config with env vars, empty cross-connections/flows |
-| Blueprint files | — | ✅ 3 files: blueprint.yaml, blueprint-supabase.yaml, blueprint-ai.yaml |
-| .env.example | — | ✅ All 7 variables: SUPABASE_URL, SUPABASE_ANON_KEY, VICT_AI_MODEL, VICT_AI_THINKING_LEVEL, VICT_AI_TOOLS, VICT_AI_CWD, VICT_AI_OFFLINE |
-| handlers/ directory | — | ✅ Created with .gitkeep (lang-app has handlers: true) |
-| package.json | — | ✅ Correct deps, start script, vict script |
-| npm install | — | ✅ 5 packages installed |
-| Server boot | `npx tsx ../runtime/src/cli.ts . --port=4321` | ✅ Booted with 17 types across 3 languages, 8 cross-connections |
+| Create multi-language app | `vict init test-messaging-app --languages app,supabase,ai` | ✅ Success. All 8 files generated correctly |
+| app.yaml generated | — | ✅ Correct: 3 grammar entries, config with env vars, empty cross-connections and cross-flows |
+| 3 blueprint files | — | ✅ `blueprint.yaml`, `blueprint-supabase.yaml`, `blueprint-ai.yaml` all created |
+| .env.example | — | ✅ Contains SUPABASE_URL, SUPABASE_ANON_KEY (required), VICT_AI_MODEL/THINKING_LEVEL/TOOLS/CWD/OFFLINE (optional) |
+| handlers/ directory | — | ✅ Created with .gitkeep |
+| package.json | — | ✅ Correct dependencies, start script, vict script |
+| tsconfig.json | — | ✅ ESM + ES2022 config |
+| npm install | `npm install` | ✅ 5 packages, 0 vulnerabilities |
 
 ### Scenario 2: Discover and plan
 
 | Step | Command | Result |
 |---|---|---|
-| List languages | `vict languages` | ✅ 3 languages: ara-app (8 types), supabase (5 types), pi-chat (4 types) |
-| Brief overview | `vict brief --format compact` | ✅ 17 types, 7 behaviors, 43 connection rules, 22 guide rules, 14 procedures |
-| Browse playbooks | `vict playbooks` | ✅ 16 playbooks listed with tags and when descriptions |
-| Planning cross-connections | Used Section 2.5 reference table | ✅ Table provided all needed type pairs |
+| List loaded languages | `vict languages` | ✅ Shows 3 languages with type counts and type lists |
+| Language detail (app) | `vict language ara-app` | ✅ Full type details with descriptions, connectsTo, properties |
+| Language detail (supabase) | `vict language supabase` | ✅ Full type details with properties, outputFormat, contracts |
+| Language detail (ai) | `vict language pi-chat` | ✅ Full type details |
+| Browse playbooks | `vict playbooks` | ✅ 16 playbooks listed with tags and "when" descriptions |
+| Compact overview | `vict brief --format compact` | ✅ Shows 17 types, 7 behaviors, 43 connection rules, 14 procedures |
 
 ### Scenario 3: Build using playbooks
 
-| Flow | Playbook | Result |
+| Step | Command | Result |
 |---|---|---|
-| Load messages | `query-with-error-handling` | ✅ build-plan created 4 pieces + 3 wires. Execution returned `{data: [], count: 0}` (offline mock) |
-| Send message | `mutation-flow` | ✅ build-plan created 4 pieces + 3 wires. Execution returned `{data: null, status: 201}` (offline mock) |
-| AI response | No playbook (built from scratch per standard) | ✅ chat-input → agent → chat-store + agent → sink. Offline mode returned `{error: "PiService not booted..."}` |
-
-### Scenario 4: Build from scratch
-
-| Flow | Types used | Result |
-|---|---|---|
-| Auth hook → query → map → sink | auth-hook (supabase) → query (supabase) → function (app) → sink (app) | ✅ Data flows across 3 languages. Offline mode returned mock data through all pieces |
-
-### Scenario 5: Multi-language composition
-
-| Flow | Languages crossed | Result |
-|---|---|---|
-| source (app) → query (supabase) → function (app, pick) → sink (app) | app → supabase → app | ✅ Data crossed all boundaries correctly |
-| source → agent (rejected) | app → ai | ✅ Correctly rejected — guide documents chat-input as only agent entry point |
-| chat-input (ai) → agent (ai) → sink (app) | ai → app | ✅ Cross-language delivery works with declared cross-connection |
+| Flow 1: Load messages | `vict build-plan` with `query-with-error-handling` | ✅ 4 pieces, 3 wires created. Execution works: returns `{data:[], count:0}` |
+| Flow 2: Send message | `vict build-plan` with `mutation-flow` | ✅ 4 pieces, 3 wires created. Execution works: returns `{data:null, status:201}` |
+| Flow 3: AI chat | Manual `vict add-piece` + `vict add-wire` | ✅ Within-lang-ai flow works. Returns offline mode error as documented |
+| Test individual pieces | `vict test <id> --payload` | ✅ All pieces testable. Contracts validate. Side effects declared correctly |
+| Trace graph | `vict trace <id>` | ✅ Shows incoming/outgoing edges and connected pieces |
+| Event log | `vict event-log` / `vict clear-log` | ✅ Shows data flowing through each piece |
+| Offline mode behavior | Supabase queries/mutations without credentials | ✅ Returns mock data: `{data:[], count:0}` for queries, `{data:null, status:201}` for mutations |
+| Offline AI mode | Agent without Pi SDK | ✅ Returns error field `"PiService not booted — call boot() first"`, flow succeeds |
 
 ### Scenario 6: Error handling
 
-| Test | Result |
-|---|---|
-| call behavior with unreachable URL → error wire | ✅ Error signal with correct shape: `{pieceId, error, payload, timestamp}` |
-| Error wire routes to error handler | ✅ Error-catcher function received and transformed the error signal |
-| Flow succeeds even with error | ✅ `success: true`, error flows through dedicated wire |
+| Step | Command | Result |
+|---|---|---|
+| Add error wire | `vict add-wire call-api api-error-handler --error` | ✅ Wire created |
+| Trigger error (bad URL) | `vict execute api-trigger` with call to invalid port | ✅ Error signal flows to error handler with correct shape `{pieceId, error, payload, timestamp}` |
+| Missing handler passthrough | `vict test missing-handler-fn` | ✅ Passes payload through unchanged, does NOT trigger error wire. Matches guide documentation |
+| Error signal contract | — | ✅ Matches declared `error-signal` contract exactly |
 
-### Scenario 7: Iterate on a running app
+### Scenario 7: Iteration
 
-| Test | Result |
-|---|---|
-| Add new flow live | ✅ Added realtime + sink pieces, wired, executed immediately |
-| Remove piece with --cascade | ✅ Removed piece and connected wires atomically |
-| Reset graph | ✅ Removed 28 nodes, 20 edges |
-| Store preservation after reset | ✅ test-store retained `[{value: "test-data-1"}]` after reset |
-| Rebuild after reset | ✅ New pieces and wires created, flow executed correctly |
-| Invalid wire rejected | ✅ source → sink correctly rejected (not in connectsTo) |
-| diagnose | ✅ Identified healthy piece with "no-issue-detected" |
-| graph export | ✅ YAML output with pieces, properties, and flows |
-| stores / state | ✅ Both commands return current data correctly |
+| Step | Command | Result |
+|---|---|---|
+| Add new flow via live editing | `vict add-piece` + `vict add-wire` | ✅ New flow added and executable without restart |
+| Remove piece with cascade | `vict remove-piece transform-msg --cascade` | ✅ Piece removed, 2 connected wires removed automatically |
+| Remove wire | `vict remove-wire fn1 s2` | ✅ Wire removed cleanly |
+| Store data write | `vict execute` with write behavior | ✅ Store accumulates data correctly |
+| Store data preservation after reset | `vict reset` then `vict stores` | ✅ Store data preserved after full graph reset |
+| Diagnose | `vict diagnose s2` | ✅ Returns no-issue-detected for healthy pieces |
+| Graph export | `vict graph` | ✅ Shows all pieces and wires in YAML format |
+| State preservation across edits | — | ✅ All edit operations report `storesPreserved: true, gatesPreserved: true, joinsPreserved: true` |
 
 ---
 
 ## What Didn't Work
 
-### Issue 1: Behavior JSON with expression syntax through CLI shell
+### BUG 1: `vict add-wire` rejects ALL cross-language connections
 
-**Section:** 4.2 (Building from scratch — behavior syntax)
-**Command:** `vict add-piece format-profile function --does "Format profile" --behavior '{"type":"map","greeting":"Hello " + name,"email":"email"}'`
-**Expected:** Behavior accepted with `+` concatenation expression
-**Actual:** `"Invalid JSON in --behavior"` — the `+` operator breaks JSON parsing
-**Root cause:** The expression syntax (`'Hello ' + name`) is valid inside the Vict runtime but not valid JSON. The CLI `--behavior` flag expects valid JSON. This is a shell/CLI limitation, not a framework bug.
-**Classification:** Documentation gap — the guide documents expression syntax but doesn't clarify that it only works in YAML blueprints, not in `--behavior` CLI flag. The CLI flag requires valid JSON values.
+**Guide section:** 4.4 "Multi-language wiring"
+**What the guide says:** "Multi-language wiring uses the same commands. There are no special flags."
+**Command:**
+```bash
+vict add-wire load-profile show-profile --carries query-result
+```
+**Expected:** Wire created (cross-connection `supabase.query → app.sink` declared in app.yaml)
+**Actual:**
+```json
+{"applied": false, "errors": [{"message": "Cross-language connection not allowed: query (supabase) → sink (app)"}]}
+```
 
-### Issue 2: PiService boot warning
+**Also fails:**
+- `app.source → supabase.query` (source → query)
+- `supabase.query → app.function` (query → function)
+- `supabase.mutation → app.sink` (mutation → sink)
+- `ai.agent → app.sink` (agent → sink)
+- `ai.agent → app.function` (agent → function)
 
-**Section:** 3.4 (Boot the app)
-**Command:** Server boot
-**Observed:** `PiService boot failed (offline mode): The "path" argument must be of type string. Received undefined`
-**Expected:** Clean offline mode boot message per guide: "agent passes through without AI calls"
-**Actual:** An error-like message about a path argument being undefined
-**Classification:** Minor cosmetic issue — offline mode works correctly (agent returns error field in output), but the boot message is confusing. The guide says offline mode should be graceful, but this message looks like a crash.
+**Root cause:** `add-wire` validates cross-language connections by checking the source type's `connectsTo` array against the target type name. But grammar.yaml `connectsTo` only lists same-language types:
+- `source.connectsTo: [function, fan, gate]` — no supabase types
+- `query.connectsTo: [query, mutation, storage]` — no app types
+- `agent.connectsTo: [chat-store]` — no app types
+
+The `cross-connections` declaration in app.yaml is loaded by the server (boot shows "Cross-connections: 9") but NOT used by `add-wire`'s validation logic. The cross-connections are effectively decorative.
+
+**Workaround:** Use `vict build-plan` with at least one new piece in the same batch. build-plan creates all pieces and wires in a single batch edit that bypasses the per-wire cross-language validation. Once created, the wires work correctly in execution.
+
+**Classification:** Bug — cross-language connections declared in app.yaml are not enforced by `add-wire`. The validation only checks `connectsTo` from grammar.yaml, which never includes cross-language types.
+
+**Severity:** Critical — multi-language composition is a primary use case. The guide dedicates Section 2.5 to planning cross-connections and Section 4.4 to wiring them. Without working `add-wire` for cross-language, the from-scratch workflow (Section 4.2) doesn't work for multi-language flows.
+
+---
+
+### BUG 2: Guide Section 7.3 AI cross-language example is incorrect
+
+**Guide section:** 7.3 "AI chat flow"
+**What the guide says:**
+```yaml
+cross-connections:
+  - from: ai.agent
+    to: app.sink
+```
+And: `vict add-wire ai-reply show-reply --carries data`
+
+**Actual:** The wire `ai.agent → app.sink` is rejected even with the cross-connection declared. The agent type's `connectsTo: [chat-store]` doesn't include `sink`. Cross-connections don't override `connectsTo`.
+
+**Classification:** Documentation error — the example in Section 7.3 doesn't work.
+
+**Severity:** Medium — AI flows work within lang-ai boundaries (chat-input → agent → chat-store). The cross-language display path is nice-to-have, not required for basic AI functionality.
+
+---
+
+### BUG 3: `vict build-plan` with wires-only fails cross-language validation
+
+**Guide section:** 4.4
+**Command:**
+```bash
+vict build-plan --plan '{"task":"...","pieces":[],"wires":[{"from":"load-profile","to":"show-profile"}]}'
+```
+**Expected:** Wire created
+**Actual:** Wire fails with same cross-language error as `add-wire`
+
+**Workaround:** Include at least one new piece in the `pieces` array alongside the wire. The batch edit that includes piece creation bypasses the cross-language check.
+
+**Classification:** Inconsistency — `build-plan` works with pieces+wires but not with wires-only.
+
+**Severity:** Low — workaround exists (include a dummy piece).
+
+---
+
+### GAP 1: `vict languages --available` requires a running server
+
+**Guide section:** 1.1
+**What the guide says:** "List all languages available in the monorepo (before scaffolding)"
+**Command:** `vict languages --available`
+**Actual:** Requires a running server. Returns the same data as `vict languages` (loaded languages, not monorepo discovery).
+**Classification:** Documentation gap — the command exists but doesn't do pre-scaffolding discovery as described.
+**Severity:** Low — `vict init` already teaches which language names are valid, and the guide's table in Section 1.1 lists all production languages.
+
+---
+
+### GAP 2: Blueprint flow format not clear for cross-language wires
+
+**Guide section:** 3.3
+**What the guide says:** "Cross-language flows...go in `app.yaml` under `cross-flows:`"
+**What's unclear:** The guide shows the YAML format for cross-flows but doesn't explain how cross-flows interact with build-plan or live editing. Cross-flows are loaded at boot time and can't be modified live.
+**Classification:** Minor documentation gap.
+**Severity:** Low — the format is shown clearly; the limitation is implied.
+
+---
+
+### GAP 3: Source → sink constraint not prominently documented
+
+**Guide section:** 2.2 (table footnote)
+**What the guide says:** "source cannot connect directly to sink"
+**Actual behavior:** `vict add-wire` rejects `source → sink` with "Invalid connection: source → sink"
+**Issue:** This constraint is in a footnote-style note in the planning table, not in a rules section or wiring guide. Easy to miss.
+**Classification:** Minor documentation gap — the error message is clear enough.
+**Severity:** Low.
 
 ---
 
 ## Gaps Discovered
 
-### Gap 1: Behavior expression syntax not available via CLI --behavior flag
+### Gap A: Cross-language wiring is fundamentally broken for `add-wire`
 
-- **What I was trying to do:** Use `'Hello ' + name` expression in a map behavior via `vict add-piece ... --behavior`
-- **What the guide said:** Section 4.2 documents expression syntax including `expr + expr` for concatenation
-- **What I had to do instead:** Used simple string values only, avoiding expression syntax. Worked around with just `"Hello"` as the mapped value.
-- **Impact:** Low — most behaviors don't need expressions via CLI. Expressions work fine in YAML blueprints.
-- **Fix needed:** Section 4.2 should note that expression syntax (`+`, bare words) only works in YAML blueprint files, not in the `--behavior` CLI flag which requires valid JSON values.
+- **What I was trying to do:** Wire `supabase.query → app.sink` (and other cross-language pairs)
+- **What the guide said:** Section 4.4: "Multi-language wiring uses the same commands. There are no special flags." Section 2.5: Declare cross-connections in app.yaml.
+- **What I had to do:** Use `vict build-plan` with at least one new piece in the batch. This bypasses validation but creates working wires.
+- **Which section needs updating:** Section 4.4 needs a workaround note until the bug is fixed. Section 2.5 needs to clarify that cross-connections are currently decorative (loaded but not enforced).
 
-### Gap 2: source → sink not a valid connection (minor)
+### Gap B: AI agent → app sink cross-connection not possible
 
-- **What I was trying to do:** Wire `source → sink` directly
-- **What the guide said:** The type mapping table in Section 2.2 shows "Display results → sink" but doesn't explicitly state that source cannot connect directly to sink
-- **What I had to do instead:** Added intermediate function piece
-- **Impact:** Very low — the grammar.yaml's connectsTo is clear: source → [function, fan, gate]. The engine enforced this correctly.
-- **Fix needed:** Section 2.2 could add a note: "source cannot connect directly to sink — use an intermediate function piece."
+- **What I was trying to do:** Wire `ai.agent → app.sink` to display AI responses
+- **What the guide said:** Section 7.3 shows this exact wiring with `cross-connections: [{from: ai.agent, to: app.sink}]`
+- **What I had to do:** Accept that AI flows end at `chat-store` within lang-ai. No way to display AI output in an app sink.
+- **Which section needs updating:** Section 7.3 example is incorrect. Either fix the implementation or remove the cross-connection example.
 
-### Gap 3: No cross-connection needed for realtime → sink but error message was clear
+### Gap C: `vict languages --available` doesn't do monorepo discovery
 
-- **What I was trying to do:** Wire `realtime (supabase) → sink (app)`
-- **What happened:** Got `"Cross-language connection not allowed: realtime (supabase) → sink (app)"` — this is correct because I hadn't declared that cross-connection
-- **Impact:** None — the error message was helpful and I understood immediately. This is documented in the guide's Section 4.4.
-- **Fix needed:** None. Working as intended.
+- **What I was trying to do:** Discover available languages before scaffolding (before any server is running)
+- **What the guide said:** Section 1.1: "List all languages available in the monorepo (before scaffolding)"
+- **What I had to do:** Read the guide's own table in Section 1.1 which lists all production languages. Or look at the directory structure (`ls lang-*/`).
+- **Which section needs updating:** Section 1.1 — either fix the command to do pre-scaffolding discovery, or change the description to "List all languages loaded in a running app" (same as `vict languages` without `--available`).
 
----
+### Gap D: `vict build-plan` doesn't document the pieces requirement
 
-## Overall Assessment
-
-**✅ Ready** — A fresh agent can build a working multi-language app using only the consumption guide.
-
-### Evidence:
-
-1. **7/7 scenarios passed** with no blocking issues
-2. **3 languages composed** (app + supabase + ai) with 8 cross-connections
-3. **16 playbooks discovered** and 2 successfully applied via `build-plan`
-4. **Error handling** works as documented — error signals have correct shape
-5. **Live editing** works — add/remove pieces, reset graph, state preserved
-6. **Cross-language data flow** verified across all boundaries
-7. **All CLI commands** in the cheat sheet work as documented
-
-### Minor issues (non-blocking):
-
-- Behavior expression syntax via CLI `--behavior` flag (documentation clarification needed)
-- PiService offline boot message could be cleaner (cosmetic)
-- `source → sink` not explicitly documented as invalid (but grammar enforces it)
-
-### Guide quality:
-
-- **Section 0 (CLI invocation):** Excellent — resolved path issues immediately
-- **Section 1 (Discovery):** Complete — `vict languages`, `vict brief`, `vict playbooks` all worked
-- **Section 2 (Planning):** Complete — cross-connection reference table was invaluable
-- **Section 3 (Initialization):** Complete — `vict init` generated perfect skeleton
-- **Section 4 (Building):** Nearly complete — behavior expression CLI limitation is the one gap
-- **Section 5 (Testing):** Complete — test, execute, trace, event-log, diagnose all work
-- **Section 6 (Iterating):** Complete — live editing, reset, state preservation all verified
-- **Section 7 (Examples):** Excellent — the messaging app example was directly applicable
-- **Quick Reference:** Complete — every command in the cheat sheet was tested and works
-
-### Not tested (requires external services):
-
-- Real Supabase queries/mutations (tested in offline mode only)
-- Real AI responses (tested in offline mode only)
-- Supabase realtime subscriptions
-- Auth hook event forwarding
-- File storage operations
-- `vict heal` command (no broken pieces to heal)
-- `vict check` blueprint validation
-- `vict language-validate`
-
-These were not tested because they require real credentials. The offline mode behavior matched the guide's documentation exactly.
+- **What I was trying to do:** Add cross-language wires using build-plan without creating new pieces
+- **What the guide said:** Section 4.1 shows build-plan with both pieces and wires
+- **What I had to do:** Discover through trial and error that build-plan requires at least one new piece in the batch to bypass cross-language validation
+- **Which section needs updating:** Section 4.1 or 4.4 — document that cross-language wires via build-plan require at least one piece in the batch
 
 ---
 
-## Command Log
+## Summary of Results by Scenario
 
-All commands executed during evaluation:
-
-```
-# Scenario 1
-npx tsx agent/src/cli.ts init test-eval-app --languages app,supabase,ai
-cd test-eval-app && npm install
-
-# Scenario 2
-npx tsx ../runtime/src/cli.ts . --port=4321  # (background)
-npx tsx agent/src/cli.ts languages
-npx tsx agent/src/cli.ts brief --format compact
-npx tsx agent/src/cli.ts playbooks
-
-# Scenario 3
-# Updated app.yaml with cross-connections
-npx tsx agent/src/cli.ts playbook query-with-error-handling
-npx tsx agent/src/cli.ts playbook mutation-flow
-npx tsx agent/src/cli.ts build-plan --plan '{...}'  # Flow 1: load messages
-npx tsx agent/src/cli.ts execute load-trigger --payload '{"conversationId":"conv-1"}'
-npx tsx agent/src/cli.ts build-plan --plan '{...}'  # Flow 2: send message
-npx tsx agent/src/cli.ts execute send-trigger --payload '{"text":"Hello world!","conversationId":"conv-1"}'
-# Flow 3: AI response (from scratch)
-npx tsx agent/src/cli.ts add-piece user-msg chat-input ...
-npx tsx agent/src/cli.ts add-wire user-msg ai-reply ...
-npx tsx agent/src/cli.ts execute user-msg --payload '{"text":"Hello!"}'
-
-# Scenario 4
-npx tsx agent/src/cli.ts add-piece on-sign-in auth-hook ...
-npx tsx agent/src/cli.ts add-piece load-profile query ...
-npx tsx agent/src/cli.ts add-piece format-profile function --behavior '...' ...
-npx tsx agent/src/cli.ts add-piece show-profile sink ...
-npx tsx agent/src/cli.ts add-wire on-sign-in load-profile --on SIGNED_IN
-npx tsx agent/src/cli.ts execute on-sign-in --payload '{...}'
-
-# Scenario 5
-npx tsx agent/src/cli.ts add-piece search-src source ...
-npx tsx agent/src/cli.ts add-piece search-query query ...
-npx tsx agent/src/cli.ts add-piece transform-result function --behavior '{"type":"pick",...}'
-npx tsx agent/src/cli.ts add-wire search-src search-query ...
-npx tsx agent/src/cli.ts execute search-src --payload '{"query":"hello"}'
-
-# Scenario 6
-npx tsx agent/src/cli.ts add-piece err-trigger source ...
-npx tsx agent/src/cli.ts add-piece call-api function --behavior '{"type":"call",...}'
-npx tsx agent/src/cli.ts add-wire call-api error-catcher --error
-npx tsx agent/src/cli.ts execute err-trigger --payload '{"url":"test"}'
-
-# Scenario 7
-npx tsx agent/src/cli.ts add-piece realtime-src realtime ...
-npx tsx agent/src/cli.ts add-piece test-store store ...
-npx tsx agent/src/cli.ts execute write-src --payload '{"value":"test-data-1"}'
-npx tsx agent/src/cli.ts reset
-npx tsx agent/src/cli.ts stores  # Verified data preserved
-npx tsx agent/src/cli.ts diagnose rebuilt-fn
-npx tsx agent/src/cli.ts graph
-
-# Cleanup
-pkill -f "runtime/src/cli.ts"
-rm -rf test-eval-app
-```
+| Scenario | Status | Key findings |
+|---|---|---|
+| 1: Initialize | ✅ Pass | All files generated correctly. `vict init` works perfectly. |
+| 2: Discover & plan | ✅ Pass | Discovery commands work. Planning process is clear. Minor gap: `--available` needs server. |
+| 3: Build with playbooks | ⚠️ Partial | Playbook flows work via build-plan. AI cross-language display fails. |
+| 4: Build from scratch | ⚠️ Partial | Within-language works perfectly. Cross-language via `add-wire` is broken. |
+| 5: Multi-language composition | ❌ Broken | `add-wire` rejects all cross-language wires. Workaround exists via build-plan. |
+| 6: Error handling | ✅ Pass | Error wires work correctly. Error signal shape matches documentation. |
+| 7: Iteration | ✅ Pass | Live editing, cascade, reset, store preservation all work correctly. |
 
 ---
 
-## Fix Summary (Round 2)
+## Recommendations
 
-**Date:** 2026-05-29
-**All 1,210 tests pass** across 8 packages after fixes.
+### Critical (must fix)
 
-### Issue 1: Behavior expression syntax via CLI --behavior flag
+1. **Fix `add-wire` cross-language validation** — The validator must check `cross-connections` in addition to `connectsTo`. Currently it only checks `connectsTo` which never contains cross-language types. The fix: when a wire crosses language boundaries, check the app's declared `cross-connections` instead of (or in addition to) the source type's `connectsTo`.
 
-**Status:** ✅ Fixed
+### Important (should fix)
 
-**What was wrong:** Section 4.2 showed `'Hello ' + name` in a `--behavior` CLI example, but the `--behavior` flag requires valid JSON. Expression features like `+` concatenation and bare word resolution only work in YAML blueprint files.
+2. **Fix guide Section 7.3** — Remove or update the `ai.agent → app.sink` cross-connection example until the feature works.
 
-**Changes:**
-- `docs/spec/15-app-consumption.md` Section 4.2: Added "CLI vs YAML for expressions" block explaining the limitation with ✅/❌ examples
-- `docs/spec/15-app-consumption.md` Section 4.2: Fixed the `map` behavior example to use `{{name}}` template syntax instead of `+ name`
+3. **Fix guide Section 4.4** — Add a workaround note explaining that cross-language wires currently require `build-plan` (with at least one piece) since `add-wire` doesn't support them yet.
 
-### Issue 2: PiService boot warning cosmetic
+### Nice to have
 
-**Status:** ✅ Fixed
+4. **Make `vict languages --available` work without a server** — Scan the monorepo `lang-*/` directories and read their grammar.yaml files.
 
-**What was wrong:** Server boot showed `PiService boot failed (offline mode): The "path" argument must be of type string. Received undefined` — confusing and crash-looking.
+5. **Make source → sink constraint more prominent** — Add it to the guide rules section, not just as a table footnote.
 
-**Changes:**
-- `lang-ai/src/grammar.ts`: Changed the catch block to print `PiService running in offline mode — agent pieces will return without AI calls.` instead of the raw error message
-- `docs/spec/15-app-consumption.md` Section 7.3: Updated offline mode documentation to show the cleaner boot message
+6. **Document build-plan's batch behavior** — Explain that build-plan creates pieces and wires in a single batch, which has different validation than individual `add-wire` calls.
 
-### Gap 2: source → sink not valid, undocumented
+---
 
-**Status:** ✅ Fixed
+## Test Environment
 
-**What was wrong:** The guide's type mapping table (Section 2.2) lists "Display results → sink" but didn't note that `source` cannot connect directly to `sink` (source's connectsTo is `[function, fan, gate]`).
-
-**Changes:**
-- `docs/spec/15-app-consumption.md` Section 2.2: Added wiring constraint note after the type mapping table
-
-### Items not needing fixes
-
-- **Gap 3** (cross-connection for realtime → sink): No fix needed — engine correctly rejected the undeclared cross-connection with a clear error message. Working as intended.
-
-### Remaining items
-
-None. All issues from the validation report are resolved. A fresh re-run of the validation would pass clean.
+- **Vict monorepo root:** `/Users/YBRJ/Desktop/RZ/Vict`
+- **Test app:** `test-messaging-app` (created and cleaned up)
+- **Server port:** 4321
+- **Node.js:** v24.14.0
+- **Supabase:** Offline mode (no credentials)
+- **Pi SDK:** Offline mode (not booted)
+- **All testing done without reading source code** — only allowed files were read

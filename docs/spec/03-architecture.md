@@ -27,7 +27,11 @@ Every concern has exactly one home.
 @vict/lang-ai      depends on: @vict/engine, @vict/grammar
 @vict/lang-space   depends on: @vict/engine, @vict/grammar
 @vict/runtime      depends on: @vict/engine, @vict/grammar
+
+── adapters (edge, optional) ──
+
 @vict/agent        depends on: @vict/engine, @vict/grammar
+@vict/kit-svelte   depends on: @vict/lang-space, @vict/runtime, dockview-core, svelte
 ```
 
 **The rule: dependencies always point downward. Never upward. Never sideways between languages.**
@@ -323,13 +327,65 @@ Everything else is framework. You never touch boot code. You never touch framewo
 
 ---
 
-## The Ecosystem — Optional Companion Packages
+## The Ecosystem — Adapters
 
-Not part of the framework core. Optional adapters for specific UI frameworks.
+Adapters consume framework output and translate it for a specific audience. They are not part of the execution path. The core doesn't know they exist. They depend on core packages; core never depends on them.
 
-| Package | What it does |
+### `@vict/agent` — AI Agent Adapter
+
+Translates framework output for AI agents. Briefing, trace, operator, CLI, healer, protocols.
+
+```
+agent/
+  src/
+    briefing.ts             Merges grammar.yaml + live state into one response
+    trace.ts                Follows live graph from a piece, includes contracts
+    protocols.ts            Interaction patterns: build, debug, iterate, onboard, playbook, heal
+    operator.ts             Typed HTTP client for every Vict endpoint + playbook methods
+    healer.ts               Diagnose broken pieces + apply safe fixes
+    cli.ts                  CLI shell over the operator (21 commands)
+    scaffold.ts             Bootstraps new app directories from language setup declarations
+    types.ts                Briefing, TraceResult, Operator, Playbook, Healer types
+    index.ts
+```
+
+**Depends on:** `@vict/engine`, `@vict/grammar`
+
+**Does NOT know:** how to process nodes, how to validate, how to boot.
+
+**Does know:** how to read grammar.yaml, query live state, trace the graph, assemble interaction protocols, call every HTTP endpoint, browse and apply playbooks, run CLI commands.
+
+### `@vict/kit-svelte` — Svelte UI Adapter
+
+Translates framework output for human-facing SvelteKit apps. Layout rendering via dockview, panel components, store subscription, boot helper.
+
+```
+kit-svelte/
+  src/
+    adapter.ts              ResolvedTree → dockview grid JSON
+    panel-renderer.ts       dockview panel factory + callback registry
+    panels/
+      ItemPanel.svelte      Vertical scrollable items, optional collapse + input
+      TabbedPanel.svelte    Tab bar + tab content
+      BarPanel.svelte       Horizontal strip (top/bottom bar)
+      Overlay.svelte        Overlay content with anchor positioning
+      OverlayHost.svelte    Overlay stacking + positioning manager
+    boot.ts                 SvelteKit boot helper (bootVict)
+    index.ts                Public exports
+```
+
+**Depends on:** `@vict/lang-space`, `@vict/runtime`, `dockview-core`, `svelte`
+
+**Does NOT know:** how to process nodes, how to validate types, what any grammar type means internally.
+
+**Does know:** how to resolve a Screen into a ResolvedTree, how to translate ResolvedTree into dockview layout JSON, how to render RenderableItems as Svelte components, how to subscribe to store change events, how to boot a multi-language app.
+
+**Panel routing is property-driven, not name-driven:**
+
+| Area has... | Panel component |
 |---|---|
-| `@vict/kit-svelte` | SvelteKit wiring: `useVictStore()`, `wireNavigation()` |
-| `@vict/adapter-dockview` | Translates layout tree → dockview API calls |
+| `tab-bar` items | `TabbedPanel` |
+| `sticky: 'top'` or `sticky: 'bottom'` or fixed `height` | `BarPanel` |
+| Otherwise | `ItemPanel` |
 
-The app imports these, not the other way around. Different apps can use different adapters or none.
+The app imports adapters, not the other way around. Different apps can use different adapters or none. A plain Svelte app without dockview doesn't need kit-svelte. A React app would need a different adapter.
