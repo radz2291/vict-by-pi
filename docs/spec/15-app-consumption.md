@@ -1516,10 +1516,34 @@ const overrides: RenderItemOverride[] = [
 - It does NOT create types the framework must understand
 - The framework is the source of truth — kit-svelte's state always re-syncs from it
 
+### 8.8 Scaffold with --adapter
+
+The `vict init` command can generate the full frontend scaffold automatically:
+
+```bash
+# Backend + frontend in one command
+vict init my-app --languages app,supabase,space --adapter kit-svelte
+```
+
+This does everything the normal scaffold does, plus:
+
+1. **Validates the adapter condition** — `kit-svelte` requires `space` in `--languages`. If you run `--languages app --adapter kit-svelte`, it errors with a message explaining the requirement.
+
+2. **Copies template files** — SvelteKit boilerplate (svelte.config.js, vite.config.ts, app.html, app.css, +page.server.ts, +page.svelte).
+
+3. **Adds dependencies** — dockview-core, @sveltejs/kit, and @vict/kit-svelte are added to package.json.
+
+4. **Updates next steps** — `npm run dev` instead of `npx tsx ../runtime/src/cli.ts`.
+
+Multiple adapters can be specified with comma separation: `--adapter kit-svelte,adapter-electron`. Each is validated independently.
+
+Without `--adapter`, the scaffold generates only backend files — exactly as before.
+
 ---
 
 ## Document History
 
+- **v2.1** (2026-05-30) — Phase 25: added --adapter scaffold flow documentation (Section 8.8).
 - **v2.0** (2026-05-30) — Phase 25: added Section 8 (Frontend Integration) with kit-svelte adapter documentation.
 - **v1.5** (2026-05-30) — Scaling update: replaced hardcoded language table (Section 1.1) with discovery process using `vict languages --available`, replaced hardcoded cross-connection tables (Section 2.5) with a discovery method using `vict language <id>` crossConnections, reframed examples (Section 7) as process illustrations instead of frozen references, added Section 7.4 "How to apply this process to new languages", generalized key takeaways for any language count.
 - **v1.4** (2026-05-29) — Phase 23 fix round 2: clarified CLI vs YAML for behavior expressions (expressions like `+` and bare words only work in YAML, not `--behavior` JSON flag) (Section 4.2), added `source → sink` wiring constraint note (Section 2.2), improved AI offline boot message documentation (Section 7.3), fixed lang-ai boot warning to show cleaner message.
