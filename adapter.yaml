@@ -29,6 +29,9 @@ scaffold:
     - package: vite
       version: "^6.0.0"
       dev: true
+    - package: svelte
+      version: "^5.0.0"
+      dev: false
     - package: dockview-core
       version: "^4.0.0"
     - package: "@vict/kit-svelte"
@@ -59,8 +62,9 @@ guide:
   - title: Connect to the server
     description: |
       Import connectVict from @vict/kit-svelte.
-      Call with { serverUrl, screens }.
-      Receive { renderer, engine, execute, read, subscribe, state }.
+      Call with { serverUrl }.
+      connectVict fetches layout screens from /layout automatically.
+      Receive { renderer, engine, screens, execute, read, subscribe, state }.
   - title: Create the layout
     description: |
       Create a dockview GridviewApi.

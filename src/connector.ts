@@ -136,6 +136,21 @@ export class VictConnector {
   }
 
   /**
+   * Get the parsed layout screens from the server.
+   * Returns { screens: Screen[] } — empty array if no layout grammar.
+   */
+  async layout(): Promise<{ screens: any[] }> {
+    const res = await fetch(`${this.baseUrl}/layout`);
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Vict layout failed (${res.status}): ${text}`);
+    }
+
+    return res.json();
+  }
+
+  /**
    * Resume a suspended gate node.
    */
   async resume(gateId: string, payload?: any): Promise<any> {

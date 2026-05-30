@@ -42,6 +42,7 @@ screens:
 
 let server: Server;
 let baseUrl: string;
+let mockScreens: Screen[] | null = null;
 
 function setupMockServer(): Promise<void> {
   return new Promise((resolve) => {
@@ -60,6 +61,14 @@ function setupMockServer(): Promise<void> {
           flows: [],
           dataStores: { 'tasks': [{ id: 1, title: 'Test' }] },
           engine: { nodes: [], edges: [] },
+        }));
+        return;
+      }
+
+      if (url === '/layout' && req.method === 'GET') {
+        res.writeHead(200);
+        res.end(JSON.stringify({
+          screens: mockScreens ?? [],
         }));
         return;
       }
@@ -144,10 +153,10 @@ describe('connectVict', () => {
 
   it('connects to a running Vict server', async () => {
     const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    mockScreens = entry.screens;
 
     const app = await connectVict({
       serverUrl: baseUrl,
-      screens: entry.screens,
     });
 
     expect(app.renderer).toBeInstanceOf(Renderer);
@@ -157,14 +166,16 @@ describe('connectVict', () => {
     expect(typeof app.subscribe).toBe('function');
     expect(typeof app.state).toBe('function');
     expect(app.connector).toBeDefined();
+    expect(app.screens.length).toBe(1);
+    expect(app.screens[0].id).toBe('main');
   });
 
   it('populates renderer with pieces from server state', async () => {
     const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    mockScreens = entry.screens;
 
     const app = await connectVict({
       serverUrl: baseUrl,
-      screens: entry.screens,
     });
 
     // Renderer should have the pieces from the mock server
@@ -175,10 +186,10 @@ describe('connectVict', () => {
 
   it('executes flows via HTTP', async () => {
     const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    mockScreens = entry.screens;
 
     const app = await connectVict({
       serverUrl: baseUrl,
-      screens: entry.screens,
     });
 
     const result = await app.execute('my-source', { data: 42 });
@@ -187,10 +198,10 @@ describe('connectVict', () => {
 
   it('reads stores via HTTP', async () => {
     const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
+    mockScreens = entry.screens;
 
     const app = await connectVict({
       serverUrl: baseUrl,
-      screens: entry.screens,
     });
 
     const tasks = await app.read('tasks');
@@ -198,11 +209,8 @@ describe('connectVict', () => {
   });
 
   it('throws on unreachable server', async () => {
-    const entry = createLayoutGrammarEntry(MINI_LAYOUT_YAML);
-
     await expect(connectVict({
       serverUrl: 'http://localhost:1',
-      screens: entry.screens,
     })).rejects.toThrow();
   });
 });

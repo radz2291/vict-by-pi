@@ -1,31 +1,70 @@
 <!--
-  Overlay.svelte — Overlay content with anchor positioning
+  Overlay.svelte — Slide-in overlay panel with backdrop
 
-  Props:
-  - overlay: ResolvedOverlay
-  - getStoreData: () => Record<string, any[]>
-  - inject: (inputId, payload) => void
-  - renderItem?: RenderItemOverride
+  Renders overlay content from LayoutEngine state. Supports
+  left/right anchors, backdrop, close button, and slide-in
+  animation. Ported from ara-studio's OverlayPanel.
 -->
 <script>
   import { renderItems } from '../item-renderer.ts';
-  import type { ResolvedOverlay } from '@vict/lang-space';
 
-  let { overlay, getStoreData, inject, renderItem } = $props();
+  let { overlay, getStoreData, inject, renderItem, onClose } = $props();
 
   const renderedItems = $derived(renderItems(overlay.items ?? [], renderItem));
+  const storeData = $derived(getStoreData?.() ?? {});
 
-  const anchorClass = $derived(`anchor-${overlay.anchor ?? 'center'}`);
-  const blocking = $derived(overlay.blocking ?? false);
+  const anchorClass = $derived(`anchor-${overlay.anchor ?? 'right'}`);
+  const blocking = $derived(overlay.blocking ?? true);
+  const width = $derived(overlay.width ?? 320);
+  const displayLabel = $derived(overlay.label ?? overlay.id);
 </script>
 
 {#if overlay.isOpen}
-  <div class="overlay-backdrop" class:blocking on:click|stopPropagation>
-    <div class="overlay-content {anchorClass}" style="width: {overlay.width ?? 400}px; height: {overlay.height ?? 'auto'}px;">
+  <!-- Backdrop -->
+  {#if blocking !== false}
+    <div class="overlay-backdrop" onclick={onClose}></div>
+  {/if}
+
+  <!-- Panel -->
+  <div class="overlay-panel {anchorClass}" style="width: {width}px;">
+    <!-- Header -->
+    <div class="overlay-header">
+      <span class="overlay-label">{displayLabel}</span>
+      <button type="button" class="overlay-close" onclick={onClose} aria-label="Close overlay">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+          <path d="M4 4L10 10M10 4L4 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Content -->
+    <div class="overlay-content">
       {#each renderedItems as desc, i}
-        <div class="overlay-item" data-kind={desc.kind}>
-          {desc.kind}: {JSON.stringify(desc.props)}
-        </div>
+        {#if desc.kind === 'heading'}
+          <div class="overlay-heading">{desc.props.text}</div>
+        {:else if desc.kind === 'separator'}
+          <div class="overlay-separator"></div>
+        {:else if desc.kind === 'sink'}
+          {@const sourceId = desc.props.source}
+          {@const sourceItems = sourceId ? (storeData[sourceId] ?? []) : []}
+          {#if sourceItems.length > 0}
+            <div class="sink-items">
+              {#each sourceItems as entry}
+                <div class="sink-item">
+                  <div class="sink-text">{entry.text ?? JSON.stringify(entry)}</div>
+                </div>
+              {/each}
+            </div>
+          {:else}
+            <div class="sink-empty">
+              <span class="sink-id">{desc.props.pieceId ?? 'data'}</span>
+            </div>
+          {/if}
+        {:else if desc.kind === 'overlay-trigger'}
+          <div class="overlay-trigger-text">{desc.props.label ?? 'Open'}</div>
+        {:else}
+          <div class="overlay-fallback">{desc.kind}: {JSON.stringify(desc.props)}</div>
+        {/if}
       {/each}
     </div>
   </div>
@@ -34,31 +73,156 @@
 <style>
   .overlay-backdrop {
     position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 999;
+    animation: fadeIn 0.15s ease;
+  }
+
+  .overlay-panel {
+    position: fixed;
     top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+    bottom: 0;
     z-index: 1000;
-    pointer-events: auto;
+    background: var(--bg-primary, #0a0a0f);
+    border-right: 1px solid var(--border, rgba(255,255,255,0.08));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
-  .overlay-backdrop.blocking {
-    background: rgba(0, 0, 0, 0.5);
+
+  .anchor-left {
+    left: 0;
+    animation: slideInLeft 0.2s ease;
   }
-  .overlay-content {
-    background: var(--bg-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: var(--spacing-md);
-    overflow-y: auto;
+
+  .anchor-right {
+    right: 0;
+    animation: slideInRight 0.2s ease;
+    border-right: none;
+    border-left: 1px solid var(--border, rgba(255,255,255,0.08));
   }
-  .anchor-left { position: absolute; left: 0; top: 0; height: 100%; }
-  .anchor-right { position: absolute; right: 0; top: 0; height: 100%; }
-  .anchor-top { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
-  .anchor-bottom { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
-  .anchor-center { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
-  .overlay-item {
-    padding: var(--spacing-xs) var(--spacing-sm);
+
+  .anchor-center {
+    top: 50%;
+    bottom: auto;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 8px;
+    height: auto;
+    max-height: 80vh;
+    animation: fadeIn 0.15s ease;
+  }
+
+  .overlay-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border, rgba(255,255,255,0.08));
+  }
+
+  .overlay-label {
     font-size: 13px;
-    color: var(--text-secondary);
+    font-weight: 500;
+    color: var(--text-primary, #e8e8f0);
+  }
+
+  .overlay-close {
+    background: none;
+    border: none;
+    color: var(--text-secondary, #888);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s, background 0.15s;
+  }
+
+  .overlay-close:hover {
+    background: var(--bg-tertiary, #1a1a24);
+    color: var(--text-primary, #e8e8f0);
+  }
+
+  .overlay-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 16px;
+  }
+
+  .overlay-heading {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary, #888);
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+
+  .overlay-separator {
+    border-top: 1px solid var(--border, rgba(255,255,255,0.08));
+    margin: 8px 0;
+  }
+
+  .sink-items {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sink-item {
+    border-radius: 6px;
+    background: var(--bg-secondary, #141420);
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .sink-text {
+    color: var(--text-primary, #e8e8f0);
+  }
+
+  .sink-empty {
+    border-radius: 6px;
+    background: var(--bg-secondary, #141420);
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--text-secondary, #888);
+  }
+
+  .sink-id {
+    color: var(--text-primary, #e8e8f0);
+    font-weight: 500;
+  }
+
+  .overlay-trigger-text {
+    font-size: 12px;
+    color: var(--accent, #6366f1);
+    cursor: pointer;
+  }
+
+  .overlay-fallback {
+    padding: 4px 8px;
+    font-size: 13px;
+    color: var(--text-secondary, #888);
+  }
+
+  @keyframes slideInLeft {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(0); }
+  }
+
+  @keyframes slideInRight {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 </style>

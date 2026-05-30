@@ -29,8 +29,6 @@ import type { StateResult } from './connector.js';
 export interface ConnectConfig {
   /** URL of the running Vict HTTP server (e.g. 'http://localhost:4321') */
   serverUrl: string;
-  /** Pre-parsed screens (from layout YAML, resolved server-side via +page.server.ts) */
-  screens: Screen[];
 }
 
 export interface ConnectedApp {
@@ -38,6 +36,8 @@ export interface ConnectedApp {
   renderer: Renderer;
   /** LayoutEngine for interactive state (collapse, overlays, tabs, variants) */
   engine: LayoutEngine;
+  /** Parsed screens from the Vict server */
+  screens: Screen[];
   /** Execute a flow at a source node */
   execute: (nodeId: string, payload: any) => Promise<any>;
   /** Read store data by store ID */
@@ -56,33 +56,42 @@ export interface ConnectedApp {
  * Connect to a running Vict HTTP server.
  *
  * This is the browser-side entry point. It:
- * 1. Creates Renderer + LayoutEngine (pure computation)
- * 2. Fetches initial state from the Vict server to populate the renderer
- * 3. Returns a ConnectedApp with execute, read, subscribe, state
+ * 1. Fetches layout screens from the Vict server (/layout endpoint)
+ * 2. Fetches initial state to populate the renderer's piece map
+ * 3. Creates Renderer + LayoutEngine (pure computation)
+ * 4. Returns a ConnectedApp with execute, read, subscribe, state
  *
  * The Vict server must already be running:
  *   npx tsx runtime/src/cli.ts ./my-app --port=4321
  */
 export async function connectVict(config: ConnectConfig): Promise<ConnectedApp> {
-  const { serverUrl, screens } = config;
+  const { serverUrl } = config;
 
   // 1. Create HTTP connector
   const connector = new VictConnector(serverUrl);
 
-  // 2. Fetch initial state to populate renderer's piece map
+  // 2. Fetch layout screens from server
+  const { screens } = await connector.layout();
+
+  if (!screens?.length) {
+    throw new Error('No screens configured — make sure the Vict server was booted with a layout grammar');
+  }
+
+  // 3. Fetch initial state to populate renderer's piece map
   const initialState = await connector.state();
 
-  // 3. Create renderer and set piece map from server state
+  // 4. Create renderer and set piece map from server state
   const renderer = new Renderer();
   renderer.setPieceMap(initialState.pieces);
 
-  // 4. Create layout engine (pure state, no server dependency)
+  // 5. Create layout engine (pure state, no server dependency)
   const engine = new LayoutEngine();
 
-  // 5. Build connected app interface
+  // 6. Build connected app interface
   const connectedApp: ConnectedApp = {
     renderer,
     engine,
+    screens,
 
     execute: (nodeId: string, payload: any) =>
       connector.execute(nodeId, payload),

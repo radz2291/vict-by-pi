@@ -7,73 +7,75 @@
   //   1. Vict CLI server (Node.js) — runs engine, grammars, stores
   //   2. SvelteKit dev server — renders this page in the browser
   //
-  // This page uses connectVict() to talk to the Vict server.
-  // It does NOT boot the engine. It does NOT parse YAML.
+  // This page connects to the Vict server via connectVict().
+  // Layout screens are fetched from the server (/layout endpoint).
+  // All Vict imports are dynamic (inside onMount) to avoid SSR issues.
 
-  import { connectVict, createAdapter, registerPanels } from '@vict/kit-svelte';
+  import { onMount } from 'svelte';
 
-  let { data } = $props();
-
-  // Configuration — override via env or props
-  const VICT_SERVER = 'http://localhost:4321';
-
-  let stores = $state({});
   let container;
-  let adapter;
-  let error;
+  let error = $state('');
   let connected = $state(false);
+  let statusMessage = $state('Loading layout...');
 
-  async function init() {
+  onMount(async () => {
     try {
-      error = undefined;
+      // Import Vict libraries dynamically — all browser-only
+      statusMessage = 'Connecting to Vict server...';
+      const { connectVict, createAdapter } = await import('@vict/kit-svelte');
+      const { createGridview } = await import('dockview-core');
 
       // Connect to the running Vict server
+      // connectVict fetches /layout and /state from the server
       const app = await connectVict({
-        serverUrl: VICT_SERVER,
-        screens: data.screens,
+        serverUrl: 'http://localhost:4321',
       });
 
-      const { renderer, engine, execute, subscribe } = app;
+      const { renderer, engine, screens, execute, subscribe } = app;
 
-      // Subscribe to store updates for reactive panel data
+      // Subscribe to store updates
+      let stores = {};
       subscribe((updated) => { stores = updated; });
 
-      // Create dockview grid (lazy import — browser only)
-      const { createGridview } = await import('dockview-core');
+      // Create dockview grid
       const gridApi = createGridview(container, {
-        components: registerPanels(),
+        components: {
+          item: 'item',
+          tabbed: 'tabbed',
+          bar: 'bar',
+        },
       });
 
-      // Create Vict adapter — resolves layout into dockview panels
-      adapter = createAdapter({
-        gridApi, engine, renderer, screens: data.screens,
-        initialScreen: data.screens[0]?.id ?? 'main',
+      // Create Vict adapter
+      const adapter = createAdapter({
+        gridApi,
+        engine,
+        renderer,
+        screens,
+        initialScreen: screens[0]?.id ?? 'main',
         getStoreData: () => stores,
         inject: (id, payload) => execute(id, payload),
       });
-      adapter.start();
 
+      adapter.start();
       connected = true;
+
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       console.error('Connection failed:', e);
     }
-  }
-
-  $effect(() => { if (container && data.screens?.length) init(); });
+  });
 </script>
 
 {#if error}
   <div class="error-banner">
     <strong>Connection Error</strong>
     <p>{error}</p>
-    <p class="hint">Make sure the Vict server is running: <code>npx tsx runtime/src/cli.ts ./app-dir --port=4321</code></p>
+    <p class="hint">Make sure the Vict server is running: <code>npx tsx runtime/src/cli.ts ./my-app --port=4321</code></p>
   </div>
-{/if}
-
-{#if !connected && !error}
+{:else if !connected}
   <div class="loading">
-    <p>Connecting to Vict server at {VICT_SERVER}...</p>
+    <p>{statusMessage}</p>
   </div>
 {/if}
 
@@ -93,6 +95,9 @@
     justify-content: center;
     height: 100vh;
     opacity: 0.6;
+    color: #e8e8f0;
+    background: #0a0a0f;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   }
   .error-banner {
     position: fixed;

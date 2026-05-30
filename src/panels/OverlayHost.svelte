@@ -23,11 +23,21 @@
   const openOverlays = $derived(
     (adapter.getOverlays?.() ?? []).filter(o => o.isOpen)
   );
+
+  function handleClose(overlayId) {
+    adapter.toggleOverlay(overlayId);
+  }
 </script>
 
 <div class="overlay-host">
-  {#each openOverlays as overlay, i}
-    <Overlay {overlay} {getStoreData} {inject} {renderItem} />
+  {#each openOverlays as overlay (overlay.id)}
+    <Overlay
+      {overlay}
+      {getStoreData}
+      {inject}
+      {renderItem}
+      onClose={() => handleClose(overlay.id)}
+    />
   {/each}
 </div>
 
