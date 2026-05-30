@@ -148,6 +148,7 @@ lang-ai      → engine, grammar
 lang-space   → engine, grammar, js-yaml
 runtime      → engine, grammar
 agent        → engine, grammar
+kit-svelte   → lang-app, lang-space, runtime
 ```
 
 Dependencies flow downward. Engine is the leaf. No upward imports. No sideways imports between language modules.
@@ -259,7 +260,7 @@ Key files: `runtime/src/boot.ts` (single), `runtime/src/multi-boot.ts` (multi).
 
 ### Circuit Breakers
 
-- Test counts by package: engine (184), grammar (72), lang-app (175), lang-ai (28), lang-space (52), runtime (121), agent (277) = **909 total**
+- Test counts by package: engine (184), grammar (77), lang-app (191), lang-ai (40), lang-space (61), runtime (257), agent (338), kit-svelte (31) = **1,179 total**
 - A grammar.yaml change requires updating the grammar's `GrammarData` type and its validators
 
 ### DO / DO NOT
@@ -308,12 +309,13 @@ Two grammars registered the same type name. Type names must be globally unique a
 
 ```bash
 cd engine && npm test       # 184 tests
-cd grammar && npm test      # 72 tests
-cd lang-app && npm test     # 175 tests
-cd lang-ai && npm test      # 28 tests
-cd lang-space && npm test   # 52 tests
-cd runtime && npm test      # 121 tests
-cd agent && npm test        # 277 tests
+cd grammar && npm test      # 77 tests
+cd lang-app && npm test     # 191 tests
+cd lang-ai && npm test      # 40 tests
+cd lang-space && npm test   # 61 tests
+cd runtime && npm test      # 257 tests
+cd agent && npm test        # 338 tests
+cd kit-svelte && npm test   # 31 tests
 ```
 
 ### Useful Grep Patterns
