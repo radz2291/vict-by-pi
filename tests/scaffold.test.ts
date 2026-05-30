@@ -6,7 +6,7 @@
 // Uses the real grammar.yaml files from the monorepo.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { scaffold, discoverLanguages } from '../src/scaffold.js';
+import { scaffold, discoverLanguages, discoverAdapters } from '../src/scaffold.js';
 import { existsSync, readFileSync, rmSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -337,5 +337,99 @@ describe('scaffold: all languages', () => {
     expect(pkg.dependencies['@vict/lang-ai']).toBeDefined();
     expect(pkg.dependencies['@vict/lang-space']).toBeDefined();
     expect(pkg.dependencies['@vict/lang-supabase']).toBeDefined();
+  });
+});
+
+// ── Adapter discovery ──────────────────────────────────────
+
+describe('discoverAdapters', () => {
+  it('finds kit-svelte adapter in the monorepo', () => {
+    const adapters = discoverAdapters(VICT_ROOT);
+
+    const kitSvelte = adapters.find(a => a.name === 'kit-svelte');
+    expect(kitSvelte).toBeDefined();
+    expect(kitSvelte!.condition).toBe('space');
+    expect(kitSvelte!.dependencies.length).toBeGreaterThan(0);
+    expect(kitSvelte!.files.length).toBeGreaterThan(0);
+  });
+
+  it('returns empty array for nonexistent directory', () => {
+    const adapters = discoverAdapters('/nonexistent/path');
+    expect(adapters).toEqual([]);
+  });
+});
+
+// ── Adapter condition validation ────────────────────────────
+
+describe('scaffold: adapter condition validation', () => {
+  it('fails when kit-svelte is requested without space language', () => {
+    const result = scaffold('test-no-space', ['app', 'supabase'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+
+    expect(result.success).toBe(false);
+    expect(result.errors.some(e => e.includes('condition not met'))).toBe(true);
+    expect(result.errors.some(e => e.includes('kit-svelte'))).toBe(true);
+  });
+
+  it('succeeds when kit-svelte is requested with space language', () => {
+    const result = scaffold('test-with-space', ['app', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+
+    expect(result.success).toBe(true);
+    // Should have adapter template files
+    expect(result.files).toContain('svelte.config.js');
+    expect(result.files).toContain('vite.config.ts');
+    expect(result.files).toContain('src/app.html');
+    expect(result.files).toContain('src/app.css');
+    expect(result.files).toContain('src/routes/+page.server.ts');
+    expect(result.files).toContain('src/routes/+page.svelte');
+  });
+
+  it('succeeds with all languages + kit-svelte', () => {
+    const result = scaffold('test-all-adapter', ['app', 'supabase', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+
+    expect(result.success).toBe(true);
+    expect(result.files).toContain('svelte.config.js');
+    expect(result.files).toContain('src/routes/+page.svelte');
+  });
+
+  it('returns error for unknown adapter', () => {
+    const result = scaffold('test-unknown-adapter', ['app'], VICT_ROOT, TEST_OUTPUT, { adapters: ['nonexistent-adapter'] });
+
+    expect(result.success).toBe(false);
+    expect(result.errors.some(e => e.includes('Unknown adapter'))).toBe(true);
+  });
+
+  it('without adapters, scaffold works as before', () => {
+    const result = scaffold('test-no-adapter', ['app'], VICT_ROOT, TEST_OUTPUT);
+
+    expect(result.success).toBe(true);
+    expect(result.files).not.toContain('svelte.config.js');
+    expect(result.files).not.toContain('src/routes/+page.svelte');
+    // Should still have standard scaffold files
+    expect(result.files).toContain('app.yaml');
+    expect(result.files).toContain('blueprint.yaml');
+  });
+
+  it('adapter adds dev server to next steps', () => {
+    const result = scaffold('test-next-steps', ['app', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+
+    expect(result.success).toBe(true);
+    expect(result.nextSteps.some(s => s.includes('npm run dev'))).toBe(true);
+  });
+
+  it('without adapter, next steps includes vict cli', () => {
+    const result = scaffold('test-cli-step', ['app'], VICT_ROOT, TEST_OUTPUT);
+
+    expect(result.success).toBe(true);
+    expect(result.nextSteps.some(s => s.includes('tsx'))).toBe(true);
+  });
+
+  it('adapter adds dependencies to package.json', () => {
+    const result = scaffold('test-adapter-deps', ['app', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+    expect(result.success).toBe(true);
+
+    const pkg = JSON.parse(readFileSync(join(result.directory, 'package.json'), 'utf-8'));
+    // Should have adapter dependencies
+    const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
+    expect(Object.keys(allDeps).length).toBeGreaterThan(3);
   });
 });

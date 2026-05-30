@@ -602,7 +602,7 @@ async function cmdInit(args: string[]): Promise<void> {
   const [name] = parsed._positional;
 
   if (!name) {
-    console.error(JSON.stringify({ error: 'Usage: vict init <name> --languages <list>' }));
+    console.error(JSON.stringify({ error: 'Usage: vict init <name> --languages <list> [--adapter <list>]' }));
     process.exit(1);
   }
 
@@ -614,6 +614,10 @@ async function cmdInit(args: string[]): Promise<void> {
 
   const languageNames = languagesStr.split(',').map(s => s.trim()).filter(Boolean);
 
+  // Parse --adapter flag (comma-separated)
+  const adapterStr = parsed.adapter as string;
+  const adapterNames = adapterStr ? adapterStr.split(',').map(s => s.trim()).filter(Boolean) : [];
+
   // Discover vict root by looking for lang-* directories
   // Default: current working directory (user should be in the Vict repo)
   let victRoot = process.cwd();
@@ -621,7 +625,7 @@ async function cmdInit(args: string[]): Promise<void> {
     victRoot = resolve(parsed.root as string);
   }
 
-  const result = scaffold(name, languageNames, victRoot);
+  const result = scaffold(name, languageNames, victRoot, undefined, { adapters: adapterNames });
 
   if (format === 'compact') {
     if (result.success) {
@@ -699,7 +703,7 @@ function printHelp(): void {
   console.log(`Usage: vict <command> [options]
 
 Commands:
-  init <name> --languages <list>  Scaffold a new app project
+  init <name> --languages <list> [--adapter <list>]  Scaffold a new app project
   brief                          Learn the app (types, behaviors, connections, guide)
   state                          Full app state (pieces, stores, events)
   pieces                         List pieces only
@@ -728,6 +732,7 @@ Commands:
 
 Init options:
   --languages <list>             Comma-separated language names (app, ai, space, supabase)
+  --adapter <list>               Comma-separated adapter names (e.g., kit-svelte)
   --root <path>                  Path to Vict monorepo root (default: parent of cwd)
 
 Global options:
@@ -776,6 +781,7 @@ Examples:
   vict init my-app --languages app
   vict init my-chat --languages app,ai
   vict init my-fullstack --languages app,supabase
+  vict init my-app --languages app,supabase,space --adapter kit-svelte
   vict brief
   vict brief --format compact
   vict playbooks

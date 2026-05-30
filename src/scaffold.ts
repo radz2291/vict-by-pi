@@ -26,6 +26,34 @@ function loadYaml(content: string): any {
   return yamlLib.load(content);
 }
 
+// ── Adapter Types ──────────────────────────────────────────────
+
+interface AdapterDependency {
+  package: string;
+  version?: string;
+  dev?: boolean;
+}
+
+interface AdapterFile {
+  path: string;
+  template: string;
+}
+
+interface AdapterInfo {
+  /** Adapter name (e.g., 'kit-svelte') */
+  name: string;
+  /** Adapter directory path */
+  dirPath: string;
+  /** Condition: which language(s) must be present */
+  condition: string;
+  /** Dependencies to add to package.json */
+  dependencies: AdapterDependency[];
+  /** Files to copy from templates */
+  files: AdapterFile[];
+  /** Raw adapter.yaml data for reference */
+  raw: any;
+}
+
 // ── Types ──────────────────────────────────────────────────
 
 interface SetupConfigEntry {
@@ -78,6 +106,111 @@ interface ScaffoldResult {
   nextSteps: string[];
 }
 
+// ── Condition evaluation ────────────────────────────────────
+
+const LANGUAGE_ID_MAP: Record<string, string> = {
+  'app': 'app',
+  'ai': 'ai',
+  'space': 'space',
+  'supabase': 'supabase',
+};
+
+/**
+ * Check if an adapter's condition is satisfied by the given language list.
+ *
+ * Condition rules:
+ *   'space'           → language list must contain 'space'
+ *   '[app, supabase]' → language list must contain ALL listed languages
+ *   'always'          → always satisfied
+ */
+function isConditionMet(condition: string, languageNames: string[]): boolean {
+  if (condition === 'always') return true;
+
+  // Try parsing as JSON array (e.g., '[app, supabase]')
+  let required: string[];
+  if (condition.startsWith('[')) {
+    try {
+      required = JSON.parse(condition);
+    } catch {
+      // Not valid JSON, treat as single language name
+      required = [condition];
+    }
+  } else {
+    required = [condition];
+  }
+
+  // Map language aliases to IDs for comparison
+  const languageIds = new Set(
+    languageNames.map(n => LANGUAGE_ID_MAP[n] ?? n)
+  );
+
+  // ALL required languages must be present
+  return required.every(req => languageIds.has(req));
+}
+
+// ── Adapter discovery ──────────────────────────────────────
+
+/**
+ * Discover adapter packages in the monorepo.
+ * Scans all directories for adapter.yaml files.
+ */
+export function discoverAdapters(victRoot: string): AdapterInfo[] {
+  const adapters: AdapterInfo[] = [];
+
+  let items: import('node:fs').Dirent[];
+  try {
+    items = readdirSync(victRoot, { withFileTypes: true });
+  } catch {
+    return adapters;
+  }
+
+  for (const item of items) {
+    if (!item.isDirectory()) continue;
+
+    const adapterYamlPath = join(victRoot, item.name, 'adapter.yaml');
+    if (!existsSync(adapterYamlPath)) continue;
+
+    try {
+      const content = readFileSync(adapterYamlPath, 'utf-8');
+      const parsed = loadYaml(content) as any;
+
+      if (!parsed?.adapter?.name) continue;
+
+      const scaffold = parsed.scaffold ?? {};
+      const deps: AdapterDependency[] = (scaffold.dependencies ?? []).map((d: any) => ({
+        package: d.package,
+        version: d.version,
+        dev: d.dev ?? false,
+      }));
+
+      const files: AdapterFile[] = (scaffold.files ?? []).map((f: any) => ({
+        path: f.path,
+        template: f.template,
+      }));
+
+      adapters.push({
+        name: parsed.adapter.name,
+        dirPath: join(victRoot, item.name),
+        condition: scaffold.condition ?? 'always',
+        dependencies: deps,
+        files,
+        raw: parsed,
+      });
+    } catch {
+      // Skip adapters with parse errors
+    }
+  }
+
+  return adapters;
+}
+
+// ── Scaffold with adapter support ─────────────────────────────
+
+export interface ScaffoldOptions {
+  /** Adapter names to include (e.g., ['kit-svelte']) */
+  adapters?: string[];
+}
+
 // ── Language name mapping ──────────────────────────────────
 
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -108,6 +241,7 @@ export function scaffold(
   languageNames: string[],
   victRoot: string,
   targetBase?: string,
+  options?: ScaffoldOptions,
 ): ScaffoldResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -292,7 +426,82 @@ export function scaffold(
       }
     }
 
-    // 6. Build next steps
+    // 6. Handle adapters (--adapter flag)
+    const adapterNames = options?.adapters ?? [];
+    if (adapterNames.length > 0) {
+      const allAdapters = discoverAdapters(victRoot);
+
+      for (const adapterName of adapterNames) {
+        const adapter = allAdapters.find(a => a.name === adapterName);
+
+        if (!adapter) {
+          errors.push(`Unknown adapter: "${adapterName}". ${allAdapters.length > 0 ? `Available: ${allAdapters.map(a => a.name).join(', ')}` : 'No adapters found. Make sure adapter.yaml exists in the adapter package directory.'}`);
+          continue;
+        }
+
+        // Check condition against language list
+        if (!isConditionMet(adapter.condition, languageNames)) {
+          const conditionDesc = adapter.condition === 'always'
+            ? '(always)'
+            : `requires: ${adapter.condition}`;
+          errors.push(`Adapter "${adapterName}" condition not met (${conditionDesc}). Add the required language(s) to --languages.`);
+          continue;
+        }
+
+        // Add adapter dependencies to package.json
+        // We need to read the current package.json and merge in deps
+        const pkgPath = join(targetDir, 'package.json');
+        if (existsSync(pkgPath)) {
+          const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
+          for (const dep of adapter.dependencies) {
+            if (dep.dev) {
+              pkg.devDependencies = pkg.devDependencies ?? {};
+              pkg.devDependencies[dep.package] = dep.version ?? `file:../${adapterName}`;
+            } else {
+              pkg.dependencies[dep.package] = dep.version ?? `file:../${adapterName}`;
+            }
+          }
+          writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+        }
+
+        // Copy template files
+        for (const file of adapter.files) {
+          const templatePath = resolve(adapter.dirPath, file.template);
+          if (!existsSync(templatePath)) {
+            warnings.push(`Adapter template not found: ${file.template} (expected at ${templatePath})`);
+            continue;
+          }
+
+          const targetPath = join(targetDir, file.path);
+          const targetDir2 = dirname(targetPath);
+          if (!existsSync(targetDir2)) {
+            mkdirSync(targetDir2, { recursive: true });
+          }
+
+          try {
+            const content = readFileSync(templatePath, 'utf-8');
+            writeFileSync(targetPath, content, 'utf-8');
+            files.push(file.path);
+          } catch (err) {
+            errors.push(`Failed to copy adapter template ${file.template}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+
+      // If adapter errors occurred, return failure
+      if (errors.length > 0) {
+        return {
+          success: false,
+          directory: targetDir,
+          files,
+          errors,
+          warnings,
+          nextSteps: [],
+        };
+      }
+    }
+
+    // 7. Build next steps
     nextSteps.push(`cd ${appName}`);
     nextSteps.push('npm install');
 
@@ -305,7 +514,13 @@ export function scaffold(
       nextSteps.push('# Add handler files to handlers/ directory');
     }
 
-    nextSteps.push('npx tsx ../runtime/src/cli.ts . --port=4321');
+    // If an adapter was applied that includes a dev server, mention it
+    const hasAdapter = adapterNames.length > 0;
+    if (hasAdapter) {
+      nextSteps.push('npm run dev  # start SvelteKit dev server');
+    } else {
+      nextSteps.push('npx tsx ../runtime/src/cli.ts . --port=4321');
+    }
 
     if (languages.length > 1) {
       nextSteps.push('# Edit app.yaml to add cross-connections between languages');
