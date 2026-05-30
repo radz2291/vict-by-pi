@@ -195,18 +195,23 @@ grammar:
       - key: model
         description: "Default model for the agent (provider/model format, e.g. anthropic/claude-sonnet-4)"
         required: false
+        env: VICT_AI_MODEL
       - key: thinkingLevel
         description: "Default reasoning depth: off, minimal, low, medium, high, xhigh"
         required: false
+        env: VICT_AI_THINKING_LEVEL
       - key: tools
         description: "Default tool set: coding, readOnly, or none"
         required: false
+        env: VICT_AI_TOOLS
       - key: cwd
         description: "Working directory for tool resolution"
         required: false
+        env: VICT_AI_CWD
       - key: offline
         description: "Boot without Pi SDK — agent passes through without AI calls"
         required: false
+        env: VICT_AI_OFFLINE
     handlers: false
     blueprints:
       - description: "Chat flow definitions"
