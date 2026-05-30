@@ -18,15 +18,21 @@ scaffold:
   condition: space
   dependencies:
     - package: "@sveltejs/kit"
+      version: "^2.0.0"
       dev: true
     - package: "@sveltejs/adapter-auto"
+      version: "^3.0.0"
       dev: true
     - package: "@sveltejs/vite-plugin-svelte"
+      version: "^4.0.0"
       dev: true
     - package: vite
+      version: "^6.0.0"
       dev: true
     - package: dockview-core
+      version: "^4.0.0"
     - package: "@vict/kit-svelte"
+      version: "file:../kit-svelte"
   files:
     - path: svelte.config.js
       template: templates/svelte.config.js
@@ -36,8 +42,6 @@ scaffold:
       template: templates/app.html
     - path: src/app.css
       template: templates/app.css
-    - path: src/routes/+page.server.ts
-      template: templates/+page.server.ts
     - path: src/routes/+page.svelte
       template: templates/+page.svelte
 
