@@ -379,7 +379,6 @@ describe('scaffold: adapter condition validation', () => {
     expect(result.files).toContain('vite.config.ts');
     expect(result.files).toContain('src/app.html');
     expect(result.files).toContain('src/app.css');
-    expect(result.files).toContain('src/routes/+page.server.ts');
     expect(result.files).toContain('src/routes/+page.svelte');
   });
 
@@ -431,5 +430,27 @@ describe('scaffold: adapter condition validation', () => {
     // Should have adapter dependencies
     const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
     expect(Object.keys(allDeps).length).toBeGreaterThan(3);
+  });
+
+  it('adapter adds dev and build scripts for kit-svelte', () => {
+    const result = scaffold('test-adapter-scripts', ['app', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+    expect(result.success).toBe(true);
+
+    const pkg = JSON.parse(readFileSync(join(result.directory, 'package.json'), 'utf-8'));
+    expect(pkg.scripts.dev).toBe('vite dev');
+    expect(pkg.scripts.build).toBe('vite build');
+  });
+
+  it('adapter template uses server-side layout endpoint', () => {
+    const result = scaffold('test-adapter-layout-endpoint', ['app', 'space'], VICT_ROOT, TEST_OUTPUT, { adapters: ['kit-svelte'] });
+    expect(result.success).toBe(true);
+
+    const pageSvelte = readFileSync(join(result.directory, 'src/routes/+page.svelte'), 'utf-8');
+    // +page.svelte should use connectVict (which fetches /layout from server)
+    expect(pageSvelte.includes('connectVict')).toBe(true);
+    // Should NOT reference @vict/lang-space directly
+    expect(pageSvelte.includes('@vict/lang-space')).toBe(false);
+    // Should NOT reference layout.yaml as a static asset
+    expect(pageSvelte.includes('layout.yaml')).toBe(false);
   });
 });
