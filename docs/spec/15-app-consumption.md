@@ -1351,6 +1351,176 @@ New languages follow the same standard (spec 14). They provide the same surface:
 
 ## Document History
 
+## Section 8: Frontend Integration
+
+Vict apps run on the backend. To build a human-facing UI, you use `@vict/kit-svelte` — an adapter that translates framework output (layout trees, store data, grammar events) into SvelteKit + dockview panels.
+
+### 8.1 What kit-svelte does
+
+`@vict/kit-svelte` is an **adapter** (rules 22–24 from principles). It:
+
+- **Boots** the multi-language app from YAML strings (no file paths needed)
+- **Resolves** layout screens into dockview grid JSON (flex sizing, collapse, overlays)
+- **Subscribes** to store changes via `data-written` grammar events
+- **Routes** panels by area properties (tab-bar → TabbedPanel, sticky → BarPanel, default → ItemPanel)
+- **Renders** items (headings, separators, sinks, overlay triggers) into Svelte components
+
+The framework works correctly without kit-svelte installed. The adapter is optional.
+
+### 8.2 Package setup
+
+```bash
+npm install @vict/kit-svelte dockview-core
+```
+
+kit-svelte depends on `@vict/lang-space`, `@vict/lang-app`, and `@vict/runtime`. It does NOT depend on the engine or grammar packages directly.
+
+### 8.3 The complete app wiring (~20 lines)
+
+```typescript
+// +page.server.ts — read YAML files, pass to client
+import { readFileSync } from 'node:fs';
+
+export async function load() {
+  return {
+    appYaml: readFileSync('app.yaml', 'utf-8'),
+    grammars: {
+      app: {
+        grammarYaml: readFileSync('grammar.yaml', 'utf-8'),
+        blueprintYaml: readFileSync('blueprint.yaml', 'utf-8'),
+        handlers: import.meta.glob('./handlers/*.ts', { eager: true }),
+      },
+    },
+    layoutYaml: readFileSync('layout.yaml', 'utf-8'),
+  };
+}
+```
+
+```svelte
+<!-- +page.svelte — boot, create adapter, subscribe -->
+<script lang="ts">
+  import { bootVict, createAdapter, registerPanels } from '@vict/kit-svelte';
+  import { createGridview } from 'dockview-core';
+
+  let { data } = $props();
+
+  const { app, screens, renderer, engine, subscribe } = await bootVict(data);
+
+  const containerEl: HTMLElement = $state();
+  let gridApi: any = $state();
+  let stores: Record<string, any[]> = {};
+
+  $effect(() => {
+    if (!containerEl) return;
+    gridApi = createGridview(containerEl, { components: registerPanels() });
+    const adapter = createAdapter({
+      gridApi, engine, renderer, screens,
+      initialScreen: screens[0].id,
+      getStoreData: () => stores,
+      inject: (id, payload) => app.execute(id, payload),
+    });
+    adapter.start();
+    subscribe((updated) => { stores = updated; });
+  });
+</script>
+
+<div bind:this={containerEl} style="width:100%;height:100vh"></div>
+```
+
+That's the entire app wiring. ~20 lines of logic.
+
+### 8.4 The layout.yaml format
+
+Layout YAML defines screens with containers, areas, and overlays. Each area maps to a dockview panel:
+
+```yaml
+app:
+  name: my-app
+
+screens:
+  - id: main
+    does: Main screen
+    root:
+      direction: row
+      children:
+        - area: sidebar
+          width: 280
+          collapsible: true
+          items:
+            - type: heading
+              text: Navigation
+            - type: separator
+            - type: sink
+              id: nav-list
+        - area: content
+          flex: 1
+          items:
+            - type: sink
+              id: main-content
+    overlays:
+      - id: settings
+        anchor: right
+        width: 360
+        items:
+          - type: heading
+            text: Settings
+```
+
+**Area properties drive panel behavior:**
+
+| Area has... | Panel type | Component |
+|---|---|---|
+| `tab-bar` items | Tabbed | TabbedPanel |
+| `sticky: 'top'` or `'bottom'` | Bar | BarPanel |
+| Fixed `height`, no width/flex | Bar | BarPanel |
+| Otherwise | Item | ItemPanel |
+
+### 8.5 Store subscription
+
+Stores update reactively. When a store piece is written to (via `write` behavior or direct state manager access), the grammar emits a `data-written` event. `bootVict()` wires this event to the `subscribe()` callback:
+
+```typescript
+subscribe((stores) => {
+  // stores = { 'my-store': [...updatedData], ... }
+  // Trigger Svelte reactivity here
+});
+```
+
+Sinks with a `source` property automatically read from the matching store.
+
+### 8.6 Custom rendering
+
+The shared item renderer handles standard items (headings, separators, sinks). For custom UI (charts, streaming responses, rich editors), pass a `renderItem` override to panels:
+
+```typescript
+import type { RenderItemOverride } from '@vict/kit-svelte';
+
+const overrides: RenderItemOverride[] = [
+  {
+    kind: 'sink',
+    render: (item, ctx) => {
+      if (item.pieceId === 'my-chart') {
+        return { component: TradingViewChart, props: { data: ctx.getStoreData()['chart-data'] } };
+      }
+      return null; // Fall through to default
+    },
+  },
+];
+```
+
+### 8.7 What kit-svelte does NOT do
+
+- It does NOT implement engine contracts (Validator, Processor, Editor)
+- It does NOT process nodes or validate types
+- It does NOT depend on the engine or grammar packages
+- It does NOT create types the framework must understand
+- The framework is the source of truth — kit-svelte's state always re-syncs from it
+
+---
+
+## Document History
+
+- **v2.0** (2026-05-30) — Phase 25: added Section 8 (Frontend Integration) with kit-svelte adapter documentation.
 - **v1.5** (2026-05-30) — Scaling update: replaced hardcoded language table (Section 1.1) with discovery process using `vict languages --available`, replaced hardcoded cross-connection tables (Section 2.5) with a discovery method using `vict language <id>` crossConnections, reframed examples (Section 7) as process illustrations instead of frozen references, added Section 7.4 "How to apply this process to new languages", generalized key takeaways for any language count.
 - **v1.4** (2026-05-29) — Phase 23 fix round 2: clarified CLI vs YAML for behavior expressions (expressions like `+` and bare words only work in YAML, not `--behavior` JSON flag) (Section 4.2), added `source → sink` wiring constraint note (Section 2.2), improved AI offline boot message documentation (Section 7.3), fixed lang-ai boot warning to show cleaner message.
 - **v1.3** (2026-05-29) — Phase 23 fix round: fixed CLI behavior normalization for `pick` and other array-typed behavior fields (CLI now always normalizes to `{type, fields}` format), added `env` mappings to lang-ai grammar.yaml setup.config (`.env.example` now uses `VICT_AI_MODEL` etc.), added `npm start` as recommended server start method with ERR_MODULE_NOT_FOUND troubleshooting (Section 0), clarified behavior syntax for `pick.fields` and array-typed fields (Section 4.2), added live-edit memory-only warning (Section 4.3), documented missing handler passthrough behavior (Section 4.5), added `vict stores` and `vict state` to debugging section and cheat sheet (Section 5, Quick Reference).
