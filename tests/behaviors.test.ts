@@ -1484,3 +1484,173 @@ describe('function processor with flat-string behavior format', () => {
     ).rejects.toThrow('Invalid behavior definition on piece "bad-behavior"');
   });
 });
+
+// ── Nested object behavior format (YAML nesting) ──────────────
+//
+// When behavior is written as a nested YAML object:
+//   behavior:
+//     type: write
+//     store: task-store
+//     intent: replace-all
+// This parses to { type: 'write', store: 'task-store', intent: 'replace-all' }
+// The processor should extract all props except 'type' into 'fields'.
+
+describe('function processor with nested object behavior format', () => {
+  it('executes a function piece with nested object behavior: write', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const stateManager = makeStateManager();
+
+    // Nested YAML format: behavior is an object with type + flat fields
+    const piece = {
+      id: 'save-tasks',
+      type: 'function',
+      does: 'Save tasks to store',
+      properties: {
+        behavior: {
+          type: 'write',
+          store: 'task-store',
+          intent: 'replace-all',
+        },
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['save-tasks', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager,
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'save-tasks', type: 'function', properties: piece.properties, children: [], parent: null },
+      [{ id: 1, title: 'Task 1' }, { id: 2, title: 'Task 2' }],
+      ctx as any
+    );
+
+    expect(result.result).toEqual([{ id: 1, title: 'Task 1' }, { id: 2, title: 'Task 2' }]);
+    expect(stateManager.read('task-store')).toHaveLength(2);
+  });
+
+  it('executes nested object behavior: map', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const piece = {
+      id: 'transform',
+      type: 'function',
+      does: 'Transform data',
+      properties: {
+        behavior: {
+          type: 'map',
+          greeting: 'Hello {{name}}',
+          upper: 'name',
+        },
+      },
+    };
+
+    const stateManager = makeStateManager();
+
+    const ctx = {
+      pieces: new Map([['transform', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager,
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'transform', type: 'function', properties: piece.properties, children: [], parent: null },
+      { name: 'Alice' },
+      ctx as any
+    );
+
+    // map behavior resolves expressions: 'Hello {{name}}' → 'Hello Alice', 'name' → 'Alice'
+    expect(result.result.greeting).toBe('Hello Alice');
+    expect(result.result.upper).toBe('Alice');
+  });
+
+  it('still supports explicit { type, fields } format', async () => {
+    const { processFunction } = await import('../src/processors/function.js');
+
+    const stateManager = makeStateManager();
+
+    // Explicit fields format: { type: 'write', fields: { store: 'x', intent: 'append' } }
+    const piece = {
+      id: 'save-data',
+      type: 'function',
+      does: 'Save data',
+      properties: {
+        behavior: {
+          type: 'write',
+          fields: {
+            store: 'data-store',
+            intent: 'append',
+          },
+        },
+      },
+    };
+
+    const ctx = {
+      pieces: new Map([['save-data', piece]]),
+      flows: new Map(),
+      effects: new Map(),
+      stateManager,
+      handlerRegistry: {
+        getHandler: () => undefined,
+        getEffectHandler: () => undefined,
+        getExternal: () => undefined,
+      },
+      effectRunner: {
+        runPreEffects: async () => null,
+        checkCache: () => null,
+        storeCache: () => {},
+        runErrorEffect: async () => {},
+        hasLoadingEffect: () => false,
+        hasCachingEffect: () => false,
+      },
+      getOutgoing: () => [],
+      emitEvent: () => {},
+      executionFlow: null,
+    };
+
+    const result = await processFunction(
+      { id: 'save-data', type: 'function', properties: piece.properties, children: [], parent: null },
+      { value: 42 },
+      ctx as any
+    );
+
+    expect(result.result).toEqual({ value: 42 });
+    expect(stateManager.read('data-store')).toHaveLength(1);
+  });
+});

@@ -73,8 +73,16 @@ export async function processFunction(
           fields: behaviorFields,
         };
       } else if (typeof behaviorProp === 'object' && behaviorProp.type) {
-        // Object format: behavior is already { type, fields }
-        behaviorConfig = behaviorProp;
+        // Object format: behavior is { type, fields } or { type, ...flatFields }
+        // Support both { type: 'write', fields: { store: 'x' } } and
+        // { type: 'write', store: 'x', intent: 'replace-all' }
+        if (behaviorProp.fields && typeof behaviorProp.fields === 'object') {
+          behaviorConfig = behaviorProp;
+        } else {
+          // Flat object format: extract all props except 'type' into 'fields'
+          const { type, ...rest } = behaviorProp;
+          behaviorConfig = { type, fields: rest };
+        }
       } else {
         throw new Error(`Invalid behavior definition on piece "${node.id}": expected a string or { type, fields } object`);
       }
