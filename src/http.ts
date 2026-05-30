@@ -150,6 +150,12 @@ async function route(req: IncomingMessage, url: URL, app: Servable): Promise<any
     return app.trace(pieceId);
   }
 
+  // GET /layout — parsed layout screens (for client-side rendering)
+  if (path === '/layout' && method === 'GET') {
+    const screens = app.getLayout?.();
+    return { screens: screens ?? [] };
+  }
+
   // ── Language endpoints ────────────────────────────────────
 
   // GET /language — list all loaded languages

@@ -321,3 +321,14 @@ describe('HTTP — v4-B endpoints', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
   });
 });
+
+describe('HTTP — /layout endpoint', () => {
+  it('GET /layout returns empty screens for app without layout', async () => {
+    const { url } = await setupApp();
+    const res = await fetch(`${url}/layout`);
+    expect(res.ok).toBe(true);
+    const data = await res.json();
+    expect(data).toHaveProperty('screens');
+    expect(data.screens).toEqual([]); // No layout grammar loaded
+  });
+});

@@ -26,6 +26,8 @@ export interface GrammarEntry {
   grammar: GrammarDefinition;
   /** Pre-parsed blueprint data */
   parsedBlueprint: ParsedBlueprintData;
+  /** Parsed layout screens (only for layout/space grammar) */
+  screens?: any[];
 }
 
 // ── Inline combined grammar ─────────────────────────────────
@@ -337,6 +339,29 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
     }
   }
 
+  // 9b. Collect layout screens from grammar entries and grammars
+  // Screens come from two sources: the GrammarEntry.screens property
+  // (set by createLayoutGrammarEntry) or the grammar.screens property
+  // (set by LayoutGrammar after preBoot).
+  let layoutScreens: any[] | undefined;
+  for (const [grammarId, grammar] of grammarDefs) {
+    // Check grammar.screens (LayoutGrammar sets this)
+    if ('screens' in grammar && Array.isArray((grammar as any).screens) && (grammar as any).screens.length > 0) {
+      layoutScreens = (grammar as any).screens;
+      break;
+    }
+  }
+  if (!layoutScreens) {
+    // Check entry.screens (from createLayoutGrammarEntry)
+    for (const [grammarId] of grammarDefs) {
+      const entry = config.grammars[grammarId];
+      if (entry && 'screens' in entry && Array.isArray((entry as any).screens) && (entry as any).screens.length > 0) {
+        layoutScreens = (entry as any).screens;
+        break;
+      }
+    }
+  }
+
   // 10. Return MultiAppInstance with full feature parity
   return {
     engine,
@@ -624,6 +649,11 @@ export async function bootMulti(config: MultiBootConfig): Promise<MultiAppInstan
       flowsMap.clear();
 
       return { removedNodes: nodeCount, removedEdges: edgeCount };
+    },
+
+    /** Get layout screens (undefined if no layout grammar loaded) */
+    getLayout() {
+      return layoutScreens;
     },
   };
 }

@@ -292,6 +292,7 @@ export function toServable(app: AppInstance, playbookStore?: import('./playbook-
     language: languageStore ? (id: string) => languageStore.get(id) : undefined,
     languageValidate: languageStore ? (yaml: string) => languageStore.validate(yaml) : undefined,
     resetGraph: () => app.resetGraph(),
+    getLayout: app.getLayout ? () => app.getLayout!() : undefined,
   };
 }
 
@@ -315,6 +316,7 @@ export function toMultiServable(app: MultiAppInstance, playbookStore?: import('.
     language: languageStore ? (id: string) => languageStore.get(id) : undefined,
     languageValidate: languageStore ? (yaml: string) => languageStore.validate(yaml) : undefined,
     resetGraph: () => app.resetGraph(),
+    getLayout: app.getLayout ? () => app.getLayout!() : undefined,
   };
 }
 

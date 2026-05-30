@@ -179,6 +179,9 @@ export interface AppInstance {
 
   /** Reset the graph to empty */
   resetGraph(): { removedNodes: number; removedEdges: number };
+
+  /** Get layout screens (undefined if no layout language loaded) */
+  getLayout?(): ScreenData[] | undefined;
 }
 
 // ── Multi-Grammar Boot Configuration ───────────────────────
@@ -260,6 +263,9 @@ export interface MultiAppInstance {
 
   /** Reset the graph to empty */
   resetGraph(): { removedNodes: number; removedEdges: number };
+
+  /** Get layout screens (undefined if no layout language loaded) */
+  getLayout?(): ScreenData[] | undefined;
 }
 
 // ── Servable (absorbed from gateway) ────────────────────────
@@ -315,6 +321,20 @@ export interface Servable {
 
   /** Reset the graph to empty (remove all nodes and edges) */
   resetGraph?(): { removedNodes: number; removedEdges: number };
+
+  // ── Layout ──────────────────────────────────────────────
+
+  /** Get parsed layout screens (undefined if no layout language loaded) */
+  getLayout?(): ScreenData[] | undefined;
+}
+
+// ── Layout Data (returned by GET /layout) ────────────────────
+
+export interface ScreenData {
+  id: string;
+  does: string;
+  root: any;
+  overlays?: any[];
 }
 
 // ── HTTP Server Options ─────────────────────────────────────
