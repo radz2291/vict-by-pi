@@ -35,6 +35,7 @@ import { serve } from './http.js';
 import { toServable, toMultiServable } from './app-instance.js';
 import { loadPlaybooks } from './playbook-loader.js';
 import { LanguageStore } from './language-store.js';
+import { resolveConfigEnvVars } from './config-resolver.js';
 import { parseGrammar, parseBlueprint, parseAppYaml } from '@vict/grammar';
 import type { LanguageFactory, LanguageFactoryConfig } from '@vict/grammar';
 import { AppGrammar } from '@vict/lang-app';
@@ -419,7 +420,7 @@ async function bootMultiLanguage() {
 
     // Get package and config from parsed grammar declaration
     const packageName = grammarDecl.package ?? grammarNameToPackage(parsedGrammar.id);
-    const langConfig = grammarDecl.config;
+    const langConfig = resolveConfigEnvVars(grammarDecl.config);
 
     // Load language via factory convention
     const result = await loadLanguageGrammar(parsedGrammar.id, packageName, {
