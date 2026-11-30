@@ -1,0 +1,218 @@
+grammar:
+  name: pi-chat
+
+  types:
+    - name: chat-input
+      description: User message entry point. Receives text, images, and prompt options.
+      sideEffects: none
+      connectsTo: [agent]
+      properties:
+        - name: kind
+          description: Input variant
+          values: [text, image, multimodal]
+        - name: expandTemplates
+          description: Whether to expand prompt templates before sending
+        - name: streamingBehavior
+          description: How to handle prompt during active streaming
+          values: [steer, followUp]
+        - name: source
+          description: Origin metadata for the prompt
+      processor: chat-input
+
+    - name: agent
+      description: AI assistant powered by Pi SDK. Processes prompts, streams events in real-time.
+      sideEffects: full
+      connectsTo: [chat-store]
+      outputFormat: "Produces { role: 'assistant', text: string, messages: array, error: string|null, timestamp: number, inputText: string }. Streaming events fire separately via the event system (text-start, text-delta, text-end, thinking-start, thinking-delta, thinking-end, tool-start, tool-end, etc.)."
+      properties:
+        - name: model
+          description: Provider/model ID (e.g. anthropic/claude-sonnet-4)
+        - name: thinkingLevel
+          description: Reasoning depth
+          values: [off, minimal, low, medium, high, xhigh]
+        - name: tools
+          description: Tool set to provide
+          values: [coding, readOnly, none]
+        - name: systemPrompt
+          description: Override system prompt
+        - name: cwd
+          description: Working directory for tool resolution
+        - name: scopedModels
+          description: Models available for cycling
+          type: map
+      processor: agent
+
+    - name: chat-store
+      description: Persists conversation history and messages.
+      sideEffects: internal-only
+      connectsTo: [session-control, agent]
+      properties:
+        - name: persist
+          description: Persistence mode
+          values: [session, local]
+        - name: structure
+          description: Expected data shape (informational)
+      processor: chat-store
+
+    - name: session-control
+      description: Imperative session operations — compact, setModel, abort, fork, etc.
+      sideEffects: internal-only
+      connectsTo: [agent, session-control]
+      properties:
+        - name: command
+          description: Operation to execute
+          values: [compact, setModel, setThinkingLevel, abort, steer,
+                   followUp, fork, branch, newSession, switchSession,
+                   navigateTree, dispose]
+        - name: model
+          description: Model ID for setModel command
+        - name: thinkingLevel
+          description: Thinking level for setThinkingLevel command
+          values: [off, minimal, low, medium, high, xhigh]
+        - name: threshold
+          description: Percentage threshold for auto-compact (default 80)
+        - name: instructions
+          description: Custom instructions for compaction
+        - name: entryId
+          description: Entry ID for fork/branch/navigateTree
+      processor: session-control
+
+  effects:
+    - name: validation
+      phase: pre
+      description: Input validation before agent processes
+    - name: auth
+      phase: pre
+      description: Authorization/API key check
+    - name: preflight
+      phase: pre
+      description: Prompt preflight validation (reject before acceptance)
+    - name: logging
+      phase: post
+      description: Execution logging
+    - name: error
+      phase: post
+      description: Error handling
+
+  contracts:
+    - name: error-signal
+      fields:
+        - name: pieceId
+          type: string
+          required: true
+        - name: error
+          type: string
+          required: true
+        - name: payload
+          type: object
+          required: true
+        - name: timestamp
+          type: string
+          required: true
+
+  guide:
+    procedures:
+      setup-session:
+        steps:
+          - "Add the language to app.yaml: languages[].id=pi-chat, module=@vict/lang-ai"
+          - "Configuration is passed via languages[].config — supported keys: model (provider/model ID), thinkingLevel (off/minimal/low/medium/high/xhigh), tools (array of tool definitions), cwd (working directory), offline (boolean, default false)"
+          - "For model discovery, ensure the Pi SDK is configured with API keys for your provider. The SDK reads keys from its standard configuration (~/.pi/ or environment variables)"
+          - "When offline: true or when the Pi SDK is not installed, the agent processor runs in offline mode — prompts pass through without AI calls, and agent output contains an error field explaining the SDK is unavailable"
+          - "Multiple agent pieces can share one session. Each agent piece can override model, thinkingLevel, and tools via its properties"
+        pitfalls:
+          - "The Pi SDK is an optional peer dependency. If not installed, the language boots in offline mode — no error, but no AI responses"
+          - "API keys are NOT configured in app.yaml. They are managed by the Pi SDK's own configuration. Do not put API keys in your blueprint"
+          - "The model property uses provider/model format (e.g. anthropic/claude-sonnet-4), not a bare model name"
+          - "tools: coding grants the agent file system access — use readOnly for safe exploration"
+      build-chat-flow:
+        steps:
+          - "Create a chat-input piece — this is the entry point for user messages"
+          - "Wire chat-input → agent — the agent processes the prompt via Pi SDK"
+          - "Wire agent → chat-store — the store persists conversation history"
+          - "Optionally wire chat-store → session-control for compaction or model switching"
+          - "Inject a message via POST /execute on the chat-input piece with payload { text: 'Hello' }"
+          - "The agent streams events (text-delta, thinking-delta, tool-start, etc.) in real-time — subscribe via the event system"
+          - "The final result on the outgoing edge contains { text, messages, error, timestamp }"
+        pitfalls:
+          - "chat-input only connects to agent. Do not wire chat-input directly to chat-store"
+          - "The agent output is the full result object, not just the text. Downstream pieces receive { role, text, messages, error, timestamp, inputText }"
+          - "If the agent errors (SDK unavailable, API failure), the output contains a non-null error field. Without an error wire, the error flows to chat-store as part of normal output"
+          - "chat-store can loop back to agent — this is how multi-turn conversations work. The store provides context to the agent on subsequent prompts"
+      manage-session:
+        steps:
+          - "Create a session-control piece with the desired command property"
+          - "Wire chat-store → session-control — session commands act on the current conversation"
+          - "Wire session-control → agent to resume prompting after a command (e.g. setModel then prompt)"
+          - "Common commands: compact (reduce token usage), setModel (switch provider), abort (stop streaming), newSession (reset conversation)"
+          - "Inject via POST /execute on the session-control piece with payload containing any command parameters"
+        pitfalls:
+          - "compact runs asynchronously — do not immediately prompt after compact, wait for the compaction to complete"
+          - "abort only works during active streaming — calling it when idle is a no-op"
+          - "newSession clears the entire conversation history — the chat-store resets"
+          - "fork and branch create alternative conversation paths from a specific point. They require an entryId property"
+          - "session-control can wire to another session-control for chained commands (e.g. setModel → setThinkingLevel)"
+      resolve-issues:
+        steps:
+          - "If agent returns offline-mode pass-through: verify Pi SDK is installed (npm ls @earendil-works/pi-coding-agent) and API keys are configured"
+          - "If agent returns an error field about model not found: check the model ID format (must be provider/model, e.g. anthropic/claude-sonnet-4)"
+          - "If streaming events are not firing: check that the event listener is attached before executing. Events fire during agent processing, not after"
+          - "If compaction fails: the conversation may be too short to compact (under threshold). Increase threshold or wait for more messages"
+          - "If session-control does nothing: verify the chat-store is wired before session-control — session commands need store context"
+        pitfalls:
+          - "The Pi SDK's own configuration (~/.pi/) is separate from the app's config. Do not mix them"
+          - "Rate limiting comes from the provider, not the language. If you hit rate limits, add delays between prompts or reduce thinkingLevel"
+          - "Agent tool execution (when tools: coding) can modify files — this is a real side effect that cannot be rolled back"
+    rules:
+      - "The Pi SDK is an optional dependency. When not installed, the language boots in offline mode — no AI calls, prompts pass through with an error field"
+      - "Agent output contains both the response text and full message history. Downstream pieces receive the complete result object, not just the text string"
+      - "chat-input only connects to agent. It cannot connect to chat-store or session-control directly"
+      - "chat-store can loop back to agent — this is how conversation context is maintained across turns"
+      - "session-control requires the command property. Without it, the graph validation fails"
+      - "Streaming events fire during agent processing, not after. Subscribe to events before calling execute"
+      - "When tools: coding is set, the agent can read and write files on the local system. This is a full side effect — use readOnly for safe exploration"
+      - "Error handling: when the agent encounters an error (SDK unavailable, API failure), the output contains a non-null error field. Without an error wire, errors flow through normal output as part of the result. With an error wire, errors are routed to the error wire instead"
+      - "The test endpoint runs processors in isolation but agent processing calls the Pi SDK — test execution may have real side effects when tools are enabled"
+      - "thinkingLevel affects token usage and cost. Higher levels produce better reasoning but consume more tokens"
+    edge-properties:
+      error:
+        type: boolean
+        values: [true]
+        description: "Marks this wire as an error path. When the agent processor encounters an error (SDK failure, API error), the error signal flows here instead of normal output."
+        example:
+          from: my-agent
+          to: error-handler
+          error: true
+      on:
+        type: string
+        description: "Makes this wire conditional on the event type. Used with session-control to route by command result."
+        example:
+          from: session-ctrl
+          to: retry-agent
+          on: compacted
+
+  setup:
+    config:
+      - key: model
+        description: "Default model for the agent (provider/model format, e.g. anthropic/claude-sonnet-4)"
+        required: false
+        env: VICT_AI_MODEL
+      - key: thinkingLevel
+        description: "Default reasoning depth: off, minimal, low, medium, high, xhigh"
+        required: false
+        env: VICT_AI_THINKING_LEVEL
+      - key: tools
+        description: "Default tool set: coding, readOnly, or none"
+        required: false
+        env: VICT_AI_TOOLS
+      - key: cwd
+        description: "Working directory for tool resolution"
+        required: false
+        env: VICT_AI_CWD
+      - key: offline
+        description: "Boot without Pi SDK — agent passes through without AI calls"
+        required: false
+        env: VICT_AI_OFFLINE
+    handlers: false
+    blueprints:
+      - description: "Chat flow definitions"
+        default: true
