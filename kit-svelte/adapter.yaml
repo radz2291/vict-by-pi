@@ -1,0 +1,77 @@
+adapter:
+  name: kit-svelte
+  audience: human-ui
+  description: SvelteKit frontend with dockview panel layout
+
+depends-on:
+  framework:
+    - lang-space
+    - runtime
+  external:
+    - package: dockview-core
+      version: "^4.x"
+    - package: svelte
+      version: "^5.x"
+      peer: true
+
+scaffold:
+  condition: space
+  dependencies:
+    - package: "@sveltejs/kit"
+      version: "^2.0.0"
+      dev: true
+    - package: "@sveltejs/adapter-auto"
+      version: "^3.0.0"
+      dev: true
+    - package: "@sveltejs/vite-plugin-svelte"
+      version: "^4.0.0"
+      dev: true
+    - package: vite
+      version: "^6.0.0"
+      dev: true
+    - package: svelte
+      version: "^5.0.0"
+      dev: false
+    - package: dockview-core
+      version: "^4.0.0"
+    - package: "@vict/kit-svelte"
+      version: "file:../kit-svelte"
+  files:
+    - path: svelte.config.js
+      template: templates/svelte.config.js
+    - path: vite.config.ts
+      template: templates/vite.config.ts
+    - path: src/app.html
+      template: templates/app.html
+    - path: src/app.css
+      template: templates/app.css
+    - path: src/routes/+page.svelte
+      template: templates/+page.svelte
+
+guide:
+  - title: Start the Vict server
+    description: |
+      Run the Vict CLI server from your app directory.
+      This boots the engine, loads grammars, and serves HTTP.
+      npx tsx runtime/src/cli.ts ./my-app --port=4321
+  - title: Start SvelteKit
+    description: |
+      In another terminal, run the SvelteKit dev server.
+      cd my-app && npm run dev
+      The frontend connects to the Vict server via connectVict().
+  - title: Connect to the server
+    description: |
+      Import connectVict from @vict/kit-svelte.
+      Call with { serverUrl }.
+      connectVict fetches layout screens from /layout automatically.
+      Receive { renderer, engine, screens, execute, read, subscribe, state }.
+  - title: Create the layout
+    description: |
+      Create a dockview GridviewApi.
+      Call createAdapter with screens, renderer, engine, getStoreData, inject.
+      Call adapter.start().
+  - title: Subscribe to store changes
+    description: |
+      Call subscribe(callback).
+      Update reactive stores on callback.
+      Adapter rebuilds automatically via engine.onChange().
