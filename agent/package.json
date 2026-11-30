@@ -1,0 +1,20 @@
+{
+  "name": "@vict/agent",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/.bin/vitest run"
+  },
+  "dependencies": {
+    "@vict/engine": "file:../engine",
+    "@vict/grammar": "file:../grammar"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@vict/lang-app": "file:../lang-app",
+    "@vict/runtime": "file:../runtime",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
