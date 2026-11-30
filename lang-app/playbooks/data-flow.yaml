@@ -1,0 +1,466 @@
+# Data flow patterns — search, store, transform, external integration
+#
+# Each pattern is a complete reasoning package:
+#   when:      when to consider this pattern
+#   reasoning: the decision tree (authored, not generated)
+#   graph:     the base structure with ${variables} to fill
+#   choices:   what the agent needs to decide
+#   variants:  named modifications that adapt the pattern
+
+- name: external-integration
+  tags: [source, external, function, sink, error-handling]
+  when: |
+    The task needs to send data to a non-HTTP external system —
+    a message queue, database driver, file system, custom protocol,
+    or any integration that requires a custom handler rather than
+    a simple HTTP call (which would use function with call behavior).
+
+  reasoning: |
+    1. Trigger → source as entry point
+    2. Call external system → external piece with a dedicated handler
+    3. Process response → function to transform the external result
+    4. Output → sink to display or deliver the result
+    5. External calls fail → add error wire for error handling
+
+    The external type is for integrations that need custom handler code:
+    - Message queues (RabbitMQ, Kafka, SQS)
+    - Database drivers (Redis, MongoDB, raw SQL)
+    - File system operations (write, move, watch)
+    - Custom protocols (WebSocket, gRPC, MQTT)
+    - Any SDK-based integration where call behavior's HTTP semantics don't fit
+
+    For simple HTTP API calls, use function with call behavior instead —
+    it handles URL, method, headers, and body without a custom handler.
+
+    Decision points:
+    - What external system? → set handler to the integration handler name
+    - Does the external system need configuration? → use config property with {{data}} references
+    - Should the response be transformed? → add a function after the external piece
+    - What protocol/endpoint? → informational via protocol and endpoint properties
+    - Should errors be handled? → add error wire to a function or sink
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the external call}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${external-call}
+        type: external
+        does: "${what external system and operation}"
+        handler: "${handler name}"
+      - id: ${process-result}
+        type: function
+        does: "${how the response is processed}"
+      - id: ${output}
+        type: sink
+        does: "${final output}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${external-call}
+      - from: ${external-call}
+        to: ${process-result}
+      - from: ${process-result}
+        to: ${output}
+      - from: ${external-call}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the external call?"
+    - "${external-call}: what handler implements the external integration? what config is needed?"
+    - "${process-result}: does the external response need transformation?"
+    - "${output}: what format should the final output take?"
+    - "${on-error}: how should external system errors be handled?"
+
+  variants:
+    - name: external-without-error-handling
+      when: "errors from the external system should propagate normally (stop the flow)"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${external-call}", to: "${on-error}" }
+
+    - name: external-direct-to-sink
+      when: "the external response needs no transformation — send directly to sink"
+      changes:
+        - remove: { piece: "${process-result}" }
+        - remove:
+            wire: { from: "${external-call}", to: "${process-result}" }
+        - remove:
+            wire: { from: "${process-result}", to: "${output}" }
+        - add:
+            wires:
+              - from: ${external-call}
+                to: ${output}
+
+- name: search-with-external-api
+  tags: [source, function, call, sink, error-handling]
+  when: |
+    The task needs an entry point that receives user input,
+    looks something up from an external system,
+    and returns results. Errors should be handled separately.
+
+  reasoning: |
+    1. User input → need a source (entry point)
+    2. Lookup → need a function that calls an external API (call behavior)
+    3. Results → need a sink to output them
+    4. External calls fail → need error handling on a separate wire
+    5. Error handling → function with call behavior to log to external service,
+       OR function with write behavior to store errors locally
+
+    Decision points:
+    - Is the lookup a simple API call? → use call behavior (no handler needed)
+    - Is the lookup complex logic? → use handler
+    - Should errors go to an external service? → call behavior on error function
+    - Should errors go to a local store? → write behavior on error function
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the search}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${lookup}
+        type: function
+        does: "${what the lookup does}"
+      - id: ${output}
+        type: sink
+        does: "${what happens with results}"
+      - id: ${on-error}
+        type: function
+        does: "${error handling}"
+    wires:
+      - from: ${entry}
+        to: ${lookup}
+      - from: ${lookup}
+        to: ${output}
+      - from: ${lookup}
+        to: ${on-error}
+        error: true
+
+  choices:
+    - "${entry}: what triggers the search?"
+    - "${lookup}: simple API call (behavior: call with url) or complex logic (handler)?"
+    - "${output}: what format should results take?"
+    - "${on-error}: external error service (call behavior) or local store (write behavior)?"
+
+  variants:
+    - name: search-with-local-store
+      when: "errors should be stored locally, not sent to an external service"
+      changes:
+        - remove: { piece: "${on-error}" }
+        - remove:
+            wire: { from: "${lookup}", to: "${on-error}" }
+        - add:
+            pieces:
+              - id: ${error-store}
+                type: store
+                does: "Error log store"
+              - id: ${log-error}
+                type: function
+                does: "Log errors to local store"
+                behavior:
+                  type: write
+                  fields:
+                    store: "${error-store}"
+                    intent: append
+            wires:
+              - from: ${lookup}
+                to: ${log-error}
+                error: true
+              # No wire from log-error to error-store — write behavior handles it
+
+- name: store-then-read
+  tags: [source, function, store, sink, write]
+  when: |
+    The task needs to accept input, persist it to a store,
+    then read it back for processing or display.
+    Useful for form submissions, data collection, or any
+    write-then-verify workflow.
+
+  reasoning: |
+    1. Input arrives → source as entry point
+    2. Persist data → function with write behavior targeting a store
+    3. Read back → function that reads from the store (handler)
+    4. Display → sink to show the stored data
+
+    Decision points:
+    - What write mode? append (add to list), replace-all (overwrite), upsert (update existing)
+    - Does the read-back need transformation? → add another function before the sink
+    - Should the source validate input? → add input contract to source
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the write}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${writer}
+        type: function
+        does: "${what gets written}"
+      - id: ${data-store}
+        type: store
+        does: "${what the store holds}"
+      - id: ${reader}
+        type: function
+        does: "${how data is read back}"
+      - id: ${output}
+        type: sink
+        does: "${how stored data is displayed}"
+    wires:
+      - from: ${entry}
+        to: ${writer}
+      - from: ${writer}
+        to: ${data-store}
+      - from: ${data-store}
+        to: ${reader}
+      - from: ${reader}
+        to: ${output}
+
+  choices:
+    - "${entry}: what triggers the write?"
+    - "${writer}: write behavior (append, replace-all, upsert) or handler?"
+    - "${data-store}: what data structure does the store hold?"
+    - "${reader}: does reading need transformation (handler) or passthrough?"
+
+  variants:
+    - name: store-only-no-read
+      when: "data just needs to be stored, no immediate read-back"
+      changes:
+        - remove:
+            piece: "${reader}"
+        - remove:
+            piece: "${output}"
+        - remove:
+            wire: { from: "${data-store}", to: "${reader}" }
+        - remove:
+            wire: { from: "${reader}", to: "${output}" }
+
+- name: passthrough-pipeline
+  tags: [source, function, sink, transform]
+  when: |
+    The task needs to accept input, transform it through
+    multiple processing steps, and output the result.
+    Each step transforms the payload and passes it forward.
+
+  reasoning: |
+    1. Input arrives → source as entry point
+    2. Transform chain → sequence of functions, each modifying the payload
+    3. Final output → sink to display or deliver the result
+
+    Decision points:
+    - How many transform steps? → add one function per step
+    - Should any step use a behavior (map, pick, template) or a handler?
+    - Does any step need error handling? → add error wire from that function
+
+    For per-step error strategies:
+    - Use the pipeline-with-per-step-errors variant
+    - Each step gets its own error wire and error handler
+    - Compose with error-to-local-store or error-to-external-service for each handler
+    - Example: validation errors → local store, transform errors → external monitoring
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what starts the pipeline}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${step-1}
+        type: function
+        does: "${first transformation}"
+      - id: ${step-2}
+        type: function
+        does: "${second transformation}"
+      - id: ${output}
+        type: sink
+        does: "${final output}"
+    wires:
+      - from: ${entry}
+        to: ${step-1}
+      - from: ${step-1}
+        to: ${step-2}
+      - from: ${step-2}
+        to: ${output}
+
+  choices:
+    - "${entry}: what starts the pipeline?"
+    - "${step-1}: behavior (map, pick, template) or handler?"
+    - "${step-2}: behavior (map, pick, template) or handler?"
+    - "${output}: what format should the final output take?"
+
+  variants:
+    - name: single-step-pipeline
+      when: "only one transformation step is needed"
+      changes:
+        - remove:
+            piece: "${step-2}"
+        - add:
+            wires:
+              - from: ${step-1}
+                to: ${output}
+        - remove:
+            wire: { from: "${step-1}", to: "${step-2}" }
+        - remove:
+            wire: { from: "${step-2}", to: "${output}" }
+
+    - name: pipeline-with-error-handling
+      when: "any transform step may fail and errors need handling"
+      changes:
+        - add:
+            pieces:
+              - id: ${error-handler}
+                type: function
+                does: "Handle pipeline errors"
+            wires:
+              - from: ${step-1}
+                to: ${error-handler}
+                error: true
+              - from: ${step-2}
+                to: ${error-handler}
+                error: true
+
+    - name: pipeline-with-per-step-errors
+      when: |
+        different pipeline steps need different error strategies.
+        For example: validation errors go to local store,
+        transform errors go to external monitoring.
+      changes:
+        - add:
+            pieces:
+              - id: ${step-1-error-handler}
+                type: function
+                does: "Handle step-1 errors"
+              - id: ${step-2-error-handler}
+                type: function
+                does: "Handle step-2 errors"
+            wires:
+              - from: ${step-1}
+                to: ${step-1-error-handler}
+                error: true
+              - from: ${step-2}
+                to: ${step-2-error-handler}
+                error: true
+
+    - name: pipeline-to-store
+      when: |
+        the pipeline output should be persisted to a store
+        instead of going to a sink. Useful for data pipelines
+        where processed data is stored for later retrieval.
+      changes:
+        - remove: { piece: "${output}" }
+        - add:
+            pieces:
+              - id: ${data-store}
+                type: store
+                does: "${what the store holds}"
+              - id: ${store-result}
+                type: function
+                does: "Write pipeline output to store"
+                behavior:
+                  type: write
+                  fields:
+                    store: "${data-store}"
+                    intent: append
+        - remove:
+            wire: { from: "${step-2}", to: "${output}" }
+        - add:
+            wires:
+              - from: ${step-2}
+                to: ${store-result}
+              # No wire from store-result to data-store — write behavior handles it
+
+- name: send-notification
+  tags: [function, call, sink, notification]
+  when: |
+    The task needs to send a notification — email, SMS, push,
+    webhook, or any message to a recipient. A trigger arrives,
+    the message is formatted, and delivered via an external channel.
+
+  reasoning: |
+    1. Trigger arrives → could be any piece that produces output (source, function, store read)
+    2. Format message → function to construct the notification content
+       - Simple template? → use template behavior
+       - Complex formatting? → use handler
+    3. Deliver → function with call behavior to send via external service
+       - Email → call to email API
+       - SMS → call to SMS API
+       - Push → call to push notification service
+       - Webhook → call to webhook URL
+    4. Delivery may fail → add error wire if needed
+
+    Decision points:
+    - What triggers the notification? → could be a source, or an existing piece in the graph
+    - What channel? → determines the call behavior URL
+    - Should the message be formatted first? → template behavior or handler
+    - Should delivery failures be handled? → add error wire + error pattern
+
+    Important: this pattern has no source piece. Notifications are typically triggered
+    by existing pieces in the graph. Use add-wire to connect the triggering piece to
+    ${format-message}.
+
+  graph:
+    pieces:
+      - id: ${format-message}
+        type: function
+        does: "${format the notification content}"
+      - id: ${deliver}
+        type: function
+        does: "Send notification via external service"
+      - id: ${output}
+        type: sink
+        does: "${confirmation or log}"
+    wires:
+      - from: ${format-message}
+        to: ${deliver}
+      - from: ${deliver}
+        to: ${output}
+
+  choices:
+    - "${format-message}: template behavior (simple string) or handler (complex logic)?"
+    - "${deliver}: what channel (email, SMS, push, webhook) and what API URL?"
+    - "${output}: what happens after delivery (confirmation, log, nothing)?"
+    - "What piece in the existing graph triggers this notification? (connect with add-wire)"
+
+  variants:
+    - name: notification-with-error-handling
+      when: "notification delivery may fail and errors should be tracked"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-delivery-error}
+                type: function
+                does: "Handle notification delivery failure"
+            wires:
+              - from: ${deliver}
+                to: ${on-delivery-error}
+                error: true
+
+    - name: notification-to-store
+      when: "notifications should be logged to a local store instead of sent externally"
+      changes:
+        - remove: { piece: "${deliver}" }
+        - add:
+            pieces:
+              - id: ${notification-store}
+                type: store
+                does: "Notification log"
+              - id: ${log-notification}
+                type: function
+                does: "Write notification to store"
+            wires:
+              - from: ${format-message}
+                to: ${log-notification}
+              - from: ${log-notification}
+                to: ${notification-store}
+        - remove:
+            wire: { from: "${format-message}", to: "${deliver}" }
+        - remove:
+            wire: { from: "${deliver}", to: "${output}" }

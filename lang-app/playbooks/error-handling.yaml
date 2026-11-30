@@ -1,0 +1,120 @@
+# Error handling patterns — external service and local store
+
+- name: error-to-external-service
+  tags: [function, call, error-handling, external]
+  when: |
+    A function in the graph may fail, and errors should be
+    reported to an external service (logging, monitoring, alerting).
+    The original function continues its normal flow on success;
+    errors are routed separately.
+
+  reasoning: |
+    1. Any function that may fail → wrap it with an error wire
+    2. Error wire → function with call behavior to send to external service
+    3. The error function receives the error signal (pieceId, error, payload, timestamp)
+
+    This is a composable error pattern: apply it to any existing function
+    that needs external error reporting.
+
+    Decision points:
+    - What external service receives errors? → url in call behavior
+    - What HTTP method? → POST is typical for error logging
+    - Should the error function transform the error before sending? → add a map behavior or handler
+
+  graph:
+    pieces:
+      - id: ${failing-function}
+        type: function
+        does: "${the function that may fail}"
+      - id: ${report-error}
+        type: function
+        does: "Report error to external service"
+    wires:
+      - from: ${failing-function}
+        to: ${report-error}
+        error: true
+
+  choices:
+    - "${failing-function}: which existing function needs error reporting?"
+    - "${report-error}: what external URL and method for the error call?"
+
+  variants:
+    - name: error-with-transform
+      when: "the error signal needs transformation before sending to the external service"
+      changes:
+        - add:
+            pieces:
+              - id: ${transform-error}
+                type: function
+                does: "Transform error signal for external format"
+            wires:
+              - from: ${report-error}
+                to: ${transform-error}
+        - remove:
+            wire: { from: "${failing-function}", to: "${report-error}" }
+        - add:
+            wires:
+              - from: ${failing-function}
+                to: ${transform-error}
+                error: true
+
+- name: error-to-local-store
+  tags: [function, store, write, error-handling]
+  when: |
+    A function in the graph may fail, and errors should be
+    stored locally for later inspection. The error is written
+    to a store using the write behavior.
+
+  reasoning: |
+    1. Any function that may fail → wrap it with an error wire
+    2. Error wire → function with write behavior targeting a local store
+    3. Error signals accumulate in the store for later retrieval
+
+    The write behavior stores data automatically — do NOT add a separate wire
+    from ${log-error} to ${error-store}. The write behavior is the storage mechanism.
+    Adding a wire would duplicate every error entry.
+
+    Decision points:
+    - What store should hold errors? → store ID in write behavior (must match ${error-store} piece id)
+    - Should errors append or replace? → write intent (append is typical)
+    - Should the error function transform the error before storing? → add a handler
+
+  graph:
+    pieces:
+      - id: ${failing-function}
+        type: function
+        does: "${the function that may fail}"
+      - id: ${error-store}
+        type: store
+        does: "Error log"
+      - id: ${log-error}
+        type: function
+        does: "Write error to local store"
+        behavior:
+          type: write
+          fields:
+            store: "${error-store}"
+            intent: append
+    wires:
+      - from: ${failing-function}
+        to: ${log-error}
+        error: true
+      # NO wire from log-error to error-store — write behavior handles it
+
+  choices:
+    - "${failing-function}: which existing function needs local error logging?"
+    - "${error-store}: what is the store ID for error logs?"
+    - "${log-error}: write mode — append (default) or replace-all?"
+
+  variants:
+    - name: error-store-with-notify
+      when: "errors should also trigger a notification (sink)"
+      changes:
+        - add:
+            pieces:
+              - id: ${notify}
+                type: sink
+                does: "Error notification"
+            wires:
+              - from: ${log-error}
+                to: ${notify}

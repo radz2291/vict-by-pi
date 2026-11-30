@@ -1,0 +1,359 @@
+grammar:
+  name: ara-app
+
+  types:
+    - name: source
+      description: Entry point for user actions. Triggers flows when fired.
+      sideEffects: none
+      connectsTo: [function, fan, gate]
+      properties:
+        - name: kind
+          description: Source variant
+          values: [tap, text, toggle, submit, swipe, select, file, voice]
+        - name: field
+          description: The payload key this source provides
+        - name: goesTo
+          description: Screen ID for pure navigation. __back__ for back.
+      processor: source
+
+    - name: function
+      description: Transforms payloads. The workhorse.
+      sideEffects: none
+      connectsTo: [function, sink, store, external, fan, gate, join]
+      properties:
+        - name: handler
+          description: Handler function name
+        - name: server
+          description: Server-only handler function name
+        - name: contains
+          description: IDs of inner functions to execute sequentially
+          type: composition
+        - name: params
+          description: Parameters injected into payload
+          type: map
+        - name: logic
+          description: Plain English branching description
+      processor: function
+
+    - name: sink
+      description: Renders data through components.
+      sideEffects: internal-only
+      connectsTo: []
+      properties:
+        - name: format
+          description: Generic component format
+          values: [list, grid, single, chart, badge, notification]
+        - name: component
+          description: Custom component name
+        - name: source
+          description: Store piece ID to auto-display
+        - name: display
+          description: Space-separated field names to render
+      processor: sink
+
+    - name: store
+      description: Reactive store. Holds state.
+      sideEffects: internal-only
+      connectsTo: [function]
+      properties:
+        - name: structure
+          description: Expected data shape (informational)
+        - name: persist
+          description: Persistence mode
+          values: [local]
+      processor: store
+
+    - name: external
+      description: Gateway to outside systems.
+      sideEffects: full
+      connectsTo: [function]
+      properties:
+        - name: handler
+          description: External handler name
+        - name: protocol
+          description: Communication protocol (informational)
+        - name: endpoint
+          description: Service endpoint (informational)
+        - name: config
+          description: Configuration with {{data}} references
+          type: map
+      processor: external
+
+    - name: fan
+      description: Split an array into individual items for parallel processing
+      sideEffects: none
+      connectsTo: [function, sink, external, fan]
+      properties:
+        - name: over
+          description: Name of the input field containing the array to split
+          type: string
+        - name: as
+          description: Name to wrap each element under in the output
+          type: string
+      outputFormat: "Each element is wrapped as {[as]: element, __fanIndex: number, __fanTotal: number}"
+      processor: fan
+
+    - name: join
+      description: Collect all fan outputs and emit a single merged result
+      sideEffects: internal-only
+      connectsTo: [function, sink, external]
+      properties:
+        - name: expectedCount
+          description: Optional. Number of inputs to collect before emitting. If omitted, uses fan metadata (__fanTotal)
+          type: number
+      outputFormat: "Emits { results: [collectedResults], count: N, errors: [], successCount: N, errorCount: N } when all inputs arrive"
+      processor: join
+
+    - name: gate
+      description: Suspends until external event or timeout.
+      sideEffects: internal-only
+      connectsTo: [function, sink, external]
+      properties:
+        - name: timeout
+          description: Seconds before timeout branch
+          type: number
+      processor: gate
+
+  effects:
+    - name: auth
+      phase: pre
+      description: Authorization check
+    - name: validation
+      phase: pre
+      description: Input validation
+    - name: loading
+      phase: wrap
+      description: Loading state during execution
+    - name: caching
+      phase: wrap
+      description: Caches results with TTL
+    - name: error
+      phase: post
+      description: Error handling
+    - name: logging
+      phase: post
+      description: Execution logging
+
+  contracts:
+    - name: error-signal
+      fields:
+        - name: pieceId
+          type: string
+          required: true
+        - name: error
+          type: string
+          required: true
+        - name: payload
+          type: object
+          required: true
+        - name: timestamp
+          type: string
+          required: true
+
+  behaviors:
+    - name: map
+      description: "Transform payload fields: map input to output"
+      fields:
+        - name: mapping
+          type: object
+          required: true
+          description: "Key-value pairs. Keys are output field names, values use {{inputField}} templates or bare field references"
+    - name: call
+      description: "Make an HTTP request to an external service"
+      body: "Incoming payload is forwarded as the request body (POST/PUT/PATCH) automatically"
+      fields:
+        - name: url
+          type: string
+          required: true
+          description: "The URL to call"
+        - name: method
+          type: string
+          required: true
+          description: "HTTP method: GET, POST, PUT, PATCH, DELETE"
+        - name: headers
+          type: object
+          required: false
+          description: "HTTP headers. Values can use {{config.VAR}} for environment variables"
+        - name: body
+          type: string
+          required: false
+          description: "Expression for request body. If omitted, entire payload is sent as JSON body"
+        - name: timeout
+          type: number
+          required: false
+          description: "Request timeout in milliseconds"
+    - name: write
+      description: "Write data to a store (side-effect passthrough)"
+      fields:
+        - name: store
+          type: string
+          required: true
+          description: "Name of the store piece to write to"
+        - name: intent
+          type: string
+          required: true
+          description: "Write mode: append (add to array), replace-all (overwrite entire store), upsert (update or add by id), delete (remove by id)"
+    - name: route
+      description: "Branch on a field value: send payload down different paths"
+      fields:
+        - name: field
+          type: string
+          required: true
+          description: "Input field name to branch on"
+        - name: branches
+          type: object
+          required: true
+          description: "Map of field values to branch names. Use '_' as default fallback"
+    - name: pick
+      description: "Select specific fields from payload"
+      fields:
+        - name: fields
+          type: array
+          required: true
+          description: "List of field names to keep from input"
+    - name: default
+      description: "Fill in missing fields with default values"
+      fields:
+        - name: values
+          type: object
+          required: true
+          description: "Default values for missing fields. Existing fields are not overwritten"
+    - name: template
+      description: "Produce a string from a template with {{field}} references"
+      fields:
+        - name: template
+          type: string
+          required: true
+          description: "Template string with {{field}} references from input payload"
+
+  guide:
+    procedures:
+      add-handler:
+        steps:
+          - "Create <app-dir>/handlers/[name].ts"
+          - "Export default async function(input, ctx)"
+          - "Return value must match piece's output contract"
+        pitfalls:
+          - "Filename must match properties.handler value"
+          - "Output validated against declared contract at runtime"
+          - "Handler files are discovered at boot — restart the server after adding or editing handlers"
+      debug-flow:
+        steps:
+          - "GET /trace/{broken-piece} — see wires in and out"
+          - "GET /event-log — see all processed events"
+          - "POST /test/{piece-id} — test one piece in isolation"
+          - "Fix handler or behavior, then re-test"
+      resume-gate:
+        steps:
+          - "Execute the flow normally — it will suspend at the gate"
+          - "Check the response for suspended: true and suspendedAt: <gateId>"
+          - "POST /resume/<gateId> with { payload: { ... }, condition: '<branch>' }"
+          - "The condition must match one of the gate's outgoing edge conditions (e.g., 'responded', 'timeout')"
+          - "Only the matching branch will fire"
+          - "The resume payload is merged with the original payload and forwarded to downstream pieces"
+        pitfalls:
+          - "The condition field is required — without it, all branches fire"
+          - "The gate must be in a suspended state — resuming a non-suspended gate returns an error"
+          - "The resume payload merges with the original — if both have the same field, resume wins"
+      build-store-flow:
+        steps:
+          - "Create a store piece with an id and optional structure description"
+          - "Create a function piece with write behavior (append, replace-all, upsert, or delete)"
+          - "Set the write behavior's store field to the store piece's id"
+          - "Wire the triggering piece (source or function) to the writer function"
+          - "Do NOT add a wire from the writer function to the store — write behavior handles storage automatically"
+          - "To read from the store later, create a function with a handler and wire store → reader function"
+        pitfalls:
+          - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding both a wire AND write behavior duplicates data"
+          - "append adds items to an array. replace-all overwrites the entire store. upsert updates by id or adds if missing. delete removes by id"
+          - "Stores are reactive — a sink with source property referencing the store will auto-update when data changes"
+      build-external-flow:
+        steps:
+          - "Create an external piece with handler, protocol, endpoint, and config properties"
+          - "Write the handler in <app-dir>/handlers/[handler-name].ts — it receives (input, ctx) and returns the external system's response"
+          - "Use config property with {{data}} references for dynamic configuration values"
+          - "Wire source → external → function (to process the response)"
+          - "External only connects to function — it cannot connect directly to sink"
+          - "Add an error wire from external to a function for error handling"
+        pitfalls:
+          - "For simple HTTP calls, use function with call behavior instead of the external type — call handles URL, method, headers, and body without a custom handler"
+          - "External is for non-HTTP integrations: message queues, database drivers, file system, custom protocols"
+          - "The handler file must match the handler property exactly — same as function handlers"
+      build-fan-join-flow:
+        steps:
+          - "Create a source or function that produces an array payload"
+          - "Add a fan piece — set 'over' to the field containing the array, 'as' to the name for each element"
+          - "Add a function piece for processing each individual item — wire fan → processor"
+          - "Add a join piece to collect all results — wire processor → join"
+          - "Add a sink or function for the combined output — wire join → output"
+          - "Join emits { results: [...], count: N, errors: [], successCount: N, errorCount: N }"
+        pitfalls:
+          - "Fan strips parent context — only the array element is preserved. Embed needed context inside array items before the fan, or re-attach from a store after join"
+          - "Fan wraps each element as { [as]: element, __fanIndex: number, __fanTotal: number } — the processor receives this shape, not the bare element"
+          - "Join waits for all fan outputs (tracked via __fanTotal). If individual items fail, join still collects them — errorCount tracks failures"
+          - "If expectedCount is set on join, it overrides __fanTotal. Use this when the number of inputs is known but not from fan metadata"
+      resolve-issues:
+        steps:
+          - "Handler not found: verify handler filename matches piece's handler property exactly (case-sensitive). Check that handlers/ directory exists. Restart the server — handlers are discovered at boot"
+          - "Store not initialized: ensure the store piece is defined in the blueprint AND a write behavior or handler has written to it. Stores start empty"
+          - "Route branch not matching: check that the route behavior's field name matches a top-level key in the payload. Branch values must match exactly (case-sensitive). Use '_' as default fallback"
+          - "Fan produces empty output: verify the 'over' field matches a top-level array in the payload. The field must be an array — single objects are not split"
+          - "Join never emits: join waits for all fan outputs. If any item is dropped or an error occurs without the join knowing, it will hang. Set expectedCount if the count is deterministic"
+          - "Call behavior returns empty response: check the URL, method, and body expression. Use POST /test/{piece-id} with a test payload to see what the call sends"
+          - "Flow stops on error with no error wire: this is expected behavior. Add an error wire from the failing piece to a function or sink to capture errors"
+          - "Gate never resumes: ensure the gate has outgoing edges with conditions. Use POST /resume/<gateId> with the matching condition"
+        pitfalls:
+          - "POST /test/{piece-id} runs the processor in isolation — no wire routing, no side effects from downstream pieces. For full flow testing, use POST /execute"
+          - "GET /event-log shows all engine events since boot (or since last DELETE /event-log). Use it to trace data through the graph"
+          - "Handler changes require a server restart. Behavior changes are immediate (they're in the blueprint)"
+    rules:
+      - "One verb per behavior. Multiple steps = write a handler."
+      - "Error paths are optional. No error wire = flow stops on error."
+      - "Sources have no input contract. Sinks have no output contract."
+      - "Gates suspend execution — always check response.suspended after execute"
+      - "Fan outputs must be collected by a join — use join after fan to merge results"
+      - "Fan wraps each element as {[as]: element, __fanIndex, __fanTotal}"
+      - "Join emits { results: [collectedResults], count: N, errors: [], successCount: N, errorCount: N } when all inputs arrive"
+      - "Call behavior forwards incoming payload as JSON body for POST/PUT/PATCH"
+      - "Handler files live in <app-dir>/handlers/*.ts — after adding or editing handlers, restart the server for changes to take effect"
+      - "Write behavior stores data automatically — no wire from the function to the store is needed. Adding a wire AND using write behavior may duplicate data"
+      - "A function piece can have a handler OR a behavior — never both. If both are specified, the behavior takes precedence and the handler will NOT execute. Use behaviors for built-in operations (map, call, write, route, pick, default, template), handlers for custom logic. If you need both, use two function pieces in sequence."
+      - "Fan strips parent context — when a payload passes through a fan, only the array elements are preserved. Top-level fields (including gate merge fields like manager, approved) are lost. If you need context after a join, include it inside the array items before the fan, or re-attach it from a store after the join."
+    edge-properties:
+      error:
+        type: boolean
+        values: [true]
+        description: "Marks this wire as an error path. When the source piece throws, the error signal flows here instead of crashing the flow. Only function and external pieces can produce errors."
+        example:
+          from: run-search
+          to: log-error
+          error: true
+      on:
+        type: string
+        description: "Makes this wire conditional. Only fires when the condition matches. Used with gates (on: responded, on: timeout) and route behavior (on: branch-name)."
+        example:
+          from: wait-for-agent
+          to: apply-response
+          on: responded
+      carries:
+        type: string
+        description: "The contract name carried by this wire. Informational. Used for documentation."
+        example:
+          from: validate
+          to: charge
+          carries: validated-order
+    mapping:
+      title: Edge property mapping
+      description: |
+        The operator's WireDef uses `condition` for branch filtering.
+        This maps to the edge property `on` in the engine.
+        Both refer to the same thing: the condition value that activates a wire.
+
+  setup:
+    handlers: true
+    blueprints:
+      - description: "Application flow definitions"
+        default: true
+    extra-files:
+      - path: "handlers/.gitkeep"
+        description: "Handler directory (add .ts files matching piece handler properties)"

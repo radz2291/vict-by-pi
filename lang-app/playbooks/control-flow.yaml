@@ -1,0 +1,216 @@
+# Control flow patterns — branching, gating, parallel processing
+
+- name: human-approval
+  tags: [source, function, gate, sink, branching]
+  when: |
+    The task needs a workflow where a human must review and
+    approve or reject something before it proceeds. The flow
+    suspends at a gate until the human responds.
+
+  reasoning: |
+    1. Action triggers → source as entry point
+    2. Prepare review data → function to format the request for review
+    3. Wait for human → gate that suspends until responded
+    4. Approved branch → function/sink for approved path
+    5. Rejected branch → function/sink for rejected path
+
+    Decision points:
+    - Should the gate have a timeout? → add timeout property
+    - What happens on timeout? → add a third branch for timeout
+    - Does the approval need to modify the payload? → handler on approve function
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what triggers the approval request}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${prepare}
+        type: function
+        does: "${prepare data for review}"
+      - id: ${wait-for-review}
+        type: gate
+        does: "Wait for human approval"
+      - id: ${on-approved}
+        type: function
+        does: "${what happens when approved}"
+      - id: ${on-rejected}
+        type: function
+        does: "${what happens when rejected}"
+      - id: ${approved-output}
+        type: sink
+        does: "${approved result}"
+      - id: ${rejected-output}
+        type: sink
+        does: "${rejected result}"
+    wires:
+      - from: ${entry}
+        to: ${prepare}
+      - from: ${prepare}
+        to: ${wait-for-review}
+      - from: ${wait-for-review}
+        to: ${on-approved}
+        condition: approved
+      - from: ${wait-for-review}
+        to: ${on-rejected}
+        condition: rejected
+      - from: ${on-approved}
+        to: ${approved-output}
+      - from: ${on-rejected}
+        to: ${rejected-output}
+
+  choices:
+    - "${entry}: what triggers the approval?"
+    - "${prepare}: how is review data prepared?"
+    - "${on-approved}: what happens when approved?"
+    - "${on-rejected}: what happens when rejected?"
+
+  variants:
+    - name: approval-with-timeout
+      when: "the gate should auto-timeout if no response within a period"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-timeout}
+                type: function
+                does: "Handle approval timeout"
+              - id: ${timeout-output}
+                type: sink
+                does: "Timeout notification"
+            wires:
+              - from: ${wait-for-review}
+                to: ${on-timeout}
+                condition: timeout
+              - from: ${on-timeout}
+                to: ${timeout-output}
+
+    - name: conditional-gate-skip
+      when: |
+        some items should bypass the gate (auto-approve) based on a
+        condition like a threshold, category, or amount. Items meeting
+        the condition skip the gate and go straight to approved output.
+      changes:
+        - add:
+            pieces:
+              - id: ${classify}
+                type: function
+                does: "${classify item: auto-approve or needs-review}"
+                handler: "${classifier handler name}"
+              - id: ${route}
+                type: function
+                does: "Route based on classification"
+                behavior:
+                  type: route
+                  fields:
+                    field: "${classification field}"
+                    branches: "${route mapping}"
+              - id: ${auto-approved}
+                type: function
+                does: "${what happens for auto-approved items}"
+        - remove:
+            wire: { from: "${entry}", to: "${prepare}" }
+        - add:
+            wires:
+              - from: ${entry}
+                to: ${classify}
+              - from: ${classify}
+                to: ${route}
+              - from: ${route}
+                to: ${prepare}
+                condition: "${needs-review branch}"
+              - from: ${route}
+                to: ${auto-approved}
+                condition: "${auto-approve branch}"
+              - from: ${auto-approved}
+                to: ${approved-output}
+
+- name: parallel-processing
+  tags: [source, fan, function, join, sink]
+  when: |
+    The task needs to process a collection of items independently
+    and then combine the results. Items are split, processed in
+    parallel, and collected.
+
+  reasoning: |
+    1. Input arrives with a collection → source as entry point
+    2. Split collection → fan to distribute items
+    3. Process each item → function applied to each item independently
+    4. Collect results → join to merge all processed items
+    5. Output → sink to display combined results
+
+    Decision points:
+    - What field contains the array? → fan's "over" property
+    - What name for each item? → fan's "as" property
+    - Is one processing step enough? → chain functions if needed
+    - Should errors in individual items be collected? → join handles this (errorCount in output)
+
+    Output formats:
+    - Fan wraps each item as { [as]: element, __fanIndex: number, __fanTotal: number }
+    - Join collects all results and emits: { results: [...], count: N, errors: [], successCount: N, errorCount: N }
+    - The downstream piece receives the join's merged output, not individual items
+    - If individual items fail, join still collects them — errorCount tracks failures
+
+    Context note: Fan strips parent context. Each item leaving the fan only
+    carries the fanned field. If downstream pieces need fields from the original
+    payload (like orderId), embed them in each array item before the fan using
+    a map or write behavior, or re-attach them after join.
+
+    Source field vs fan: the source piece's `field` property is informational.
+    The fan's `over` must match a top-level key in the actual payload.
+    Send the payload with the fan's `over` key at the top level,
+    not nested inside the source's `field`.
+
+  graph:
+    pieces:
+      - id: ${entry}
+        type: source
+        does: "${what provides the collection}"
+        kind: tap
+        field: "${input field name}"
+      - id: ${split}
+        type: fan
+        does: "Split collection into items"
+      - id: ${process-item}
+        type: function
+        does: "${what happens to each item}"
+      - id: ${collect}
+        type: join
+        does: "Collect all processed results"
+      - id: ${output}
+        type: sink
+        does: "${final combined output}"
+    wires:
+      - from: ${entry}
+        to: ${split}
+      - from: ${split}
+        to: ${process-item}
+      - from: ${process-item}
+        to: ${collect}
+      - from: ${collect}
+        to: ${output}
+
+  choices:
+    - "${entry}: what provides the collection?"
+    - "${split}: what field contains the array (over)? what name for each item (as)?"
+    - "${process-item}: behavior or handler for processing each item?"
+    - "${output}: how should combined results be displayed?"
+
+  variants:
+    - name: parallel-with-error-capture
+      when: "individual item processing may fail and failures should be tracked"
+      changes:
+        - add:
+            pieces:
+              - id: ${error-store}
+                type: store
+                does: "Failed items"
+              - id: ${log-errors}
+                type: function
+                does: "Log processing errors"
+            wires:
+              - from: ${process-item}
+                to: ${log-errors}
+                error: true
+              - from: ${log-errors}
+                to: ${error-store}
