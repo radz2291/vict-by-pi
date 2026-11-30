@@ -1,0 +1,30 @@
+{
+  "name": "@vict/lang-supabase",
+  "version": "0.1.0",
+  "description": "Supabase data layer as a Vict grammar — queries, mutations, realtime subscriptions, auth hooks, and storage operations",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@vict/engine": "file:../engine",
+    "@vict/grammar": "file:../grammar"
+  },
+  "peerDependencies": {
+    "@supabase/supabase-js": "^2.106.2"
+  },
+  "peerDependenciesMeta": {
+    "@supabase/supabase-js": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.1.0"
+  }
+}

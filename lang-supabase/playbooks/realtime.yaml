@@ -1,0 +1,234 @@
+# Realtime patterns — event-driven flows triggered by database changes
+#
+# Cross-language: realtime is an entry point (from lang-supabase), downstream
+# pieces come from lang-app or other supabase types.
+
+- name: realtime-passthrough
+  tags: [realtime, function, sink, cross-language]
+  when: |
+    The task needs to react to database changes by directly outputting
+    the changed row data, without querying related data.
+    Example: new message arrives → display it; row deleted → remove from UI;
+    user status changes → show typing indicator.
+    Use this when the realtime event already contains all the data you need.
+
+  reasoning: |
+    1. Database change occurs → realtime piece fires (entry point)
+       - Set table to watch and event to filter (INSERT, UPDATE, DELETE, or *)
+       - The realtime event contains: event, table, schema, new (row after), old (row before)
+    2. Extract row data → function with map behavior
+       - The realtime event payload {event, table, schema, new, old} is NOT a table row.
+       - Use a map function to extract only the row fields you need from the event.
+       - For INSERT: map {{new.id}}, {{new.text}}, etc. to output just the new row.
+       - For UPDATE: you may want both {{new.*}} and {{old.*}} fields.
+       - For DELETE: map {{old.id}} and other old fields (new is empty on DELETE).
+    3. Output → sink to display or trigger next action
+
+    Important wiring rules:
+    - realtime is an entry point — never wire another piece TO it
+    - Use the on edge property to route specific event types to different outputs
+    - Without on, ALL matched events flow to ALL downstream pieces
+    - DELETE events are NOT filterable at the realtime level (Postgres limitation)
+    - The map function is REQUIRED — wiring realtime directly to sink sends the raw
+      event envelope {event, table, schema, new, old} which is almost never what you want.
+
+    Decision points:
+    - What table to watch? → set realtime.table
+    - Which events? → set realtime.event (INSERT for new rows, UPDATE for changes, DELETE for removals)
+    - Server-side filter? → set realtime.filter (PostgREST format: column=eq.value)
+    - What fields to extract? → define in the map function using {{new.field}} or {{old.field}}
+    - Route different events differently? → use the realtime-with-event-routing variant
+
+  graph:
+    pieces:
+      - id: ${change}
+        type: realtime
+        does: "Watch ${table} for ${event} changes"
+      - id: ${extract}
+        type: function
+        does: "Extract row data from realtime event"
+        behavior:
+          type: map
+          fields: {}
+      - id: ${output}
+        type: sink
+        does: "${what happens with the changed data}"
+    wires:
+      - from: ${change}
+        to: ${extract}
+      - from: ${extract}
+        to: ${output}
+
+  choices:
+    - "${change}: what table and which events (INSERT, UPDATE, DELETE, *)?"
+    - "${extract}: what fields to extract? Map {{new.field}} or {{old.field}} to the output field names the sink expects (e.g., { id: '{{new.id}}', text: '{{new.text}}' })."
+    - "${output}: what happens with the data — display, store, trigger?"
+
+  variants:
+    - name: realtime-with-event-routing
+      when: "different event types should be handled differently (e.g., INSERT displays new row, DELETE removes from UI)"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-other}
+                type: function
+                does: "${what happens on other events}"
+                behavior:
+                  type: map
+                  fields: {}
+              - id: ${other-output}
+                type: sink
+                does: "${output for other events}"
+            wires:
+              - from: ${change}
+                to: ${on-other}
+                on: DELETE
+              - from: ${on-other}
+                to: ${other-output}
+
+    - name: realtime-to-mutation
+      when: "the database change should trigger another write (e.g., update a read-receipt, insert a notification row)"
+      changes:
+        - remove: { piece: "${output}" }
+        - remove:
+            wire: { from: "${extract}", to: "${output}" }
+        - add:
+            pieces:
+              - id: ${react}
+                type: mutation
+                does: "${what to write in response to the change}"
+              - id: ${react-output}
+                type: sink
+                does: "${what happens after the write}"
+            wires:
+              - from: ${extract}
+                to: ${react}
+              - from: ${react}
+                to: ${react-output}
+
+- name: realtime-triggered-query
+  tags: [realtime, query, sink, cross-language]
+  when: |
+    The task needs to react to database changes (insert, update, delete)
+    by querying related data and producing output.
+    Example: when a new message is inserted, fetch the full conversation;
+    when a user updates their profile, reload related data.
+
+  reasoning: |
+    1. Database change occurs → realtime piece fires (entry point)
+       - Set table to watch and event to filter (INSERT, UPDATE, DELETE, or *)
+       - The realtime event contains: eventType, table, new (row after), old (row before)
+    2. Query related data → query piece
+       - Use {{new.fieldName}} to access the new row's fields
+       - Use {{old.fieldName}} to access the old row's fields (before change)
+       - These template variables resolve from the realtime event payload
+    3. Results → sink to output or trigger next action
+
+    Important wiring rules:
+    - realtime is an entry point — never wire another piece TO it
+    - Use the on edge property to route specific event types
+    - Without on, ALL matched events flow to ALL downstream pieces
+    - DELETE events are NOT filterable (Postgres limitation)
+    - realtime old only contains primary key unless REPLICA IDENTITY FULL is set
+    - The realtime event payload {event, table, schema, new, old} is NOT a table row.
+      Query pieces are safe because they only use template-resolved filter properties.
+      But if using the realtime-triggered-mutation variant, a map function is added
+      between realtime and mutation to extract only the fields the mutation needs.
+      NEVER wire realtime directly to mutation — the extra payload fields will cause
+      "column not found" errors.
+
+    Decision points:
+    - What table to watch? → set realtime.table
+    - Which events? → set realtime.event
+    - Server-side filter? → set realtime.filter (PostgREST format: column=eq.value)
+    - What to query after the change? → set query.table and query.filter
+    - Route different events differently? → use separate wires with on property
+
+  graph:
+    pieces:
+      - id: ${change}
+        type: realtime
+        does: "Watch ${table} for ${event} changes"
+      - id: ${fetch}
+        type: query
+        does: "${what to query after the change}"
+      - id: ${output}
+        type: sink
+        does: "${what happens with the fetched data}"
+    wires:
+      - from: ${change}
+        to: ${fetch}
+      - from: ${fetch}
+        to: ${output}
+
+  choices:
+    - "${change}: what table and which events (INSERT, UPDATE, DELETE, *)?"
+    - "${fetch}: what related data to fetch? Use {{new.field}} for dynamic filters."
+    - "${output}: what happens with the queried data?"
+
+  variants:
+    - name: realtime-with-event-routing
+      when: "different event types should trigger different actions (e.g., INSERT does one thing, DELETE does another)"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-delete}
+                type: function
+                does: "${what happens on delete events}"
+            wires:
+              - from: ${change}
+                to: ${on-delete}
+                on: DELETE
+
+    - name: realtime-triggered-mutation
+      when: "the database change should trigger another write (e.g., update a timestamp, insert a log row)"
+      changes:
+        - remove: { piece: "${fetch}" }
+        - remove:
+            wire: { from: "${change}", to: "${fetch}" }
+        - remove:
+            wire: { from: "${fetch}", to: "${output}" }
+        - add:
+            pieces:
+              - id: ${extract-fields}
+                type: function
+                does: "Extract fields from realtime event for ${react}"
+                behavior:
+                  type: map
+                  fields: {}
+              - id: ${react}
+                type: mutation
+                does: "${what to write in response to the change}"
+            wires:
+              - from: ${change}
+                to: ${extract-fields}
+              - from: ${extract-fields}
+                to: ${react}
+              - from: ${react}
+                to: ${output}
+
+    - name: realtime-with-update-branch
+      when: "UPDATE events should trigger a different action than INSERT events (e.g., INSERT queries related data, UPDATE marks something as read or changed)"
+      changes:
+        - add:
+            pieces:
+              - id: ${on-update-extract}
+                type: function
+                does: "Extract fields from UPDATE event for ${on-update-react}"
+                behavior:
+                  type: map
+                  fields: {}
+              - id: ${on-update-react}
+                type: mutation
+                does: "${what to write on UPDATE events}"
+              - id: ${on-update-output}
+                type: sink
+                does: "${what happens after the UPDATE reaction}"
+            wires:
+              - from: ${change}
+                to: ${on-update-extract}
+                on: UPDATE
+              - from: ${on-update-extract}
+                to: ${on-update-react}
+              - from: ${on-update-react}
+                to: ${on-update-output}
